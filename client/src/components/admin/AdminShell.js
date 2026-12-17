@@ -18,12 +18,12 @@ const NAV_ITEMS = [
     title: "Dashboard Overview",
     icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6",
   },
-  // {
-  //   href: ADMIN_ROUTES.products,
-  //   label: "Products",
-  //   title: "Products Dashboard",
-  //   icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
-  // },
+  {
+    href: ADMIN_ROUTES.products,
+    label: "Products",
+    title: "Products Dashboard",
+    icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
+  },
   {
     href: ADMIN_ROUTES.blogs,
     label: "Blogs",
@@ -42,12 +42,24 @@ const NAV_ITEMS = [
     title: "Inquiries Dashboard",
     icon: "M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
   },
-  // {  
-  //   href: ADMIN_ROUTES.orders,
-  //   label: "Orders",
-  //   title: "Orders Dashboard",
-  //   icon: "M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z",
-  // },
+  {
+    href: ADMIN_ROUTES.orders,
+    label: "Orders",
+    title: "Orders Dashboard",
+    icon: "M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z",
+  },
+  {
+    href: ADMIN_ROUTES.shipping,
+    label: "Shipping",
+    title: "Shipping Rates & Quotes",
+    icon: "M9 17a2 2 0 11-4 0 2 2 0 014 0zm10 0a2 2 0 11-4 0 2 2 0 014 0zM13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10m10 0H9m4 0h2m4 0h1a1 1 0 001-1v-3.65a1 1 0 00-.22-.62L18.5 8.4a1 1 0 00-.78-.4H13",
+  },
+  {
+    href: ADMIN_ROUTES.audit,
+    label: "Audit Log",
+    title: "Admin Activity Log",
+    icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
+  },
 ];
 
 // The overview route must match exactly, otherwise it would be "active" on every
@@ -119,7 +131,7 @@ export default function AdminShell({ children }) {
 
   return (
     <AdminDashboardContext.Provider value={contextValue}>
-      <div className="flex min-h-screen bg-[#FAF3E8] font-sans">
+      <div className="flex min-h-screen bg-[#FAF7F0] font-sans">
         <ConfirmDialog
           open={showLogoutConfirm}
           title="Log out?"
@@ -148,7 +160,7 @@ export default function AdminShell({ children }) {
         {/* ── LEFT SIDEBAR ── */}
         <aside
           className={`
-            bg-[#EBDCCB] border-r border-[#BE6E5B]/20 text-[#5C3120] flex flex-col transform transition-all duration-300 ease-in-out shadow-2xl lg:shadow-none z-40
+            bg-[#EBDCCB] border-r border-[#C6A56B]/20 text-[#392A21] flex flex-col transform transition-all duration-300 ease-in-out shadow-2xl lg:shadow-none z-40
             fixed inset-y-0 left-0
             lg:sticky lg:self-start lg:top-0 lg:h-screen
             ${sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64 lg:translate-x-0"}
@@ -156,13 +168,13 @@ export default function AdminShell({ children }) {
           `}
         >
           <div className="w-64 flex flex-col h-full overflow-hidden">
-            <div className="shrink-0 flex items-center justify-between p-6 border-b border-[#BE6E5B]/15">
-              <h1 className="text-xl font-display font-bold tracking-widest text-[#7A3D2A]">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-[#C6A56B]/15">
+              <h1 className="text-xl font-display font-bold tracking-widest text-[#392A21]">
                 SANWARIYAS
               </h1>
               <button
                 onClick={() => setSidebarOpen(false)}
-                className="lg:hidden text-[#7A3D2A]/70 hover:text-[#7A3D2A]"
+                className="lg:hidden text-[#392A21]/70 hover:text-[#392A21]"
               >
                 <svg
                   className="w-6 h-6"
@@ -180,11 +192,11 @@ export default function AdminShell({ children }) {
               </button>
             </div>
 
-            <div className="shrink-0 px-6 py-6 border-b border-[#BE6E5B]/15">
-              <p className="text-[15px] font-bold tracking-wide text-[#7A3D2A]">
+            <div className="shrink-0 px-6 py-6 border-b border-[#C6A56B]/15">
+              <p className="text-[15px] font-bold tracking-wide text-[#392A21]">
                 {user?.name || "Admin User"}
               </p>
-              <p className="text-xs text-[#BE6E5B] mt-1 font-bold tracking-wider uppercase">
+              <p className="text-xs text-[#76543E] mt-1 font-bold tracking-wider uppercase">
                 Role: {user?.role || "admin"}
               </p>
             </div>
@@ -203,8 +215,8 @@ export default function AdminShell({ children }) {
                     aria-current={isActive ? "page" : undefined}
                     className={`flex items-center gap-3 w-full text-left px-6 py-3.5 text-sm font-bold transition-all duration-200 border-l-4 ${
                       isActive
-                        ? "bg-[#FDF7F2] border-[#BE6E5B] text-[#7A3D2A] shadow-sm"
-                        : "border-transparent text-[#7A3D2A]/80 hover:bg-[#FDF7F2]/50 hover:text-[#7A3D2A]"
+                        ? "bg-[#FAF7F0] border-[#C6A56B] text-[#392A21] shadow-sm"
+                        : "border-transparent text-[#392A21]/80 hover:bg-[#FAF7F0]/50 hover:text-[#392A21]"
                     }`}
                   >
                     <svg
@@ -226,10 +238,10 @@ export default function AdminShell({ children }) {
               })}
             </nav>
 
-            <div className="shrink-0 p-6 pb-8 border-t border-[#BE6E5B]/10">
+            <div className="shrink-0 p-6 pb-8 border-t border-[#C6A56B]/10">
               <button
                 onClick={handleLogout}
-                className="w-full px-6 py-2.5 text-sm font-bold text-[#7A3D2A] border border-[#7A3D2A]/30 rounded-lg hover:bg-[#7A3D2A] hover:text-[#FDF7F2] transition-colors shadow-sm"
+                className="w-full px-6 py-2.5 text-sm font-bold text-[#392A21] border border-[#76543E]/30 rounded-lg hover:bg-[#392A21] hover:text-[#FAF7F0] transition-colors shadow-sm"
               >
                 Sign Out
               </button>
@@ -238,12 +250,12 @@ export default function AdminShell({ children }) {
         </aside>
 
         {/* ── RIGHT MAIN CONTENT AREA ── */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[#FAF3E8]">
-          <header className="bg-white border-b border-[#BE6E5B]/15 flex items-center justify-between px-4 sm:px-8 py-4 shrink-0 shadow-sm z-30 sticky top-0">
+        <div className="flex-1 flex flex-col min-w-0 bg-[#FAF7F0]">
+          <header className="bg-white border-b border-[#C6A56B]/15 flex items-center justify-between px-4 sm:px-8 py-4 shrink-0 shadow-sm z-30 sticky top-0">
             <div className="flex items-center gap-4">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="lg:hidden text-[#7A3D2A] hover:bg-[#BE6E5B]/10 p-1.5 rounded-lg focus:outline-none transition-colors"
+                className="lg:hidden text-[#392A21] hover:bg-[#76543E]/10 p-1.5 rounded-lg focus:outline-none transition-colors"
               >
                 <svg
                   className="w-6 h-6"
@@ -262,7 +274,7 @@ export default function AdminShell({ children }) {
 
               <button
                 onClick={() => setDesktopSidebar(!desktopSidebar)}
-                className="hidden lg:block text-[#7A3D2A] hover:bg-[#BE6E5B]/10 p-1.5 rounded-lg focus:outline-none transition-colors"
+                className="hidden lg:block text-[#392A21] hover:bg-[#76543E]/10 p-1.5 rounded-lg focus:outline-none transition-colors"
               >
                 <svg
                   className="w-6 h-6"
@@ -281,7 +293,7 @@ export default function AdminShell({ children }) {
             </div>
 
             <div className="flex items-center gap-4">
-              <span className="text-xs font-bold text-[#BE6E5B] hidden sm:block tracking-widest uppercase">
+              <span className="text-xs font-bold text-[#76543E] hidden sm:block tracking-widest uppercase">
                 Live Sync: {countdown}s
               </span>
               <NotificationBell showMuteToggle={true} />
@@ -290,7 +302,7 @@ export default function AdminShell({ children }) {
 
           <main className="flex-1 p-4 sm:p-8" id="main-content">
             <div className="mb-6 sm:mb-8">
-              <h2 className="text-3xl font-display font-bold text-[#5C3120] tracking-wide">
+              <h2 className="text-3xl font-display font-bold text-[#392A21] tracking-wide">
                 {activeItem.title}
               </h2>
             </div>

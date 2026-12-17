@@ -74,9 +74,7 @@ export const requestInquiryClaim = async (userId) => {
     ),
   })
     .then((sent) => {
-      if (!sent && process.env.NODE_ENV !== "production") {
-        console.info(`[claim][dev] Code for ${email}: ${code}`);
-      }
+      if (!sent) console.error("[claim] Email not delivered");
     })
     .catch(() => {});
 

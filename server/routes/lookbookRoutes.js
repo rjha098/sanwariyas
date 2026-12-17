@@ -1,16 +1,22 @@
 // FILE: server/routes/lookbookRoutes.js
+
+import express from "express";
+import rateLimit from "express-rate-limit";
+
 import {
   upload as uploadLookbook,
   verifyUploadedImages,
 } from "../middlewares/upload.js";
+
 import { handleCataloguePdfUpload } from "../middlewares/pdfUpload.js";
-import express from "express";
+
 import {
   createLookbookItem,
   updateLookbookItem,
   deleteLookbookItem,
   bulkDeleteLookbookItems,
 } from "../controllers/lookbookController.js";
+
 import {
   getLookbookPublicConfig,
   getPublishedCatalogues,
@@ -22,10 +28,17 @@ import {
   updateCatalogue,
   deleteCatalogue,
   updateCatalogueItem,
+  getCatalogueItemPreview,
+  previewCatalogueItemCrop,
+  autoDetectCatalogueCrop,
+  approveCatalogueItemCrop,
   setItemsPublished,
   reorderCatalogueItems,
   guardCatalogueItems,
 } from "../controllers/lookbookCatalogueController.js";
+
+import { extractCatalogueItemText } from "../controllers/lookbookTextController.js";
+
 import {
   getActiveQuestions,
   getAllQuestions,
@@ -33,21 +46,31 @@ import {
   updateQuestion,
   deleteQuestion,
 } from "../controllers/lookbookQuestionController.js";
+
 import {
   createLookbookInquiry,
   getLookbookInquiries,
   updateLookbookInquiry,
   deleteLookbookInquiry,
 } from "../controllers/lookbookInquiryController.js";
-import rateLimit from "express-rate-limit";
 
 import { makeRateLimitStore } from "../utils/mongoRateLimitStore.js";
 
 import { requireAdmin } from "../utils/authUtils.js";
 
-const router = express.Router();
+import { searchProductsForLookbook, previewLookbookProduct, linkLookbookProduct }
+  from "../controllers/lookbookProductController.js";
 
-// ── Lookbook inquiries (own collection, separate from /api/inquiries) ─────
+const router = express.Router();
+router.get("/products/search", requireAdmin, searchProductsForLookbook);
+router.get("/catalogues/:id/items/:itemId/product-preview", requireAdmin, previewLookbookProduct);
+router.post("/catalogues/:id/items/:itemId/link-product", requireAdmin,
+  express.json({ limit: "32kb" }), linkLookbookProduct);
+
+// ======================================================
+// RATE LIMITERS
+// ======================================================
+
 const lookbookInquiryLimiter = rateLimit({
   store: makeRateLimitStore("lookbook-inquiry"),
   passOnStoreError: true,
@@ -61,13 +84,31 @@ const lookbookInquiryLimiter = rateLimit({
   },
 });
 
+const autoCropLimiter = rateLimit({
+  store: makeRateLimitStore("lookbook-auto-crop"),
+  windowMs: 60 * 1000,
+  max: 6,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many OCR requests. Please wait before trying again.",
+  },
+});
+
+// ======================================================
+// LOOKBOOK INQUIRIES
+// ======================================================
+
 router.post(
   "/inquiries",
   lookbookInquiryLimiter,
   express.json(),
   createLookbookInquiry,
 );
+
 router.get("/inquiries", requireAdmin, getLookbookInquiries);
+
 router.patch(
   "/inquiries/:id",
   requireAdmin,
@@ -77,42 +118,124 @@ router.patch(
 
 router.delete("/inquiries/:id", requireAdmin, deleteLookbookInquiry);
 
-// ── Magazine questions (must stay ABOVE the "/:id" routes) ────────────────
+// ======================================================
+// MAGAZINE QUESTIONS
+// ======================================================
+
 router.get("/questions", getActiveQuestions);
+
 router.get("/questions/all", requireAdmin, getAllQuestions);
+
 router.post("/questions", requireAdmin, express.json(), createQuestion);
+
 router.patch("/questions/:id", requireAdmin, express.json(), updateQuestion);
+
 router.delete("/questions/:id", requireAdmin, deleteQuestion);
 
-// ── PDF catalogues ─────────────────────────────────────────────────────────
-// Public: settings (WhatsApp number from server env) + published catalogues.
+// ======================================================
+// PUBLIC CATALOGUES
+// ======================================================
+
 router.get("/config", getLookbookPublicConfig);
+
 router.get("/catalogues", getPublishedCatalogues);
 
-// Admin (all behind requireAdmin).
+// ======================================================
+// ADMIN CATALOGUES
+// ======================================================
+
 router.get("/catalogues/admin/all", requireAdmin, listCatalogues);
+
 router.get("/catalogues/admin/:id", requireAdmin, getCatalogue);
+
 router.post(
   "/catalogues",
   requireAdmin,
   handleCataloguePdfUpload,
   createCatalogue,
 );
+
 router.post("/catalogues/:id/retry", requireAdmin, retryCatalogue);
+
 router.patch("/catalogues/:id", requireAdmin, express.json(), updateCatalogue);
+
 router.delete("/catalogues/:id", requireAdmin, deleteCatalogue);
+
 router.put(
   "/catalogues/:id/order",
   requireAdmin,
-  express.json({ limit: "512kb" }),
+  express.json({
+    limit: "512kb",
+  }),
   reorderCatalogueItems,
 );
+
 router.post(
   "/catalogues/:id/publish-items",
   requireAdmin,
-  express.json({ limit: "512kb" }),
+  express.json({
+    limit: "512kb",
+  }),
   setItemsPublished,
 );
+
+// ======================================================
+// PRIVATE IMAGE PREVIEW
+// ======================================================
+
+router.get(
+  "/catalogues/:id/items/:itemId/preview",
+  requireAdmin,
+  getCatalogueItemPreview,
+);
+
+router.post(
+  "/catalogues/:id/items/:itemId/crop-preview",
+  requireAdmin,
+  express.json({
+    limit: "16kb",
+  }),
+  previewCatalogueItemCrop,
+);
+
+// ======================================================
+// AUTOMATIC CROP
+// ======================================================
+
+router.post(
+  "/catalogues/:id/items/:itemId/auto-crop",
+  requireAdmin,
+  autoCropLimiter,
+  autoDetectCatalogueCrop,
+);
+
+// ======================================================
+// MANUAL TEXT SELECTION OCR
+// ======================================================
+
+router.post(
+  "/catalogues/:id/items/:itemId/extract-text",
+  requireAdmin,
+  autoCropLimiter,
+  express.json({
+    limit: "16kb",
+  }),
+  extractCatalogueItemText,
+);
+
+// ======================================================
+// CROP APPROVAL
+// ======================================================
+
+router.post(
+  "/catalogues/:id/items/:itemId/approve-crop",
+  requireAdmin,
+  express.json({
+    limit: "32kb",
+  }),
+  approveCatalogueItemCrop,
+);
+
 router.patch(
   "/catalogues/:id/items/:itemId",
   requireAdmin,
@@ -120,22 +243,37 @@ router.patch(
   updateCatalogueItem,
 );
 
-// Runs multer and converts its errors (wrong type / >2MB) into clean 400 JSON
-// responses instead of falling through to the global handler as HTTP 500.
+// ======================================================
+// LEGACY LOOKBOOK IMAGE UPLOAD
+// ======================================================
+
 const handleLookbookUpload = (req, res, next) => {
-  uploadLookbook.single("image")(req, res, (err) => {
-    if (!err) return next();
+  uploadLookbook.single("image")(req, res, (error) => {
+    if (!error) {
+      return next();
+    }
+
     const message =
-      err.code === "LIMIT_FILE_SIZE"
+      error.code === "LIMIT_FILE_SIZE"
         ? "Photo size is too large! Maximum limit is 2MB."
-        : err.message || "Image upload failed.";
-    return res.status(400).json({ success: false, message });
+        : error.message || "Image upload failed.";
+
+    return res.status(400).json({
+      success: false,
+      message,
+    });
   });
 };
 
-// Public feed. Default response is unchanged (legacy single photos);
-// ?scope=all / ?catalogue=<id> add published PDF-catalogue images.
+// ======================================================
+// PUBLIC FEED
+// ======================================================
+
 router.get("/", getPublicLookbook);
+
+// ======================================================
+// LEGACY LOOKBOOK MANAGEMENT
+// ======================================================
 
 router.post(
   "/",

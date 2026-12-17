@@ -1,154 +1,265 @@
 // FILE: client/src/components/product/AddToCartBox.js
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { useCart, computeMoq, SET_SIZE, MIN_PIECES } from "@/hooks/useCart";
+import {
+  useCart,
+  computeMoq,
+  SET_SIZE,
+  MIN_SETS,
+  MIN_PIECES,
+} from "@/hooks/useCart";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/useToast";
+import { getAddError, parseQuantity } from "@/lib/quantityRules";
+import { saveBuyNow } from "@/lib/buyNow";
+import { linePrice } from "@/lib/setRules";
+import { getImageUrl } from "@/lib/imageUrl";
+import SetOrderBox from "./SetOrderBox";
+import MinimumOrderNote from "./MinimumOrderNote";
+import { hasSets } from "@/lib/setRules";
+import "@/app/products/shop-catalog.css";
 
+const ADDED_MS = 1800;
+
+// Products imported with set composition + colours use SetOrderBox;
+// older piece-based products keep the original calculator below.
 export default function AddToCartBox({ product }) {
+  return hasSets(product) ? (
+    <SetOrderBox product={product} />
+  ) : (
+    <LegacyAddToCartBox product={product} />
+  );
+}
+
+function LegacyAddToCartBox({ product }) {
   const router = useRouter();
-  const { addItem } = useCart();
-  const [pieces, setPieces] = useState(MIN_PIECES);
+  const { items, addItem } = useCart();
+  const { user } = useAuth();
+  const toast = useToast();
+
+  // Kept as TEXT so a typed value such as "23" is shown as typed (never silently changed).
+  const [qty, setQty] = useState(String(MIN_PIECES));
   const [added, setAdded] = useState(false);
+  const [buying, setBuying] = useState(false);
+  const addedTimer = useRef(null);
+  const buyTimer = useRef(null);
 
-  const meta = computeMoq(pieces);
+  useEffect(
+    () => () => {
+      clearTimeout(addedTimer.current);
+      clearTimeout(buyTimer.current);
+    },
+    [],
+  );
 
-  //  CHECK IF OUT OF STOCK OR INSUFFICIENT STOCK FOR MOQ
-  const isOutOfStock = typeof product.stock === 'number' && product.stock < MIN_PIECES;
+  const stock = typeof product.stock === "number" ? product.stock : undefined;
+  const inCart = useMemo(() => {
+    const line = items.find((i) => i.productId === product._id);
+    return line ? parseQuantity(line.pieces) || 0 : 0;
+  }, [items, product._id]);
 
-  const addSet = () => setPieces((p) => p + SET_SIZE);
-  const removeSet = () => setPieces((p) => Math.max(0, p - SET_SIZE));
+  // A product already in the cart can be topped up by 5 (merged total is what counts).
+  const minSelectable = SET_SIZE;
+  const qtyNumber = parseQuantity(qty); // null when empty / not a whole number
+  const meta = computeMoq(qtyNumber ?? 0);
+
+  const addError = getAddError(qty, { inCart, stock });
+  const buyNowError =
+    getAddError(qty, { inCart: 0, stock }) ||
+    ((qtyNumber ?? 0) < MIN_PIECES
+      ? `Buy Now needs at least ${MIN_PIECES} pieces (2 sets). Use Add to Cart to combine with other products.`
+      : "");
+
+  const isOutOfStock = stock !== undefined && stock < SET_SIZE;
+
+  const step = (delta) => {
+    const base = qtyNumber ?? 0;
+    setQty(String(Math.max(0, base + delta)));
+  };
   const handleManual = (e) => {
-    const val = e.target.value.replace(/\D/g, "");
-    setPieces(val === "" ? 0 : parseInt(val, 10));
+    setQty(e.target.value.replace(/\D/g, "").slice(0, 6));
   };
 
   const handleAddToCart = () => {
-    if (!meta.moqMet) return;
-    addItem(product, meta.pieces);
+    if (added) return; // duplicate-click guard while the "Added" state is showing
+    const result = addItem(product, qtyNumber);
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
     setAdded(true);
-    setTimeout(() => setAdded(false), 2000);
+    clearTimeout(addedTimer.current);
+    addedTimer.current = setTimeout(() => setAdded(false), ADDED_MS);
+    toast.success(
+      result.merged
+        ? `Cart updated — ${result.total} pieces of ${product.name} in your cart.`
+        : `${product.name} added to cart (${result.total} pieces).`,
+    );
   };
 
   const handleBuyNow = () => {
-    if (!meta.moqMet) return;
-    addItem(product, meta.pieces);
-    router.push("/cart");
+    if (buying) return;
+    if (buyNowError) {
+      toast.error(buyNowError);
+      return;
+    }
+    const saved = saveBuyNow(
+      {
+        productId: product._id,
+        name: product.name,
+        slug: product.slug,
+        image: getImageUrl(product.image),
+        price: product.price,
+        bulkDiscountTiers: product.bulkDiscountTiers || [],
+        pieces: qtyNumber,
+        ...(stock !== undefined ? { stock } : {}),
+      },
+      user?.email || "",
+    );
+    if (!saved) {
+      toast.error(
+        "Could not start Buy Now in this browser. Please use Add to Cart instead.",
+      );
+      return;
+    }
+    setBuying(true);
+    clearTimeout(buyTimer.current);
+    buyTimer.current = setTimeout(() => setBuying(false), 5000); // never stay stuck
+    router.push("/checkout?buynow=1");
   };
 
-  //  IF OUT OF STOCK, SHOW THIS BEAUTIFUL PREMIUM CARD INSTEAD
   if (isOutOfStock) {
     return (
-      <div className="bg-[#FAF3E8] p-6 rounded-xl border border-red-300 shadow-sm mb-8 text-center flex flex-col items-center justify-center">
-        <h3 className="font-display text-2xl font-bold text-red-600 mb-2 tracking-wide">
-          OUT OF STOCK
-        </h3>
-        <p className="font-sans text-xs text-[#a07f61] max-w-[250px]">
-          We are currently completely sold out of this design. Please inquire below for restock dates.
+      <div className="sw-calc__soldout">
+        <h3>OUT OF STOCK</h3>
+        <p>
+          We are currently completely sold out of this design. Please inquire
+          below for restock dates.
         </p>
       </div>
     );
   }
 
+  const errorId = `qty-error-${product._id}`;
+
   return (
-    <div className="bg-white/80 p-6 rounded-xl border border-[#C9A84C]/30 shadow-sm mb-8">
-      <h3 className="font-display text-lg font-bold text-[#7A3D2A] mb-1">
-        Smart Set Calculator
-      </h3>
-      <p className="font-sans text-xs text-[#a07f61] mb-5">
-        1 Set = {SET_SIZE} pieces. Minimum order = 2 Sets ({MIN_PIECES} pieces).
-        {typeof product.stock === 'number' && (
-          <span className="block mt-1 font-bold text-green-700">✓ {product.stock} pieces available in stock.</span>
-        )}
+    <div className="sw-calc">
+      <p className="sw-eyebrow">Wholesale Order</p>
+      <h3 className="sw-calc__title">Smart Set Calculator</h3>
+      <p className="sw-calc__intro">
+        Enter the number of pieces in multiples of {SET_SIZE} for this product.
       </p>
+      {(stock !== undefined || inCart > 0) && (
+        <div className="sw-calc__notes">
+          {stock !== undefined && (
+            <span className="sw-badge sw-badge--success">
+              ✓ {stock} pieces available in stock.
+            </span>
+          )}
+          {inCart > 0 && (
+            <span className="sw-badge sw-badge--gold">
+              You already have {inCart} pieces in your cart.
+            </span>
+          )}
+        </div>
+      )}
 
-      <div className="flex items-center gap-3 mb-4">
-        <button
-          type="button"
-          onClick={removeSet}
-          className="w-10 h-10 border border-[#BE6E5B]/40 text-[#7A3D2A] font-bold text-lg rounded-md hover:bg-[#FDF7F2] transition-colors"
-          aria-label="Remove one set"
-        >
-          −
-        </button>
-        <input
-          type="text"
-          inputMode="numeric"
-          value={pieces}
-          onChange={handleManual}
-          className="w-24 text-center border border-[#BE6E5B]/40 rounded-md py-2 font-sans font-bold text-[#7A3D2A]"
-          aria-label="Number of pieces"
-        />
-        <button
-          type="button"
-          onClick={addSet}
-          className="w-10 h-10 border border-[#BE6E5B]/40 text-[#7A3D2A] font-bold text-lg rounded-md hover:bg-[#FDF7F2] transition-colors"
-          aria-label="Add one set (5 pieces)"
-        >
-          +
-        </button>
-        <span className="font-sans text-xs text-[#a07f61]">pieces</span>
+      <MinimumOrderNote piecesPerSet={SET_SIZE} />
+      <div className="sw-calc__qtyrow">
+        <div className={`sw-qty ${addError ? "is-invalid" : ""}`}>
+          <button
+            type="button"
+            onClick={() => step(-SET_SIZE)}
+            disabled={(qtyNumber ?? 0) - SET_SIZE < minSelectable}
+            aria-label={`Decrease quantity by ${SET_SIZE}`}
+          >
+            −
+          </button>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={qty}
+            onChange={handleManual}
+            aria-label="Number of pieces"
+            aria-invalid={Boolean(addError)}
+            aria-describedby={addError ? errorId : undefined}
+          />
+          <button
+            type="button"
+            onClick={() => step(SET_SIZE)}
+            aria-label={`Increase quantity by ${SET_SIZE}`}
+          >
+            +
+          </button>
+        </div>
+        <span className="sw-calc__unit">pieces</span>
       </div>
 
-      <div className="grid grid-cols-3 gap-3 mb-4 text-center">
-        <div className="bg-[#FDF7F2] rounded-md py-2">
-          <p className="font-display text-xl font-bold text-[#7A3D2A]">{meta.sets}</p>
-          <p className="font-sans text-[9px] uppercase tracking-widest text-[#a07f61]">Full Sets</p>
-        </div>
-        <div className="bg-[#FDF7F2] rounded-md py-2">
-          <p className="font-display text-xl font-bold text-[#7A3D2A]">{meta.remainderPieces}</p>
-          <p className="font-sans text-[9px] uppercase tracking-widest text-[#a07f61]">Extra Pieces</p>
-        </div>
-        <div className="bg-[#FDF7F2] rounded-md py-2">
-          <p className="font-display text-xl font-bold text-[#7A3D2A]">
-            ₹{(pieces * product.price).toLocaleString("en-IN")}
+      <div className="sw-calc__msg" aria-live="polite">
+        {addError ? (
+          <p id={errorId} className="sw-error-text" style={{ marginTop: 0 }}>
+            {addError}
           </p>
-          <p className="font-sans text-[9px] uppercase tracking-widest text-[#a07f61]">Subtotal</p>
+        ) : null}
+      </div>
+
+      <div className="sw-calc__stats">
+        <div className="sw-stat">
+          <strong>{meta.sets}</strong>
+          <span>Full Sets</span>
+        </div>
+        <div className="sw-stat">
+          <strong>{meta.remainderPieces}</strong>
+          <span>Extra Pieces</span>
+        </div>
+        <div className="sw-stat">
+          <strong>
+            ₹{linePrice(product, qtyNumber ?? 0).subtotal.toLocaleString("en-IN")}
+          </strong>
+          <span>Subtotal</span>
         </div>
       </div>
 
-      <div className="mb-4">
-        <div className="flex justify-between font-sans text-[10px] uppercase tracking-widest text-[#a07f61] mb-1">
-          <span>MOQ Progress</span>
+      <div className="sw-progress">
+        <div className="sw-progress__head">
+          <span>Buy Now minimum</span>
           <span>{meta.progressPercent}%</span>
         </div>
-        <div className="h-2 bg-[#FDF7F2] rounded-full overflow-hidden">
+        <div className="sw-progress__track">
           <div
-            className={`h-full transition-all ${meta.moqMet ? "bg-green-600" : "bg-[#BE6E5B]"}`}
+            className={`sw-progress__bar ${meta.moqMet ? "is-met" : ""}`}
             style={{ width: `${meta.progressPercent}%` }}
           />
         </div>
-        {!meta.moqMet && (
-          <p className="font-sans text-[11px] text-[#BE6E5B] mt-1">
-            Add {MIN_PIECES - meta.pieces} more piece(s) to meet the minimum order.
-          </p>
-        )}
       </div>
 
-      <div className="flex gap-3">
+      {!addError && buyNowError && (
+        <p className="sw-help-text mb-3" aria-live="polite">
+          Use Add to Cart to mix sets. Buy Now requires {MIN_SETS} sets of this
+          product ({MIN_PIECES} pieces).
+        </p>
+      )}
+
+          <div className="sw-calc__actions">
         <button
           type="button"
           onClick={handleAddToCart}
-          disabled={!meta.moqMet || (typeof product.stock === 'number' && pieces > product.stock)}
-          className="flex-1 bg-white border-2 border-[#7A3D2A] text-[#7A3D2A] py-3 font-sans text-xs tracking-[0.2em] uppercase font-bold rounded-md hover:bg-[#FDF7F2] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          disabled={Boolean(addError) || added}
+          className="sw-btn sw-btn--outline"
         >
           {added ? "Added ✓" : "Add to Cart"}
         </button>
         <button
           type="button"
           onClick={handleBuyNow}
-          disabled={!meta.moqMet || (typeof product.stock === 'number' && pieces > product.stock)}
-          className="flex-1 bg-[#7A3D2A] text-white py-3 font-sans text-xs tracking-[0.2em] uppercase font-bold rounded-md hover:bg-[#5c2d1f] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          disabled={Boolean(buyNowError) || buying}
+          className="sw-btn sw-btn--primary"
         >
-          Buy Now
+          {buying ? "Opening…" : "Buy Now"}
         </button>
       </div>
-      
-      {typeof product.stock === 'number' && pieces > product.stock && (
-        <p className="text-center font-sans text-[11px] text-red-600 mt-3 font-bold">
-          Cannot order more than available stock ({product.stock} pieces).
-        </p>
-      )}
     </div>
   );
 }

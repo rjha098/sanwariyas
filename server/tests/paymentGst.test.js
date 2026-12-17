@@ -1,0 +1,451 @@
+// File ->> Server/tests/paymantGst.test.js
+
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  vi,
+} from "vitest";
+import mongoose from "mongoose";
+import { MongoMemoryServer } from "mongodb-memory-server";
+
+const cf = vi.hoisted(() => ({ created: [], fetchStatus: "ACTIVE" }));
+vi.mock("cashfree-pg", () => ({
+  CFEnvironment: { SANDBOX: "SANDBOX", PRODUCTION: "PRODUCTION" },
+  Cashfree: class {
+    PGCreateOrder = async (req) => {
+      cf.created.push(req);
+      if (cf.lost) throw Error("SIMULATED_CREATE_TIMEOUT");
+      return {
+        data: {
+          payment_session_id: `sess-${cf.created.length}`,
+          ...req, order_status: "ACTIVE",
+          order_id: req.order_id,
+        },
+      };
+    };
+    PGOrderFetchPayments = async () => {
+      if (cf.duringRead) await cf.duringRead();
+      return { data: cf.payments };
+    };
+    PGFetchOrder = async (id) => ({
+      data: {
+        order_id: id,
+        order_status: cf.fetchStatus,
+        order_amount: cf.created.at(-1)?.order_amount,
+        order_currency: "INR",
+        payment_session_id: "sess-" + cf.created.length,
+        customer_details: cf.created.at(-1)?.customer_details,
+        ...cf.override,
+      },
+    });
+  },
+}));
+
+const { default: Order } = await import("../models/Order.js");
+const { default: Product } = await import("../models/Product.js");
+const { createOrder } = await import("../services/orderService.js");
+const paymentService = await import("../services/paymentService.js");
+const { createSession } = await import("../controllers/paymentController.js");
+
+let mem;
+beforeAll(async () => {
+  process.env.CASHFREE_APP_ID = "test_app_id";
+  process.env.CASHFREE_SECRET_KEY = "cfsk_ma_test_dummy";
+  process.env.CASHFREE_ENV = "SANDBOX";
+  process.env.GST_DEFAULT_HSN = "621142";
+  process.env.GST_DEFAULT_RATE = "5";
+  mem = await MongoMemoryServer.create();
+  await mongoose.connect(mem.getUri("test"));
+});
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mem.stop();
+});
+beforeEach(() => {
+  cf.created.length = 0;
+  cf.fetchStatus = "ACTIVE";
+  cf.override = {};
+  cf.duringRead = null;
+  cf.lost = false;
+  cf.payments = [];
+});
+
+let n = 0;
+const gstOrder = async (state = "Rajasthan") => {
+  n += 1;
+  const p = await Product.create({
+    name: `P${n}`,
+    slug: `pay-p${n}`,
+    sku: `ZZ-PAY${n}`,
+    description: "d",
+    price: 749,
+    image: "x",
+    stock: 500,
+  });
+  const userId = new mongoose.Types.ObjectId();
+  const o = await createOrder(
+    userId,
+    { name: "B", email: "b@x.com", phone: "9876543210" },
+    [{ productId: String(p._id), pieces: 10 }],
+    {
+      addressLine1: "a",
+      city: "c",
+      state,
+      pincode: "302001",
+      country: "India",
+    },
+  );
+  return { o, userId };
+};
+const call = async (order, userId, handle = createSession, event = {}) => {
+  const res = {
+    code: 200,
+    body: null,
+    status(c) {
+      this.code = c;
+      return this;
+    },
+    json(b) {
+      this.body = b;
+      return this;
+    },
+  };
+  await handle(
+    {
+      ...event,
+      params: { orderId: String(order._id) },
+      authUser: { id: String(userId), role: "customer" },
+    },
+    res,
+  );
+  return res;
+};
+
+describe("Cashfree + GST", () => {
+  it("7D lost create binds the buyer and reuses its reserved ID under contention", async () => {
+    const { o, userId } = await gstOrder();
+    expect((await call(o, new mongoose.Types.ObjectId())).code).toBe(403);
+    cf.lost = true;
+    cf.override = { customer_details: { customer_id: "unrelated" } };
+    expect((await call(o, userId)).code).toBe(503);
+    expect((await Order.findById(o._id)).paymentSessionId).toBe("");
+    cf.override = {};
+    const results = await Promise.all([call(o, userId), call(o, userId)]);
+    expect(results.some(r => r.body.resumed)).toBe(true);
+    expect(new Set(cf.created.map(r => r.order_id))).toEqual(new Set([o.orderNumber]));
+    expect((await Order.findById(o._id)).paymentAttempt).toBe(1);
+  });
+
+  it("7D uncertain attempts cannot settle, fail or start a new charge", async () => {
+    const { verifyPayment } = await import("../controllers/paymentController.js");
+    const { o, userId } = await gstOrder();
+    await call(o, userId);
+    const read = () => Order.collection.findOne({ _id: o._id });
+    const before = await read();
+    for (const bad of [{order_currency: null}, {order_amount: "7865.001"},
+        {order_amount: "7.865e3"}, {order_id: "ORD-0"}, {customer_details: undefined},
+        {order_status: "UNKNOWN"}, {order_status: "PAID"}]) {
+      cf.override = bad;
+      expect((await call(o, userId, verifyPayment)).code).toBe(503);
+      expect((await call(o, userId)).code).toBe(503);
+    }
+    cf.override = {};
+    cf.payments = [{order_id: o.orderNumber, payment_status: "PENDING"}];
+    expect((await call(o, userId, verifyPayment)).body.canResume).toBe(false);
+    cf.fetchStatus = "EXPIRED";
+    expect((await call(o, userId, verifyPayment)).code).toBe(503);
+    expect((await call(o, userId)).code).toBe(503);
+    expect(await read()).toEqual(before);
+    expect(cf.created).toHaveLength(1);
+  });
+
+  it("7D signed success rejects wrong buyer, unissued retry and missing identity", async () => {
+    const { createHmac } = await import("node:crypto");
+    const { handleWebhook } = await import("../controllers/paymentController.js");
+    const { o, userId } = await gstOrder();
+    await call(o, userId);
+    const send = async (body, payment, buyer = String(userId)) => {
+      const timestamp = String(Date.now());
+      const rawBody = Buffer.from(JSON.stringify({ type: "PAYMENT_SUCCESS_WEBHOOK", data: {
+        customer_details: { customer_id: buyer }, order: { ...cf.created[0], ...body },
+        payment: { cf_payment_id: 302, payment_status: "SUCCESS", ...payment },
+      }}));
+      const signature = createHmac("sha256", process.env.CASHFREE_SECRET_KEY)
+        .update(timestamp).update(rawBody).digest("base64");
+      return call(o, userId, handleWebhook, { rawBody, headers: {
+        "x-webhook-timestamp": timestamp, "x-webhook-signature": signature,
+      }});
+    };
+    expect((await send({}, {}, "wrong")).code).toBe(400);
+    await send({order_id: o.orderNumber + "-R2"});
+    await send({}, {cf_payment_id: null});
+    await send({}, {payment_status: undefined});
+    await send({order_currency: null});
+    await send({}, {payment_currency: "INR", payment_amount: 1});
+    const saved = await Order.findById(o._id);
+    expect(saved.paymentStatus).toBe("pending");
+    expect(saved.stockDeducted).toBe(false);
+    expect(saved.paymentIssue).toMatch(/did not match/);
+  });
+
+  for (const webhookFirst of [true, false])
+  it("7D two successes and a delayed webhook preserve each ID, webhook first " + webhookFirst, async () => {
+    const { verifyPayment, handleWebhook } = await import("../controllers/paymentController.js");
+    const { createHmac } = await import("node:crypto");
+    const { o, userId } = await gstOrder();
+    await call(o, userId);
+    cf.fetchStatus = "EXPIRED";
+    await call(o, userId);
+    const id = o.orderNumber + "-R2";
+    cf.fetchStatus = "PAID";
+    const payment = { order_id: id, payment_status: "SUCCESS", payment_amount: o.totalAmount,
+      payment_currency: "INR", cf_payment_id: "first" };
+    cf.payments = [payment, payment, { ...payment, cf_payment_id: "second" }];
+    const timestamp = String(Date.now());
+    const rawBody = JSON.stringify({ type:"PAYMENT_SUCCESS_WEBHOOK", data:{
+      order: cf.created[0], payment: { ...payment, order_id: o.orderNumber,
+        cf_payment_id:"older", payment_currency:"USD", payment_amount:89 },
+    }});
+    const signature = createHmac("sha256", process.env.CASHFREE_SECRET_KEY)
+      .update(timestamp + rawBody).digest("base64");
+    const send = () => call(o, userId, handleWebhook, {rawBody, headers:{
+      "x-webhook-timestamp": timestamp, "x-webhook-signature": signature,
+    }});
+    if (webhookFirst) cf.duringRead = async () => {
+      cf.duringRead = null;
+      expect((await send()).code).toBe(200);
+    };
+    const result = webhookFirst ? await call(o, userId, verifyPayment) :
+      (await Promise.all([call(o, userId, verifyPayment), call(o, userId, verifyPayment)]))[0];
+    expect(result.body.paymentStatus).toBe("paid");
+    await Promise.all([send(),send()]);
+    const saved = await Order.findById(o._id);
+    expect(saved.cfOrderId).toBe(id);
+    expect(saved.cfPaymentId).toBe(webhookFirst ? "older" : "first");
+    expect(saved.cfPaymentCurrency).toBe(webhookFirst ? "USD" : "INR");
+    expect(saved.cfPaymentAmount).toBe(webhookFirst ? 89 : o.totalAmount);
+    expect(saved.duplicatePaymentIds.sort()).toEqual([webhookFirst ? "first" : "older", "second"]);
+    expect(saved.refundRequired).toBe(true);
+    expect((await Product.findById(o.items[0].product)).stock).toBe(490);
+  });
+  it("uses the combined tier across 4 and 5 piece colours, from cart to invoice and gateway", async () => {
+    const { cartPrices, linePrice, toOrderItems, totalSetsOf, cartMinError } =
+      await import("../../client/src/lib/setRules.js");
+    const { quoteOrder } = await import("../services/orderService.js");
+    const { syncCart } = await import("../services/cartSyncService.js");
+    const { default: ShippingSettings } = await import("../models/ShippingSettings.js");
+    const { default: ShippingRate } = await import("../models/ShippingRate.js");
+    const { buildInvoicePdf } = await import("../services/invoiceService.js");
+    const { default: PDFDocument } = await import("pdfkit");
+    const bulkDiscountTiers = [{ minPieces: 9, discountPercent: 12.5 },
+      { minPieces: 5, discountPercent: 5 }, { minPieces: 10, discountPercent: 20 }];
+    const setConfigs = [4, 5].map((qty, i) => ({
+      setId: "S" + i, piecesPerSet: qty, sizes: [{ size: "M", qty }],
+      colours: [{ colour: i ? "Blue" : "Red", availableSets: 3 }],
+    }));
+    const p = await Product.create({ sku: "TIERS", slug: "tiers", name: "Set", image: "x",
+      description: "x", price: 101.13, stock: 27, hsnCode: "6211", gstRate: 5, setConfigs, bulkDiscountTiers });
+    const productId = String(p._id);
+    const lines = setConfigs.map((s) => ({
+      productId, colour: s.colours[0].colour, setId: s.setId, piecesPerSet: s.piecesPerSet,
+      price: p.price, pieces: s.piecesPerSet, sets: 1, bulkDiscountTiers,
+    }));
+    const cart = toOrderItems(lines);
+    const u = new mongoose.Types.ObjectId();
+    const buyer = { name: "Buyer", email: "b@example.test", phone: "9876543210" };
+    const addr = { addressLine1: "A", city: "Jaipur", pincode: "302001", country: "India", state: "Rajasthan" };
+    expect(cartMinError(totalSetsOf(lines))).toBe("");
+    expect(cartMinError(totalSetsOf(lines.slice(0, 1)))).toMatch(/minimum/i);
+    expect(linePrice(p, 10).subtotal).toBe(809);
+    expect(cartPrices(lines).subtotal).toBe(796.41);
+    expect((await syncCart(lines)).lines[0].current.bulkDiscountTiers.length).toBe(3);
+    await expect(quoteOrder(cart.slice(0, 1), addr)).rejects.toThrow(/minimum/i);
+    await expect(quoteOrder(cart, { ...addr, state: "constructor" })).rejects.toThrow(/recognised/);
+    await expect(quoteOrder([{ ...cart[0], sets: "1,1" }, cart[1]], addr)).rejects.toThrow(/Invalid/);
+    const duplicate = { ...cart[0], productId: productId.toUpperCase(), sets: 3 };
+    await expect(quoteOrder([cart[0], duplicate], addr)).rejects.toThrow(/available/);
+    await ShippingSettings.create({ _id: "default", enabled: true });
+    await ShippingRate.create({ scope: "india", key: "rajasthan", name: "Rajasthan",
+      active: true, mode: "rate", perPieceCharge: 2.17 });
+    const original = PDFDocument.prototype.text, printed = [];
+    try {
+      const q = await quoteOrder(cart, addr, { userId: u });
+      expect(q.items.map((i) => i.subtotal)).toEqual(cartPrices(lines).lines.map((i) => i.subtotal));
+      expect(q.productSubtotal).toBe(796.41);
+      expect(q.shipping.charge).toBe(19.53);
+      expect(q.cgstAmount).toBe(20.4);
+      expect(q.sgstAmount).toBe(20.4);
+      expect(q.totalAmount).toBe(857);
+      const other = await quoteOrder(cart, { ...addr, state: "Gujarat" }, { userId: u });
+      expect(other.igstAmount).toBe(39.82);
+      expect(other.cgstAmount).toBe(0);
+      const o = await createOrder(u, buyer, cart, addr);
+      expect(o.items.map((i) => i.pricePerPiece)).toEqual([88.49, 88.49]);
+      expect(o.items.map((i) => i.shippingShare)).toEqual([8.68, 10.85]);
+      expect(o.totalAmount).toBe(q.totalAmount);
+      await paymentService.createPaymentSession(o);
+      expect(cf.created[0].order_amount).toBe(857);
+      expect(cf.created[0].order_currency).toBe("INR");
+      PDFDocument.prototype.text = function (s, ...rest) {
+        printed.push(String(s));
+        return original.call(this, s, ...rest);
+      };
+      await buildInvoicePdf(o, { tradeName: "Shop", legalName: "Shop", addressLines: [], phones: [] });
+      for (const value of ["796.41", "19.53", "815.94", "40.80", "857.00"])
+        expect(printed.join(" ")).toContain(value);
+      await Product.collection.updateOne({ _id: p._id },
+        { $set: { "setConfigs.0.sizes": [{ size: "M", qty: 2 }, { size: "m", qty: 2 }] } });
+      await expect(quoteOrder(cart, addr)).rejects.toThrow(/composition/);
+    } finally {
+      PDFDocument.prototype.text = original;
+      await ShippingSettings.deleteOne({ _id: "default" });
+      await ShippingRate.deleteOne({ key: "rajasthan" });
+    }
+  });
+
+  it("sends exactly the GST-inclusive total in INR", async () => {
+    const { o } = await gstOrder();
+    expect(o.totalAmount).toBe(7865);
+    await paymentService.createPaymentSession(o);
+    expect(cf.created[0].order_amount).toBe(7865);
+    expect(cf.created[0].order_currency).toBe("INR");
+  });
+
+  it("session creation for a GST order succeeds with the same amount; retry resumes, no duplicate", async () => {
+    const { o, userId } = await gstOrder("Gujarat");
+    const a = await call(o, userId);
+    expect(a.body.success).toBe(true);
+    expect(cf.created).toHaveLength(1);
+    expect(cf.created[0].order_amount).toBe(o.totalAmount);
+    const b = await call(o, userId);
+    expect(b.body.resumed).toBe(true);
+    expect(cf.created).toHaveLength(1);
+  });
+
+  it("expired Cashfree order: new attempt uses the same validated amount", async () => {
+    const { o, userId } = await gstOrder();
+    await call(o, userId);
+    cf.fetchStatus = "EXPIRED";
+    const r = await call(o, userId);
+    expect(r.body.success).toBe(true);
+    expect(cf.created).toHaveLength(2);
+    expect(cf.created[1].order_id).toMatch(/-R\d+$/);
+    expect(cf.created[1].order_amount).toBe(cf.created[0].order_amount);
+    const saved = await Order.findById(o._id).lean();
+    expect(saved.totalAmount).toBe(7865);
+  });
+
+  it("already-paid order cannot be paid again", async () => {
+    const { o, userId } = await gstOrder();
+    await Order.updateOne({ _id: o._id }, { $set: { paymentStatus: "paid" } });
+    const r = await call(o, userId);
+    expect(r.code).toBe(400);
+    expect(cf.created).toHaveLength(0);
+  });
+
+  it("old order without a GST snapshot cannot create or resume a payment", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const p = await Product.create({
+      name: "Old",
+      slug: "old-p",
+      sku: "ZZ-OLD1",
+      description: "d",
+      price: 100,
+      image: "x",
+      stock: 50,
+    });
+    const old = await Order.create({
+      orderNumber: "ORD-OLD1",
+      userId,
+      buyerName: "L",
+      buyerEmail: "l@x.com",
+      cfOrderId: "ORD-OLD1",
+      paymentSessionId: "stale-session",
+      shippingAddress: {
+        addressLine1: "a",
+        city: "c",
+        state: "Rajasthan",
+        pincode: "302001",
+      },
+      items: [
+        {
+          product: p._id,
+          name: "T",
+          pricePerPiece: 100,
+          pieces: 10,
+          sets: 2,
+          remainderPieces: 0,
+          moqMet: true,
+          subtotal: 1000,
+        },
+      ],
+      totalPieces: 10,
+      totalSets: 2,
+      totalAmount: 1000,
+    });
+    const r = await call(old, userId);
+    expect(r.code).toBe(409);
+    expect(r.body.message).toContain("before GST");
+    expect(cf.created).toHaveLength(0);
+  });
+
+  it("a new order never reuses an old no-GST order, even for the same cart and amount", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const p = await Product.create({
+      name: "Z",
+      slug: "zero-p",
+      sku: "ZZ-ZERO1",
+      description: "d",
+      price: 100,
+      image: "x",
+      stock: 50,
+      hsnCode: "621142",
+      gstRate: 0,
+    });
+    const old = await Order.create({
+      orderNumber: "ORD-OLD2",
+      userId,
+      buyerName: "L",
+      buyerEmail: "l@x.com",
+      shippingAddress: {
+        addressLine1: "a",
+        city: "c",
+        state: "Rajasthan",
+        pincode: "302001",
+      },
+      items: [
+        {
+          product: p._id,
+          name: "Z",
+          pricePerPiece: 100,
+          pieces: 10,
+          sets: 2,
+          remainderPieces: 0,
+          moqMet: true,
+          subtotal: 1000,
+        },
+      ],
+      totalPieces: 10,
+      totalSets: 2,
+      totalAmount: 1000,
+    });
+    const fresh = await createOrder(
+      userId,
+      { name: "L", email: "l@x.com" },
+      [{ productId: String(p._id), pieces: 10 }],
+      {
+        addressLine1: "a",
+        city: "c",
+        state: "Rajasthan",
+        pincode: "302001",
+        country: "India",
+      },
+    );
+    expect(String(fresh._id)).not.toBe(String(old._id));
+    expect(fresh.tax.treatment).toBe("domestic");
+  });
+});

@@ -1,3 +1,5 @@
+//File : server/scripts/seedInstagramToken.js 
+
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 import InstagramConfig from "../models/InstagramConfig.js";

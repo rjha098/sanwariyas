@@ -6,11 +6,21 @@ import { useEffect, useState, Suspense } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
-import { fetchOrderById, verifyPayment, createPaymentSession } from "@/lib/api";
-import { redirectToCashfreeCheckout } from "@/lib/cashfree";
+import { isBuyNowOrder, clearBuyNowOrderMark } from "@/lib/buyNow";
+import {
+  fetchOrderById,
+  verifyPayment,
+  createPaymentSession,
+  downloadInvoicePdf,
+} from "@/lib/api";
+import { useToast } from "@/hooks/useToast";
+import { runPaymentFlow } from "@/lib/payFlow";
+import PaymentModal from "@/components/payment/PaymentModal";
 // import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { getImageUrl } from "@/lib/imageUrl";
+import TaxSummary from "@/components/orders/TaxSummary";
+import "../shop-orders.css";
 
 const generateTrackingLink = (courier, awb) => {
   if (!awb) return "#";
@@ -32,7 +42,9 @@ const generateTrackingLink = (courier, awb) => {
 
 function MyOrderDetailPageInner() {
   const { token, isAuthenticated, authChecking } = useAuth();
-  const { loadItems } = useCart();
+  const { loadItems, clearCart } = useCart();
+  const toast = useToast();
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const router = useRouter();
   const params = useParams();
   const searchParams = useSearchParams();
@@ -51,70 +63,158 @@ function MyOrderDetailPageInner() {
     }
   }, [authChecking, isAuthenticated, router]);
 
+  const [uncertain, setUncertain] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+
   useEffect(() => {
     if (!token || !params.id) return;
-    fetchOrderById(token, params.id)
-      .then((data) => setOrder(data.order))
-      .catch((err) =>
-        setError(err.response?.data?.message || "Failed to load order."),
-      )
-      .finally(() => setLoading(false));
-  }, [token, params.id]);
-
-  useEffect(() => {
-    if (!token || !params.id || !returningFromPayment) return;
-
     let cancelled = false;
-    let attempts = 0;
-
-    const poll = async () => {
+    let timer;
+    const poll = async (attempt = 0) => {
       try {
         const data = await verifyPayment(token, params.id);
         if (cancelled) return;
+        if (!data.success || data.order?._id !== params.id) throw Error("Unconfirmed payment");
         setOrder(data.order);
-        attempts += 1;
-        if (data.paymentStatus === "pending" && attempts < 5) {
-          setTimeout(poll, 2000);
-        } else {
-          setVerifyingPayment(false);
+        if (data.order.status !== "cancelled" && data.paymentStatus === "pending" &&
+            returningFromPayment && attempt < 4) {
+          timer = setTimeout(() => poll(attempt + 1), 2000);
+          return;
         }
+        const settled = data.paymentStatus === data.order.paymentStatus &&
+          ["paid", "failed"].includes(data.paymentStatus);
+        setUncertain(!settled && data.canResume !== true);
       } catch {
-        if (!cancelled) setVerifyingPayment(false);
+        if (!cancelled) setUncertain(true);
       }
+      if (!cancelled) setVerifyingPayment(false);
     };
 
-    poll();
+    // Read the saved order first. A slow initial read cannot overwrite a later payment.
+    setVerifyingPayment(true);
+    fetchOrderById(token, params.id).then(({ order: saved }) => {
+      if (cancelled) return;
+      if (saved?._id !== params.id) throw Error("Wrong order");
+      setOrder(saved);
+      setLoading(false);
+      if (saved.paymentStatus !== "paid" &&
+          (returningFromPayment || refresh || saved.cfOrderId || saved.paymentAttempt || saved.paymentIssue)) {
+        void poll();
+      } else {
+        setUncertain(false);
+        setVerifyingPayment(false);
+      }
+    }).catch(() => {
+      if (!cancelled) {
+        setError("Failed to load order.");
+        setLoading(false);
+      }
+    });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [token, params.id, returningFromPayment]);
+  }, [token, params.id, returningFromPayment, refresh]);
+
+  // Cart is emptied only once payment is CONFIRMED.
+  useEffect(() => {
+    if (returningFromPayment && order?._id === params.id &&
+        order.paymentStatus === "paid" && order.status !== "cancelled") {
+      if (isBuyNowOrder(order._id)) {
+        // Buy Now order: the customer's normal cart must stay untouched.
+        clearBuyNowOrderMark();
+      } else {
+        clearCart();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returningFromPayment, params.id, order?._id, order?.paymentStatus, order?.status]);
+
+  const [pay, setPay] = useState(null);
 
   const handleRetryPayment = async () => {
-    if (!order) return;
+    if (!order || retryingPayment || uncertain || verifyingPayment || order.status === "cancelled") return;
     setRetryingPayment(true);
     try {
       const { paymentSessionId } = await createPaymentSession(token, order._id);
-      await redirectToCashfreeCheckout(paymentSessionId);
+      setPay({ status: "opening" });
+      const final = await runPaymentFlow({
+        token,
+        orderId: order._id,
+        paymentSessionId,
+        onUpdate: setPay,
+      });
+      if (final === "paid" || final === "cancelled") {
+        setPay(null);
+        setVerifyingPayment(true);
+        setRefresh(n => n + 1);
+      } else if (final === "pending") setUncertain(true);
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          "Failed to start payment.",
-      );
+      setPay(null);
+      setUncertain(true);
+      if (err.response?.data?.paymentStatus === "paid") setRefresh(n => n + 1);
+    } finally {
       setRetryingPayment(false);
+    }
+  };
+
+  // Real PDF generated by the server from the saved order (works the same on mobile/desktop).
+  const handleDownloadInvoice = async () => {
+    if (downloadingInvoice || !order) return;
+    setDownloadingInvoice(true);
+    try {
+      const blob = await downloadInvoicePdf(token, params.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Invoice-${String(order.taxInvoiceNumber || order.invoiceNumber || order.orderNumber).replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) {
+      let message = "Could not download the invoice. Please try again.";
+      try {
+        // Error bodies arrive as a Blob when responseType is "blob".
+        const text = await err.response?.data?.text?.();
+        if (text) message = JSON.parse(text).message || message;
+      } catch {
+        /* keep the default message */
+      }
+      toast.error(message);
+    } finally {
+      setDownloadingInvoice(false);
     }
   };
 
   const handleReorder = () => {
     if (!order) return;
-    const cartItems = order.items.map((i) => ({
-      productId: i.product,
-      name: i.name,
-      slug: "",
-      image: i.image,
-      price: i.pricePerPiece,
-      pieces: i.pieces,
-    }));
+    // Set lines are re-added as set lines; the server re-checks colour, stock and price.
+    const cartItems = order.items.map((i) =>
+      i.setId
+        ? {
+            lineKey: `${i.product}|${i.setId}|${String(i.colour).trim().toLowerCase()}`,
+            productId: i.product,
+            name: i.name,
+            slug: "",
+            image: i.image,
+            price: i.pricePerPiece,
+            setId: i.setId,
+            colour: i.colour,
+            sets: i.sets,
+            piecesPerSet: i.piecesPerSet,
+            sizes: i.setSizes || [],
+            pieces: i.pieces,
+          }
+        : {
+            productId: i.product,
+            name: i.name,
+            slug: "",
+            image: i.image,
+            price: i.pricePerPiece,
+            pieces: i.pieces,
+          },
+    );
     loadItems(cartItems);
     router.push("/cart");
   };
@@ -122,10 +222,9 @@ function MyOrderDetailPageInner() {
   if (authChecking || loading) {
     return (
       <>
-        <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center">
-          <p className="font-sans text-xs tracking-[0.3em] uppercase text-[#70543E]/50">
-            Loading...
-          </p>
+        <div className="mo-loading" aria-busy="true">
+          <div className="sw-spinner" aria-hidden="true" />
+          <p>Loading...</p>
         </div>
         <Footer />
       </>
@@ -135,7 +234,7 @@ function MyOrderDetailPageInner() {
   if (error || !order) {
     return (
       <>
-        <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center px-4">
+        <div className="min-h-screen bg-[#FAF7F0] flex items-center justify-center px-4">
           <p className="font-sans text-sm text-red-600">
             {error || "Order not found."}
           </p>
@@ -147,30 +246,40 @@ function MyOrderDetailPageInner() {
 
   return (
     <>
-      <main className="min-h-screen bg-[#FAF3E8] pt-32 pb-20 px-4 print:pt-4">
-        <div className="max-w-3xl mx-auto">
+      <PaymentModal
+        state={pay}
+        orderId={order?._id}
+        onClose={() => setPay(null)}
+        onRetry={handleRetryPayment}
+      />
+      <main className="sw-page pt-32 pb-20 px-4 print:pt-4">
+        <div className="mo-wrap sw-page-enter">
           <button
             onClick={() => router.push("/dashboard")}
-            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-[#70543E] hover:text-[#574325] border-b border-[#70543E] pb-1 transition-colors print:hidden"
+            className="mo-back print:hidden"
           >
             ← Back to Dashboard
           </button>
 
-          <div className="flex items-center justify-between mb-2">
-            <h1 className="font-display text-2xl text-[#574325]">
-              {order.orderNumber}
-            </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h1 className="sw-heading sw-heading--lg">{order.orderNumber}</h1>
             <div className="flex gap-2 print:hidden">
-              <button
-                onClick={() => window.print()}
-                className="font-sans text-[10px] tracking-widest uppercase text-[#70543E] border border-[#70543E]/40 px-3 py-2 rounded-md hover:bg-[#70543E]/5"
-              >
-                Print Invoice
-              </button>
+              {order.paymentStatus === "paid" && (
+                <button
+                  type="button"
+                  onClick={handleDownloadInvoice}
+                  disabled={downloadingInvoice}
+                  className="sw-btn sw-btn--outline sw-btn--sm"
+                >
+                  {downloadingInvoice
+                    ? "Preparing PDF..."
+                    : "Download Invoice (PDF)"}
+                </button>
+              )}
               {order.status !== "cancelled" && (
                 <button
                   onClick={handleReorder}
-                  className="font-sans text-[10px] tracking-widest uppercase text-white bg-[#7A3D2A] px-3 py-2 rounded-md hover:bg-[#5c2d1f]"
+                  className="sw-btn sw-btn--primary sw-btn--sm"
                 >
                   Reorder
                 </button>
@@ -179,8 +288,8 @@ function MyOrderDetailPageInner() {
           </div>
 
           {verifyingPayment && (
-            <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-6 mb-6 text-center">
-              <p className="font-sans text-sm text-[#70543E]">
+            <div className="sw-card p-6 mb-6 text-center">
+              <p className="font-sans text-sm text-[#76543E]">
                 Confirming your payment with Cashfree — this only takes a
                 moment...
               </p>
@@ -188,9 +297,11 @@ function MyOrderDetailPageInner() {
           )}
 
           {!verifyingPayment && order.paymentStatus === "paid" && (
-            <div className="bg-green-50 border border-green-200 rounded-xl p-4 mb-6 flex items-center justify-between">
-              <p className="font-sans text-sm text-green-700 font-medium">
-                ✓ Payment received
+            <div className="sw-alert sw-alert--success mb-6 flex items-center justify-between">
+              <p className="font-sans text-sm font-medium">
+                {order.status === "cancelled"
+                  ? "Payment received for a cancelled order. Contact support about the refund."
+                  : "✓ Payment received"}
                 {order.paidAt &&
                   ` on ${new Date(order.paidAt).toLocaleDateString("en-IN")}`}
                 .
@@ -198,7 +309,27 @@ function MyOrderDetailPageInner() {
             </div>
           )}
 
-          {!verifyingPayment &&
+          {order.status === "cancelled" && order.paymentStatus !== "paid" && (
+            <div className="sw-alert sw-alert--error mb-6 print:hidden">
+              <p className="font-sans text-sm text-red-700">
+                This order was cancelled, so it can no longer be paid. You can
+                use “Reorder” to place it again.
+              </p>
+            </div>
+          )}
+
+          {!verifyingPayment && uncertain && order.status !== "cancelled" &&
+            order.paymentStatus !== "paid" && (
+              <div role="status" className="sw-card p-6 mb-6">
+                Payment confirmation is pending. Check the status before paying again.
+                <button type="button" className="sw-btn sw-btn--outline"
+                  onClick={() => { setVerifyingPayment(true); setRefresh(n => n + 1); }}>
+                  Check payment status
+                </button>
+              </div>
+            )}
+          {!verifyingPayment && !uncertain &&
+            order.status !== "cancelled" &&
             (order.paymentStatus === "pending" ||
               order.paymentStatus === "failed") && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row items-center justify-between gap-3 print:hidden">
@@ -210,7 +341,7 @@ function MyOrderDetailPageInner() {
                 <button
                   onClick={handleRetryPayment}
                   disabled={retryingPayment}
-                  className="bg-[#7A3D2A] text-white font-sans text-xs tracking-widest uppercase px-5 py-2.5 rounded-md hover:bg-[#5c2d1f] transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="sw-btn sw-btn--primary"
                 >
                   {retryingPayment ? "Starting..." : "Pay Now"}
                 </button>
@@ -218,11 +349,9 @@ function MyOrderDetailPageInner() {
             )}
 
           {order.shippingAddress && (
-            <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-6 mb-6">
-              <p className="font-sans text-[11px] uppercase tracking-widest text-[#a07f61] mb-2">
-                Shipping To
-              </p>
-              <p className="font-sans text-sm text-[#574325] leading-relaxed">
+            <div className="sw-card p-6 mb-6">
+              <p className="sw-eyebrow mb-2">Shipping To</p>
+              <p className="font-sans text-sm text-[#392A21] leading-relaxed">
                 {order.shippingAddress.addressLine1}
                 {order.shippingAddress.addressLine2 &&
                   `, ${order.shippingAddress.addressLine2}`}
@@ -247,12 +376,12 @@ function MyOrderDetailPageInner() {
 
           {order.status !== "cancelled" &&
             (order.awbNumber ? (
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-6 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="sw-card p-6 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div>
-                  <p className="font-sans text-[11px] uppercase tracking-widest text-[#a07f61] mb-1">
+                  <p className="sw-eyebrow mb-1">
                     Tracking Number ({order.courierPartner})
                   </p>
-                  <p className="font-display text-2xl text-[#574325]">
+                  <p className="font-display text-2xl text-[#392A21]">
                     {order.awbNumber}
                   </p>
                 </div>
@@ -264,25 +393,23 @@ function MyOrderDetailPageInner() {
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-[#7A3D2A] text-white font-sans text-xs tracking-widest uppercase px-6 py-3 rounded-md hover:bg-[#5c2d1f] transition-colors shadow-sm text-center"
+                  className="sw-btn sw-btn--primary"
                 >
                   Track on {order.courierPartner}
                 </a>
               </div>
             ) : (
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-6 mb-6 flex items-center justify-center">
-                <p className="font-sans text-sm text-[#a07f61] text-center">
+              <div className="sw-card p-6 mb-6 flex items-center justify-center">
+                <p className="font-sans text-sm text-[#76543E] text-center">
                   Your order is currently being processed. Tracking details will
                   appear here once dispatched.
                 </p>
               </div>
             ))}
 
-          <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-6 mb-6">
-            <h2 className="font-sans text-[11px] uppercase tracking-widest text-[#a07f61] mb-4">
-              Invoice
-            </h2>
-            <div className="divide-y divide-[#E8D5A3]/30">
+          <div className="sw-card p-6 mb-6">
+            <h2 className="sw-eyebrow mb-4">Invoice</h2>
+            <div className="divide-y divide-[#E3D3B0]/30">
               {order.items.map((item, idx) => (
                 <div
                   key={idx}
@@ -293,29 +420,64 @@ function MyOrderDetailPageInner() {
                     <img
                       src={getImageUrl(item.image)}
                       alt={item.name}
-                      className="w-12 h-12 object-cover rounded-md border border-[#E8D5A3]/40 flex-shrink-0 bg-[#FAF3E8]"
+                      className="w-12 h-12 object-cover rounded-md border border-[#E3D3B0]/40 flex-shrink-0 bg-[#FAF7F0]"
                     />
                     <div>
-                      <p className="font-sans text-sm text-[#574325]">
+                      <p className="font-sans text-sm text-[#392A21]">
                         {item.name}
+                        {item.colour ? ` — ${item.colour}` : ""}
                       </p>
-                      <p className="font-sans text-xs text-[#a07f61]">
-                        {item.pieces} pieces @ ₹
-                        {item.pricePerPiece.toLocaleString("en-IN")}
+                      <p className="font-sans text-xs text-[#76543E]">
+                        {item.setId
+                          ? `${item.sets} set${item.sets === 1 ? "" : "s"} · ${item.pieces} pieces`
+                          : `${item.pieces} pieces`}{" "}
+                        @ ₹{item.pricePerPiece.toLocaleString("en-IN")}
                       </p>
+                      {item.setId && item.setSizes?.length > 0 && (
+                        <p className="font-sans text-xs text-[#76543E]">
+                          {item.setSizes
+                            .map((z) => `${z.size} ${z.qty * item.sets}`)
+                            .join(" · ")}
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <p className="font-sans text-sm font-bold text-[#574325]">
+                  <p className="font-sans text-sm font-bold text-[#392A21]">
                     ₹{item.subtotal.toLocaleString("en-IN")}
                   </p>
                 </div>
               ))}
             </div>
-            <div className="flex justify-between items-center pt-4 mt-2 border-t border-[#E8D5A3]/40">
-              <p className="font-sans text-xs uppercase tracking-widest text-[#a07f61]">
-                Total
+            <div className="pt-2 mt-2 border-t border-[#E3D3B0]/40 text-[#392A21]">
+              {order.taxInvoiceNumber && (
+                <p className="font-sans text-xs text-[#76543E] pb-2">
+                  Tax invoice no: {order.taxInvoiceNumber}
+                </p>
+              )}
+              {Number(order.shipping?.charge) > 0 && (
+                <div className="font-sans text-[13px] flex justify-between pb-2">
+                  <span className="opacity-70">
+                    Shipping
+                    {order.shipping.estimatedDays
+                      ? ` (${order.shipping.estimatedDays})`
+                      : ""}
+                  </span>
+                  <span>
+                    ₹{Number(order.shipping.charge).toLocaleString("en-IN")}
+                  </span>
+                </div>
+              )}
+              <TaxSummary tax={order.tax} />
+              <p className="font-sans text-xs text-[#76543E] pt-1">
+                GSTIN on invoice:{" "}
+                {order.customerGst?.gstin || "URP (unregistered)"}
               </p>
-              <p className="font-display text-2xl text-[#574325]">
+            </div>
+            <div className="flex justify-between items-center pt-4 border-t border-[#E3D3B0]/40">
+              <p className="font-sans text-xs uppercase tracking-widest text-[#76543E]">
+                {order.tax ? "Total payable (incl. GST)" : "Total"}
+              </p>
+              <p className="font-display text-2xl text-[#392A21]">
                 ₹{order.totalAmount.toLocaleString("en-IN")}
               </p>
             </div>

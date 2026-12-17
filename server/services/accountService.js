@@ -80,14 +80,7 @@ const deliverCode = async ({ to, subject, heading, intro, code }) => {
     subject,
     html: codeEmailHtml(heading, intro, code),
   });
-  if (sent) return;
-  if (process.env.NODE_ENV === "production") {
-    throw httpError(
-      503,
-      "We could not send the email right now. Please try again later.",
-    );
-  }
-  console.info(`[account][dev] Code for ${to}: ${code}`);
+  if (!sent) throw httpError(503, "We could not send the email right now. Please try again later.");
 };
 
 const loadCustomer = async (userId) => {

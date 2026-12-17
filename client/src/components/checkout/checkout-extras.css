@@ -1,0 +1,14 @@
+/* FILE: client/src/components/checkout/checkout-extras.css */
+.cx-quote, .cx-gst { border: 1px solid #e6d3a8; background: #faf3e3; border-radius: 14px; padding: 14px; margin: 12px 0; display: grid; gap: 10px; }
+.cx-quote__title { margin: 0; font-weight: 700; color: #7a3d2a; font-size: 15px; }
+.cx-quote__text, .cx-quote__note { margin: 0; font-size: 13px; color: #76543e; line-height: 1.5; }
+.cx-quote__grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; color: #392a21; }
+.cx-quote__grid dt { color: #76543e; } .cx-quote__grid dd { margin: 0; font-weight: 600; text-align: right; }
+.cx-quote__grid small { font-weight: 400; color: #76543e; }
+.cx-quote__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cx-quote__actions > * { flex: 1 1 140px; }
+.cx-input { width: 100%; border: 1px solid #d9c7a3; background: #fff; border-radius: 10px; padding: 10px 12px; font-size: 14px; color: #392a21; min-height: 42px; box-sizing: border-box; }
+.cx-error { margin: 0; font-size: 12px; color: #a33a2a; }
+.cx-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #392a21; cursor: pointer; }
+.cx-check input { margin-top: 3px; }
+.cx-gst__fields { display: grid; gap: 8px; }

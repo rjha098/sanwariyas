@@ -1,55 +1,96 @@
 //  FILE: client/src/app/checkout/page.js
-
 "use client";
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
-import { placeOrder, createPaymentSession } from "@/lib/api";
-import { redirectToCashfreeCheckout } from "@/lib/cashfree";
-import Toast from "@/components/ui/Toast";
+import { useToast } from "@/hooks/useToast";
+import { getItemError } from "@/hooks/useCart";
+import {
+  cartMinError,
+  cartPrices,
+  lineKeyOf,
+  toOrderItems,
+  totalSetsOf,
+} from "@/lib/setRules";
+import { loadBuyNow, clearBuyNow, markBuyNowOrder } from "@/lib/buyNow";
 
-const INDIAN_STATES = [
-  "Andhra Pradesh",
-  "Arunachal Pradesh",
-  "Assam",
-  "Bihar",
-  "Chhattisgarh",
-  "Goa",
-  "Gujarat",
-  "Haryana",
-  "Himachal Pradesh",
-  "Jharkhand",
-  "Karnataka",
-  "Kerala",
-  "Madhya Pradesh",
-  "Maharashtra",
-  "Manipur",
-  "Meghalaya",
-  "Mizoram",
-  "Nagaland",
-  "Odisha",
-  "Punjab",
-  "Rajasthan",
-  "Sikkim",
-  "Tamil Nadu",
-  "Telangana",
-  "Tripura",
-  "Uttar Pradesh",
-  "Uttarakhand",
-  "West Bengal",
-  "Delhi",
-  "Jammu and Kashmir",
-  "Ladakh",
-  "Chandigarh",
-];
+import {
+  placeOrder,
+  createPaymentSession,
+  quoteOrder,
+  getShippingQuote,
+} from "@/lib/api";
+
+import TaxSummary from "@/components/orders/TaxSummary";
+import { runPaymentFlow } from "@/lib/payFlow";
+import PaymentModal from "@/components/payment/PaymentModal";
+import Toast from "@/components/ui/Toast";
+import AddressSection from "@/components/checkout/AddressSection";
+import ShippingQuoteBox from "@/components/checkout/ShippingQuoteBox";
+import GstDetailsBox, {
+  gstinFormatError,
+} from "@/components/checkout/GstDetailsBox";
+import "./shop-checkout.css";
 
 export default function CheckoutPage() {
   const router = useRouter();
   const { token, user, isAuthenticated, authChecking } = useAuth();
-  const { items, totalPieces, totalAmount, allMoqMet, clearCart, hydrated } =
-    useCart();
+  const toastCtx = useToast();
+  const cart = useCart();
+
+  // "cart"   = normal checkout of the shopping cart.
+  // "buynow" = ONE product from Buy Now (kept in sessionStorage, never in the cart).
+  // null     = still reading the URL (client only).
+  const [mode, setMode] = useState(null);
+  const [resumeId, setResumeId] = useState("");
+  const [resumeItems, setResumeItems] = useState([]);
+  const [resumeLoaded, setResumeLoaded] = useState(false);
+  const [resumeError, setResumeError] = useState("");
+  const [buyNowItem, setBuyNowItem] = useState(null);
+  const [buyNowLoaded, setBuyNowLoaded] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+
+    const quoteId = params.get("shippingQuote");
+    const isBuyNow = params.get("buynow") === "1";
+
+    setResumeId(quoteId || "");
+
+    setMode(quoteId ? "quote" : isBuyNow ? "buynow" : "cart");
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "buynow" || authChecking || !isAuthenticated || buyNowLoaded) {
+      return;
+    }
+    setBuyNowItem(loadBuyNow(user?.email || "")); // null if expired / invalid
+    setBuyNowLoaded(true);
+  }, [mode, authChecking, isAuthenticated, buyNowLoaded, user?.email]);
+
+  const items =
+    mode === "quote"
+      ? resumeItems
+      : mode === "buynow"
+        ? buyNowItem
+          ? [buyNowItem]
+          : []
+        : cart.items;
+
+  const estimated = cartPrices(items);
+  // Minimum 2 sets in total + each line valid (stock saved with the line).
+  // The server re-checks all of it.
+  const totalSets = totalSetsOf(items);
+  const minError = items.length > 0 ? cartMinError(totalSets) : "";
+  const allQuantitiesValid =
+    items.length > 0 && !minError && items.every((i) => !getItemError(i));
+
+  const hydrated =
+    cart.hydrated &&
+    mode !== null &&
+    (mode === "cart" || (mode === "quote" ? resumeLoaded : buyNowLoaded));
 
   const [placing, setPlacing] = useState(false);
   const [toast, setToast] = useState({
@@ -61,77 +102,218 @@ export default function CheckoutPage() {
     setToast({ isVisible: true, message, type });
   const hideToast = () => setToast((t) => ({ ...t, isVisible: false }));
 
-  // Shipping address form state — country defaults to "India" but is
-  // fully editable, since orders can ship anywhere in the world.
-  const [address, setAddress] = useState({
-    addressLine1: "",
-    addressLine2: "",
-    city: "",
-    state: "",
-    pincode: "",
-    country: "India",
-    alternatePhone: "",
+  // The customer must pick a saved address themselves — nothing is pre-selected.
+
+  const [selectedAddressId, setSelectedAddressId] = useState(null);
+
+  useEffect(() => {
+    if (mode !== "quote" || !token || !resumeId) return;
+
+    let cancelled = false;
+
+    getShippingQuote(token, resumeId)
+      .then(({ quote: q }) => {
+        if (cancelled) return;
+
+        if (
+          !q?.checkoutItems?.length ||
+          !q.shippingAddressId ||
+          !["requested", "quoted", "approved"].includes(q.status)
+        ) {
+          throw new Error(
+            "This shipping quote cannot be resumed. Please request a new quote.",
+          );
+        }
+
+        setResumeItems(q.checkoutItems);
+        setSelectedAddressId(String(q.shippingAddressId));
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setResumeError(
+            error.response?.data?.message ||
+              error.message ||
+              "Unable to load shipping quote.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setResumeLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, token, resumeId]);
+
+  const [preview, setPreview] = useState(null);
+  const [quoteError, setQuoteError] = useState("");
+  const [quoteLoading, setQuoteLoading] = useState(false);
+
+  // Server-calculated GST breakdown for the selected address (nothing is saved).
+  const quoteKey = JSON.stringify([selectedAddressId, toOrderItems(items)]);
+  const [approval, setApproval] = useState(null);
+  const shippingQuoteId = approval?.key === quoteKey ? approval.id : "";
+  const [gst, setGst] = useState({
+    enabled: false,
+    gstin: "",
+    legalName: "",
+    registeredAddress: "",
   });
-  const [addressErrors, setAddressErrors] = useState({});
+  const [quoteTick, setQuoteTick] = useState(0);
+  const refreshQuote = () => setQuoteTick((n) => n + 1);
+
+  const quote = preview?.key === quoteKey && preview.tick === quoteTick &&
+    preview.id === shippingQuoteId && allQuantitiesValid ? preview.data : null;
+  const displayItems = quote?.items ?? estimated.lines;
+  const totalPieces = displayItems.reduce((n, i) => n + (Number(i.pieces) || 0), 0);
+  const totalAmount = quote?.productSubtotal ?? estimated.subtotal;
 
   useEffect(() => {
-    if (!authChecking && !isAuthenticated) {
-      router.replace("/login?mode=signin&redirect=/checkout");
+    setQuoteError("");
+    if (!token || !selectedAddressId || !allQuantitiesValid) {
+      setPreview(null);
+      setQuoteLoading(false);
+      return undefined;
     }
-  }, [authChecking, isAuthenticated, router]);
+    let cancelled = false;
+    setQuoteLoading(true);
+    quoteOrder(token, {
+      shippingAddressId: selectedAddressId,
+      items: toOrderItems(items),
+      ...(shippingQuoteId ? { shippingQuoteId } : {}),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setPreview({ key: quoteKey, tick: quoteTick, id: shippingQuoteId, data: res.quote });
+        // An approved quote unlocks the price: ask again WITH it so the server includes it.
+        const q = res.quote.shipping?.quote;
+        if (
+          res.quote.shipping?.requiresQuote &&
+          q &&
+          ["approved", "used"].includes(q.status)
+        ) {
+          setApproval({ key: quoteKey, id: q._id });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPreview(null);
+          if (shippingQuoteId && [404, 409].includes(err.response?.status)) {
+            setApproval(null);
+            return;
+          }
+          setQuoteError(
+            err.response?.data?.message ||
+              "Could not calculate the final amount. Please try again.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setQuoteLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    token,
+    selectedAddressId,
+    quoteKey,
+    allQuantitiesValid,
+    shippingQuoteId,
+    quoteTick,
+  ]);
 
   useEffect(() => {
-    if (hydrated && items.length === 0) {
-      router.replace("/cart");
+    if (mode !== null && !authChecking && !isAuthenticated) {
+      const back =
+        mode === "quote"
+          ? encodeURIComponent(`/checkout?shippingQuote=${resumeId}`)
+          : mode === "buynow"
+            ? encodeURIComponent("/checkout?buynow=1")
+            : "/checkout";
+
+      router.replace(`/login?mode=signin&redirect=${back}`);
     }
-  }, [hydrated, items.length, router]);
+  }, [mode, authChecking, isAuthenticated, router]);
 
-  const handleAddressChange = (field, value) => {
-    setAddress((prev) => ({ ...prev, [field]: value }));
-    if (addressErrors[field]) {
-      setAddressErrors((prev) => ({ ...prev, [field]: undefined }));
-    }
-  };
-
-  // Validate address before placing order — country-aware, since a single
-  // fixed pattern (Indian 6-digit PIN codes) doesn't fit every country.
-  const validateAddress = () => {
-    const errors = {};
-    if (!address.addressLine1.trim())
-      errors.addressLine1 = "Address is required.";
-    if (!address.city.trim()) errors.city = "City is required.";
-    if (!address.country.trim()) errors.country = "Country is required.";
-    if (!address.state.trim()) errors.state = "State / region is required.";
-
-    const pincode = address.pincode.trim();
-    if (address.country === "India") {
-      // Indian PIN codes are always exactly 6 digits.
-      if (!/^[0-9]{6}$/.test(pincode)) {
-        errors.pincode = "Enter a valid 6-digit PIN code.";
-      }
-    } else {
-      // Postal code formats vary wildly worldwide (UK: "SW1A 1AA", US:
-      // "10001-1234", etc.) — we just require something reasonable rather
-      // than a fixed pattern, so no valid international address gets
-      // rejected by an India-shaped rule.
-      if (pincode.length < 3 || pincode.length > 12) {
-        errors.pincode = "Enter a valid postal / ZIP code.";
+  useEffect(() => {
+    if (hydrated && items.length === 0 && mode !== "quote") {
+      if (mode === "buynow") {
+        toastCtx.info(
+          "Your Buy Now selection has expired. Please choose the product again.",
+        );
+        router.replace("/products");
+      } else {
+        router.replace("/cart");
       }
     }
+  }, [hydrated, items.length, mode, router, toastCtx]);
 
-    setAddressErrors(errors);
-    return Object.keys(errors).length === 0;
+  const [pay, setPay] = useState(null);
+  const [payOrderId, setPayOrderId] = useState(null);
+
+  // Opens the payment popup on this site; the payment is only called "paid" after the server confirms it.
+  const startPayment = async (orderId) => {
+    setPayOrderId(orderId);
+    setPay({ status: "opening" });
+    let paymentSessionId;
+    try {
+      ({ paymentSessionId } = await createPaymentSession(token, orderId));
+    } catch (sessionError) {
+      if (sessionError.response?.data?.paymentStatus === "paid") {
+        router.replace(`/my-orders/${orderId}?payment=return`);
+        return;
+      }
+      if (!sessionError.response || sessionError.response.status >= 500) {
+        setPay({ status: "pending" });
+        return;
+      }
+      setPay(null);
+      showToast(
+        sessionError.response?.data?.message ||
+          "Could not start payment right now. Your order is saved — you can pay from My Orders.",
+        "error",
+      );
+      router.push(`/my-orders/${orderId}`);
+      return;
+    }
+    try {
+      const final = await runPaymentFlow({
+        token,
+        orderId,
+        paymentSessionId,
+        onUpdate: setPay,
+      });
+      if (final === "paid") router.push(`/my-orders/${orderId}?payment=return`);
+    } catch {
+      setPay(null);
+      showToast(
+        "Could not open the payment page. Your order is saved — you can pay from My Orders.",
+        "error",
+      );
+      router.push(`/my-orders/${orderId}`);
+    }
   };
 
   const handlePlaceOrder = async () => {
-    if (!allMoqMet) {
-      showToast("Some items do not meet the minimum order quantity.", "error");
+    if (!allQuantitiesValid) {
+      showToast(
+        minError ||
+          (mode === "buynow"
+            ? "This item's quantity is not valid. Please go back and choose again."
+            : "Some items need attention. Please fix them in your cart."),
+        "error",
+      );
       return;
     }
-    if (!validateAddress()) {
-      showToast("Please fill in a valid shipping address.", "error");
+    if (!selectedAddressId) {
+      showToast("Please select a delivery address.", "error");
       return;
     }
+    if (!quote || quoteLoading || quoteError || quote.shipping?.requiresQuote || quote.totalAmount == null)
+      return;
     setPlacing(true);
     try {
       const payload = {
@@ -139,313 +321,270 @@ export default function CheckoutPage() {
         buyerEmail: user?.email,
         buyerPhone: user?.phone || "",
         buyerCompany: user?.company || "",
-        shippingAddress: {
-          addressLine1: address.addressLine1.trim(),
-          addressLine2: address.addressLine2.trim(),
-          city: address.city.trim(),
-          state: address.state.trim(),
-          pincode: address.pincode.trim(),
-          country: address.country.trim(),
-          alternatePhone: address.alternatePhone.trim(),
-        },
-        items: items.map((i) => ({
-          productId: i.productId,
-          name: i.name,
-          pieces: i.pieces,
-        })),
+        // Only the id is sent; the server finds it in THIS customer's saved addresses
+        // and copies it into the order as a snapshot.
+        shippingAddressId: selectedAddressId,
+        items: toOrderItems(items),
+        ...(shippingQuoteId ? { shippingQuoteId } : {}),
+        customerGst: gst.enabled
+          ? {
+              gstin: gst.gstin,
+              legalName: gst.legalName,
+              registeredAddress: gst.registeredAddress,
+            }
+          : { gstin: "" },
       };
+
       const res = await placeOrder(token, payload);
-      // Cart is cleared now — the order already exists on our side (as
-      // "pending payment"). If anything below fails, the order is NOT
-      // lost — we send the customer to it instead of leaving them on a
-      // blank checkout page with an empty cart and no way back to it.
-      clearCart();
+      // Cart is NOT cleared here. It is cleared only once payment is confirmed
+      // (my-orders/[id]). Pressing "Place Order" again reuses the same unpaid order.
       const createdOrderId = res.order._id;
 
-      let paymentSessionId;
-      try {
-        ({ paymentSessionId } = await createPaymentSession(token, createdOrderId));
-      } catch (sessionError) {
-        showToast(
-          sessionError.response?.data?.message ||
-            "Could not start payment right now. Your order is saved — you can pay from My Orders.",
-          "error",
-        );
-        router.push(`/my-orders/${createdOrderId}`);
-        return;
+      if (mode === "buynow") {
+        // The order exists now: consume the Buy Now data, and remember this order id
+        // so the payment-return page does NOT empty the customer's normal cart.
+        clearBuyNow();
+        markBuyNowOrder(createdOrderId);
       }
 
-      try {
-        // This navigates the browser away to Cashfree's hosted page — code
-        // after this line will not run once the redirect happens.
-        await redirectToCashfreeCheckout(paymentSessionId);
-      } catch (redirectError) {
-        showToast(
-          "Could not open the payment page. Your order is saved — you can pay from My Orders.",
-          "error",
+      // The server is the only authority on price (bulk discounts, price changes).
+      const serverTotal = Number(res.order.totalAmount);
+      const shownTotal =
+        quote && quote.totalAmount !== null
+          ? Number(quote.totalAmount)
+          : totalAmount;
+      if (
+        Number.isFinite(serverTotal) &&
+        Math.abs(serverTotal - shownTotal) > 0.5
+      ) {
+        const proceed = window.confirm(
+          `The final amount is ₹${serverTotal.toLocaleString("en-IN")} (checkout showed ₹${shownTotal.toLocaleString("en-IN")}) because prices, discounts or taxes were updated. Continue to payment?`,
         );
-        router.push(`/my-orders/${createdOrderId}`);
+        if (!proceed) {
+          router.push(`/my-orders/${createdOrderId}`);
+          return;
+        }
       }
+
+      await startPayment(createdOrderId);
     } catch (err) {
       showToast(
-        err.response?.data?.message ||
-          err.message ||
-          "Failed to place order.",
+        err.response?.data?.message || err.message || "Failed to place order.",
         "error",
       );
       setPlacing(false);
     }
   };
 
-  if (authChecking || !hydrated) {
+  if (resumeError) {
     return (
-      <main className="min-h-screen bg-[#f5efe4] flex items-center justify-center">
-        <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-mud/50">
-          Loading...
-        </p>
+      <main className="sw-page co-shell">
+        <div
+          className="co-card"
+          style={{
+            textAlign: "center",
+            padding: "48px 24px",
+          }}
+        >
+          <h2>Shipping Quote Unavailable</h2>
+
+          <p style={{ margin: "16px 0 24px" }}>{resumeError}</p>
+
+          <button
+            className="sw-btn sw-btn--primary"
+            onClick={() => router.push("/products")}
+          >
+            Continue Shopping
+          </button>
+        </div>
       </main>
     );
   }
 
-  const inputCls =
-    "w-full px-3 py-2.5 border border-[#BE6E5B]/30 rounded-md font-sans text-sm text-[#574325] focus:outline-none focus:border-[#7A3D2A] bg-white";
-  const errorCls = "text-[11px] text-red-600 mt-1 font-sans";
+  if (authChecking || !hydrated) {
+    return (
+      <main className="co-loading" aria-busy="true">
+        <div className="sw-spinner" aria-hidden="true" />
+        <p>Loading...</p>
+      </main>
+    );
+  }
 
   return (
-    <main className="min-h-screen bg-[#f5efe4] px-4 sm:px-6 lg:px-8 py-12">
+    <main className="sw-page co-shell">
+      <PaymentModal
+        state={pay}
+        orderId={payOrderId}
+        onClose={() => {
+          if (payOrderId && ["pending", "cancelled"].includes(pay?.status)) {
+            router.replace(`/my-orders/${payOrderId}?payment=return`);
+            return;
+          }
+          setPay(null);
+          setPlacing(false);
+        }}
+        onRetry={() => startPayment(payOrderId)}
+      />
       <Toast
         isVisible={toast.isVisible}
         message={toast.message}
         type={toast.type}
         onClose={hideToast}
       />
-      <div className="max-w-3xl mx-auto">
-        <h1 className="font-display text-3xl text-[#7A3D2A] mb-8">
-          Review &amp; Place Order
-        </h1>
-
-        <div className="bg-white/80 border border-[#BE6E5B]/20 rounded-xl p-6 mb-6">
-          <h2 className="font-sans text-[11px] uppercase tracking-widest text-[#a07f61] mb-3">
-            Buyer Details
-          </h2>
-          <p className="font-sans text-sm text-[#7A3D2A]">{user?.name}</p>
-          <p className="font-sans text-sm text-[#a07f61]">{user?.email}</p>
-          {user?.company && (
-            <p className="font-sans text-sm text-[#a07f61]">{user.company}</p>
+      <div className="co-wrap">
+        <div className="co-head sw-page-enter">
+          <p className="sw-eyebrow">Secure Checkout</p>
+          <h1 className="sw-heading sw-heading--xl">
+            Review &amp; Place Order
+          </h1>
+          {mode === "buynow" && (
+            <p className="co-note">
+              Buy Now: this order contains only the product you selected. Your
+              cart is unchanged.
+            </p>
           )}
         </div>
 
-        {/* Shipping Address form */}
-        <div className="bg-white/80 border border-[#BE6E5B]/20 rounded-xl p-6 mb-6">
-          <h2 className="font-sans text-[11px] uppercase tracking-widest text-[#a07f61] mb-4">
-            Shipping Address
-          </h2>
-          <div className="space-y-4">
-            <div>
-              <input
-                type="text"
-                placeholder="Address Line 1 (House no, Street, Area) *"
-                value={address.addressLine1}
-                onChange={(e) =>
-                  handleAddressChange("addressLine1", e.target.value)
-                }
-                className={inputCls}
-              />
-              {addressErrors.addressLine1 && (
-                <p className={errorCls}>{addressErrors.addressLine1}</p>
-              )}
+        <div className="co-layout">
+          <div className="co-main">
+            <div className="co-card co-buyer">
+              <h2 className="sw-eyebrow co-card__title">Buyer Details</h2>
+              <p>{user?.name}</p>
+              <p>{user?.email}</p>
+              {user?.company && <p>{user.company}</p>}
             </div>
 
-            <input
-              type="text"
-              placeholder="Address Line 2 (Landmark, Optional)"
-              value={address.addressLine2}
-              onChange={(e) =>
-                handleAddressChange("addressLine2", e.target.value)
-              }
-              className={inputCls}
+            <AddressSection
+              token={token}
+              selectedId={selectedAddressId}
+              onSelect={setSelectedAddressId}
             />
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <input
-                  type="text"
-                  placeholder="City *"
-                  value={address.city}
-                  onChange={(e) => handleAddressChange("city", e.target.value)}
-                  className={inputCls}
-                />
-                {addressErrors.city && (
-                  <p className={errorCls}>{addressErrors.city}</p>
-                )}
+            <div className="co-card">
+              <h2 className="sw-eyebrow co-card__title">Order Items</h2>
+              <div className="co-items">
+                {displayItems.map((item) => (
+                  <div key={lineKeyOf(item)} className="co-item">
+                    <div>
+                      <p className="co-item__name">
+                        {item.name}
+                        {item.colour ? ` — ${item.colour}` : ""}
+                      </p>
+                      <p className="co-item__qty">
+                        {item.setId
+                          ? `${item.sets} set${item.sets === 1 ? "" : "s"} · ${item.pieces} pieces`
+                          : `${item.pieces} pieces`}
+                      </p>
+                      {item.setId && (item.setSizes ?? item.sizes)?.length > 0 && (
+                        <p className="co-item__qty">
+                          {(item.setSizes ?? item.sizes)
+                            .map((z) => `${z.size} ${z.qty * item.sets}`)
+                            .join(" · ")}
+                        </p>
+                      )}
+                    </div>
+                    <p className="co-item__amt">
+                      ₹{item.subtotal.toLocaleString("en-IN")}
+                    </p>
+                  </div>
+                ))}
               </div>
-              <div>
-                <input
-                  type="text"
-                  list="country-suggestions"
-                  placeholder="Country *"
-                  value={address.country}
-                  onChange={(e) => {
-                    // Changing country resets state — a state picked for
-                    // one country (e.g. an Indian state) is meaningless
-                    // once the country changes to something else.
-                    setAddress((prev) => ({
-                      ...prev,
-                      country: e.target.value,
-                      state: "",
-                    }));
-                    if (addressErrors.country || addressErrors.state) {
-                      setAddressErrors((prev) => ({
-                        ...prev,
-                        country: undefined,
-                        state: undefined,
-                      }));
-                    }
-                  }}
-                  className={inputCls}
-                />
-                <datalist id="country-suggestions">
-                  {[
-                    "India",
-                    "United States",
-                    "United Kingdom",
-                    "United Arab Emirates",
-                    "Australia",
-                    "Canada",
-                    "Germany",
-                    "France",
-                    "Singapore",
-                    "South Africa",
-                  ].map((c) => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-                {addressErrors.country && (
-                  <p className={errorCls}>{addressErrors.country}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                {address.country.trim().toLowerCase() === "india" ? (
-                  <select
-                    value={address.state}
-                    onChange={(e) =>
-                      handleAddressChange("state", e.target.value)
-                    }
-                    className={inputCls}
-                  >
-                    <option value="">Select State *</option>
-                    {INDIAN_STATES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="State / Province / Region *"
-                    value={address.state}
-                    onChange={(e) =>
-                      handleAddressChange("state", e.target.value)
-                    }
-                    className={inputCls}
-                  />
-                )}
-                {addressErrors.state && (
-                  <p className={errorCls}>{addressErrors.state}</p>
-                )}
-              </div>
-              <div>
-                <input
-                  type="text"
-                  maxLength={12}
-                  placeholder={
-                    address.country.trim().toLowerCase() === "india"
-                      ? "PIN Code *"
-                      : "Postal / ZIP Code *"
-                  }
-                  value={address.pincode}
-                  onChange={(e) =>
-                    handleAddressChange(
-                      "pincode",
-                      // Indian PIN codes are numeric-only; other countries'
-                      // postal codes can include letters and spaces (e.g.
-                      // UK, Canada), so only restrict to digits for India.
-                      address.country.trim().toLowerCase() === "india"
-                        ? e.target.value.replace(/\D/g, "")
-                        : e.target.value,
-                    )
-                  }
-                  className={inputCls}
-                />
-                {addressErrors.pincode && (
-                  <p className={errorCls}>{addressErrors.pincode}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <input
-                type="tel"
-                placeholder="Alternate Phone (Optional)"
-                value={address.alternatePhone}
-                onChange={(e) =>
-                  handleAddressChange(
-                    "alternatePhone",
-                    e.target.value.replace(/\D/g, ""),
-                  )
-                }
-                className={inputCls}
-              />
             </div>
           </div>
-        </div>
 
-        <div className="bg-white/80 border border-[#BE6E5B]/20 rounded-xl p-6 mb-6">
-          <h2 className="font-sans text-[11px] uppercase tracking-widest text-[#a07f61] mb-4">
-            Order Items
-          </h2>
-          <div className="divide-y divide-[#BE6E5B]/10">
-            {items.map((item) => (
-              <div
-                key={item.productId}
-                className="py-3 flex justify-between items-center"
-              >
-                <div>
-                  <p className="font-sans text-sm text-[#7A3D2A]">
-                    {item.name}
-                  </p>
-                  <p className="font-sans text-xs text-[#a07f61]">
-                    {item.pieces} pieces
-                  </p>
+          <aside className="co-summary" aria-label="Order total">
+            <h2 className="sw-eyebrow" style={{ marginBottom: 12 }}>
+              Order Summary
+            </h2>
+            <div className="co-summary__row">
+              <span>
+                Product subtotal ({totalSets} sets · {totalPieces} pieces)
+              </span>
+              <span>₹{totalAmount.toLocaleString("en-IN")}</span>
+            </div>
+            {quote?.shipping?.enabled && !quote.shipping.requiresQuote && (
+              <div className="co-summary__row">
+                <span>
+                  Shipping
+                  {quote.shipping.estimatedDays
+                    ? ` (${quote.shipping.estimatedDays})`
+                    : ""}
+                </span>
+                <span>
+                  ₹{Number(quote.shipping.charge).toLocaleString("en-IN")}
+                </span>
+              </div>
+            )}
+            {quote?.shipping?.requiresQuote && (
+              <>
+                <div className="co-summary__row">
+                  <span>Shipping</span>
+                  <span>Contact for Shipping Quote</span>
                 </div>
-                <p className="font-sans text-sm font-bold text-[#7A3D2A]">
-                  ₹{(item.pieces * item.price).toLocaleString("en-IN")}
-                </p>
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-between items-center pt-4 mt-2 border-t border-[#BE6E5B]/20">
-            <p className="font-sans text-xs uppercase tracking-widest text-[#a07f61]">
-              Total ({totalPieces} pieces)
-            </p>
-            <p className="font-display text-2xl text-[#7A3D2A]">
-              ₹{totalAmount.toLocaleString("en-IN")}
-            </p>
-          </div>
-        </div>
+                <ShippingQuoteBox
+                  token={token}
+                  shipping={quote.shipping}
+                  addressId={selectedAddressId}
+                  orderItems={toOrderItems(items)}
+                  onChanged={refreshQuote}
+                />
+              </>
+            )}
+            <TaxSummary tax={quote} />
+            <GstDetailsBox value={gst} onChange={setGst} />
+            {quoteLoading && (
+              <p className="co-summary__msg">Calculating GST...</p>
+            )}
+            {!quote && !quoteLoading && !quoteError && (
+              <p className="co-summary__msg">
+                GST is added once you select a delivery address.
+              </p>
+            )}
+            {quoteError && (
+              <p className="co-summary__msg co-summary__msg--error">
+                {quoteError}
+              </p>
+            )}
+            <div className="co-summary__total">
+              <span>{quote ? "Total payable" : "Total (excl. GST)"}</span>
+              <strong>
+                {quote && quote.totalAmount === null
+                  ? "Pending shipping quote"
+                  : `₹${(quote ? Number(quote.totalAmount) : totalAmount).toLocaleString("en-IN")}`}
+              </strong>
+            </div>
 
-        <button
-          type="button"
-          onClick={handlePlaceOrder}
-          disabled={placing || !allMoqMet}
-          className="w-full bg-[#7A3D2A] text-white py-4 font-sans text-sm tracking-[0.2em] uppercase font-bold rounded-md hover:bg-[#5c2d1f] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {placing ? "Placing Order..." : "Place Order"}
-        </button>
+            <button
+              type="button"
+              onClick={handlePlaceOrder}
+              disabled={
+                placing ||
+                !allQuantitiesValid ||
+                !selectedAddressId ||
+                quoteLoading ||
+                quote?.totalAmount == null ||
+                Boolean(quoteError) ||
+                Boolean(quote?.shipping?.requiresQuote) ||
+                (gst.enabled &&
+                  (!gst.gstin || Boolean(gstinFormatError(gst.gstin))))
+              }
+              className="sw-btn sw-btn--primary sw-btn--block co-summary__cta"
+              style={{ minHeight: 52 }}
+            >
+              {placing ? "Placing Order..." : "Place Order"}
+            </button>
+            {minError && (
+              <p className="co-summary__hint" role="alert">
+                {minError}
+              </p>
+            )}
+            {!selectedAddressId && (
+              <p className="co-summary__hint">
+                Select or add a delivery address to continue.
+              </p>
+            )}
+          </aside>
+        </div>
       </div>
     </main>
   );

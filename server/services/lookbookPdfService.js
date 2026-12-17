@@ -1,14 +1,5 @@
 // FILE: server/services/lookbookPdfService.js
-// Turns an uploaded catalogue PDF into optimised WebP assets.
-//
-//  • Pages are rendered with poppler (pdftoppm) – the FULL page, never cropped.
-//  • Embedded product photos are extracted with pdfimages and kept only when
-//    they are large enough and are not simply a full-page scan.
-//  • Images are optimised/encoded with sharp (loaded lazily so the API still
-//    boots if the dependency has not been installed yet).
-//  • Processing is idempotent: every asset has a deterministic sourceKey, so a
-//    retry only creates what is missing and never duplicates records.
-//  • One catalogue is processed at a time (in-process queue) to cap CPU/RAM.
+
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
@@ -26,6 +17,13 @@ import {
   parseImageList,
   isFullPageImage,
 } from "../utils/pdfParsing.js";
+import {
+  downloadR2File,
+  uploadVerifiedFile,
+  deleteR2Keys,
+  keyFromPublicUrl,
+  r2ObjectExists,
+} from "./r2Service.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.join(__dirname, "..");
@@ -224,6 +222,96 @@ const writeVariants = async (srcPath, outDir, baseName) => {
   return { files, width, height };
 };
 
+const retryStorageCleanup = async (operation) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+    }
+  }
+};
+
+const uploadCatalogueVariants = async (catalogueId, variants, outDir) => {
+  const uploadedKeys = [];
+  const sourceAssets = {};
+
+  try {
+    for (const variant of ["full"]) {
+      const fileName = variants.files[variant];
+
+      const key =
+        `lookbooks/previews/${catalogueId}/` +
+        `${crypto.randomUUID()}-${fileName}`;
+
+      uploadedKeys.push(key);
+      const result = await uploadVerifiedFile(
+        key,
+        path.join(outDir, fileName),
+        "image/webp",
+        { privateObject: true },
+      );
+
+      if (result?.key !== key)
+        throw new Error("Preview upload verification failed.");
+      sourceAssets[variant] = result.key;
+      sourceAssets.display = sourceAssets.thumb = result.key;
+    }
+
+    return {
+      sourceAssets,
+      uploadedKeys,
+    };
+  } catch (error) {
+    await retryStorageCleanup(() =>
+      deleteR2Keys(uploadedKeys, { privateObject: true }),
+    ).catch((cleanupError) => {
+      console.error("[lookbook-preview] Cleanup failed:", cleanupError.message);
+    });
+
+    throw error;
+  }
+};
+const storedVariantsExist = async (catalogue, sourceKey, outDir, baseName) => {
+  if (catalogue.storageProvider !== "r2") {
+    return variantsExist(outDir, baseName);
+  }
+
+  const item = await Lookbook.findOne({
+    sourceKey,
+  })
+    .select("sourceAssets cropStatus full")
+    .lean();
+
+  if (!item) return false;
+  if (item.cropStatus === "approved") {
+    const key = keyFromPublicUrl(item.full);
+    return Boolean(
+      key &&
+      key.startsWith(`lookbooks/pages/${catalogue._id}/`) &&
+      (await r2ObjectExists(key)),
+    );
+  }
+
+  const prefix = `lookbooks/previews/${catalogue._id}/`;
+
+  const keys = [
+    item.sourceAssets?.full,
+    item.sourceAssets?.display,
+    item.sourceAssets?.thumb,
+  ];
+
+  if (!keys.every((key) => key && key.startsWith(prefix))) {
+    return false;
+  }
+
+  const results = await Promise.all(
+    keys.map((key) => r2ObjectExists(key, { privateObject: true })),
+  );
+
+  return results.every(Boolean);
+};
 const variantsExist = async (outDir, baseName) => {
   for (const v of ["full", "display", "thumb"]) {
     if (!(await fileExists(path.join(outDir, `${baseName}-${v}.webp`)))) {
@@ -267,47 +355,186 @@ const upsertItem = async ({
   isPublished,
   contentHash,
   variants,
+  outDir,
   label = null,
   noCode = false,
 }) => {
   const catalogueId = catalogue._id;
+
   const category =
     String(catalogue.collectionName || catalogue.title || "Catalogue").slice(
       0,
       80,
     ) || "Catalogue";
-  const fileFields = {
-    image: publicAssetPath(catalogueId, variants.files.display),
+
+  const existing = await Lookbook.findOne({
+    sourceKey,
+  })
+    .select("_id image display full thumb sourceAssets cropStatus cropRequired")
+    .lean();
+
+  let uploadedKeys = [];
+  let sourceAssets = null;
+
+  const requiresCrop = catalogue.storageProvider === "r2";
+
+  if (requiresCrop && existing?.cropStatus === "approved") {
+    return existing._id;
+  }
+
+  let urls = {
     display: publicAssetPath(catalogueId, variants.files.display),
     full: publicAssetPath(catalogueId, variants.files.full),
     thumb: publicAssetPath(catalogueId, variants.files.thumb),
-    width: variants.width,
-    height: variants.height,
   };
 
-  const existing = await Lookbook.findOne({ sourceKey }).select("_id").lean();
-  if (existing) {
-    // Retry path: refresh file references only – keep admin edits intact.
-    await Lookbook.updateOne({ _id: existing._id }, { $set: fileFields });
-    return existing._id;
+  if (catalogue.storageProvider === "r2") {
+    const uploaded = await uploadCatalogueVariants(
+      catalogueId,
+      variants,
+      outDir,
+    );
+
+    sourceAssets = uploaded.sourceAssets;
+    uploadedKeys = uploaded.uploadedKeys;
+
+    // Required image field gets an internal placeholder.
+    // Raw images are served only by the protected preview API.
+    urls = {
+      display: "pending-crop",
+      full: "",
+      thumb: "",
+    };
   }
-  // Cover / closing pages carry no design code.
-  const styleNumber = noCode ? "" : await pickStyleNumber(label);
-  const doc = await Lookbook.create({
-    ...fileFields,
-    title,
-    styleNumber,
-    detailText: label?.details || "",
-    category,
-    catalogueId,
-    sourceType,
-    pageNumber,
-    sourceKey,
-    contentHash,
-    sortOrder,
-    isPublished,
-  });
-  return doc._id;
+
+  const fileFields = {
+    image: urls.display,
+    display: urls.display,
+    full: urls.full,
+    thumb: urls.thumb,
+    width: variants.width,
+    height: variants.height,
+
+    ...(requiresCrop
+      ? {
+          sourceAssets,
+          cropRequired: true,
+          cropStatus: "pending",
+          isPublished: false,
+        }
+      : {}),
+  };
+
+  let itemId;
+  let writeStarted = false;
+  let writeCompleted = false;
+
+  try {
+    if (existing) {
+      writeStarted = true;
+      const result = await Lookbook.updateOne(
+        {
+          _id: existing._id,
+          ...(requiresCrop
+            ? {
+                cropStatus: { $ne: "approved" },
+                "sourceAssets.full": existing.sourceAssets?.full ?? null,
+              }
+            : {}),
+        },
+        { $set: fileFields },
+      );
+
+      writeCompleted = true;
+      if (!result.matchedCount) {
+        throw new Error("Lookbook item no longer exists.");
+      }
+
+      itemId = existing._id;
+    } else {
+      const styleNumber =
+        requiresCrop || noCode ? "" : await pickStyleNumber(label);
+      writeStarted = true;
+      const doc = await Lookbook.create({
+        ...fileFields,
+        title,
+        styleNumber,
+        detailText: label?.details || "",
+
+        extractedDetails: label?.extractedDetails || {
+          productCode: "",
+          fabric: "",
+          sizes: [],
+          colour: "",
+          description: "",
+        },
+        category,
+        catalogueId,
+        sourceType,
+        pageNumber,
+        sourceKey,
+        contentHash,
+        sortOrder,
+        isPublished: requiresCrop ? false : isPublished,
+      });
+
+      writeCompleted = true;
+      itemId = doc._id;
+    }
+  } catch (error) {
+    // A failed response does not prove that the database write failed.
+    if (uploadedKeys.length && writeStarted && !writeCompleted) {
+      const persisted = await Lookbook.findOne({ sourceKey, catalogueId })
+        .select("_id sourceAssets")
+        .read("primary")
+        .lean()
+        .catch(() => null);
+      if (
+        persisted &&
+        ["full", "display", "thumb"].every(
+          (variant) =>
+            persisted.sourceAssets?.[variant] === sourceAssets?.[variant],
+        )
+      ) {
+        return persisted._id;
+      }
+      console.error(
+        "[lookbook-r2] Uncertain write; retained keys:",
+        uploadedKeys,
+      );
+      throw error;
+    }
+    await retryStorageCleanup(() =>
+      deleteR2Keys(uploadedKeys, { privateObject: true }),
+    ).catch((cleanupError) => {
+      console.error("[lookbook-r2] Rollback failed:", cleanupError.message);
+    });
+
+    throw error;
+  }
+
+  if (existing && requiresCrop) {
+    const prefix = `lookbooks/previews/${catalogueId}/`;
+
+    const oldKeys = [
+      existing.sourceAssets?.full,
+      existing.sourceAssets?.display,
+      existing.sourceAssets?.thumb,
+    ].filter(
+      (key) => key && key.startsWith(prefix) && !uploadedKeys.includes(key),
+    );
+
+    await retryStorageCleanup(() =>
+      deleteR2Keys(oldKeys, { privateObject: true }),
+    ).catch((error) => {
+      console.error(
+        "[lookbook-preview] Old asset cleanup failed:",
+        error.message,
+      );
+    });
+  }
+
+  return itemId;
 };
 
 // ── per-page work ─────────────────────────────────────────────────────────
@@ -401,7 +628,11 @@ const processEmbedded = async ({
       const sourceKey = `${catalogue._id}:img:${hash}`;
       const baseName = `img-${hash.slice(0, 16)}`;
       const existing = await Lookbook.exists({ sourceKey });
-      if (existing && (await variantsExist(outDir, baseName))) {
+
+      if (
+        existing &&
+        (await storedVariantsExist(catalogue, sourceKey, outDir, baseName))
+      ) {
         report.embeddedSkippedDuplicate += 1;
         continue;
       }
@@ -416,6 +647,7 @@ const processEmbedded = async ({
         isPublished: false, // admin opts embedded photos in after review
         contentHash: hash,
         variants,
+        outDir,
       });
       report.embeddedExtracted += 1;
       kept += 1;
@@ -435,15 +667,42 @@ export const processCatalogue = async (catalogueId) => {
   const id = String(catalogueId);
   const cfg = getLookbookConfig();
   let workDir = "";
+  let temporaryR2Pdf = "";
   try {
     const catalogue = await LookbookCatalogue.findById(id);
     if (!catalogue || catalogue.status !== "processing") return;
 
     await assertToolsAvailable();
-    const pdfPath = pdfPathFor(id);
+
+    let pdfPath = pdfPathFor(id);
+
+    if (catalogue.storageProvider === "r2") {
+      if (
+        !catalogue.pdfObjectKey ||
+        !catalogue.pdfObjectKey.startsWith(`lookbooks/originals/${id}/`)
+      ) {
+        throw new Error("The original PDF object key is missing.");
+      }
+
+      await fsp.mkdir(PDF_STORE_ROOT, {
+        recursive: true,
+      });
+
+      temporaryR2Pdf = path.join(
+        PDF_STORE_ROOT,
+        `${id}-${Date.now()}-${process.pid}.pdf`,
+      );
+
+      await downloadR2File(catalogue.pdfObjectKey, temporaryR2Pdf, {
+        privateObject: true,
+      });
+
+      pdfPath = temporaryR2Pdf;
+    }
+
     if (!(await fileExists(pdfPath))) {
       throw new Error(
-        "The source PDF is no longer on the server. Please delete this catalogue and upload the PDF again.",
+        "The source PDF is unavailable. Please check the catalogue storage.",
       );
     }
 
@@ -456,7 +715,10 @@ export const processCatalogue = async (catalogueId) => {
 
     await fsp.mkdir(WORK_ROOT, { recursive: true });
     workDir = await fsp.mkdtemp(path.join(WORK_ROOT, `${id}-`));
-    const outDir = catalogueDirFor(id);
+    const outDir =
+      catalogue.storageProvider === "r2"
+        ? path.join(workDir, "variants")
+        : catalogueDirFor(id);
     await fsp.mkdir(outDir, { recursive: true });
 
     const done = new Set(catalogue.donePages || []);
@@ -486,8 +748,10 @@ export const processCatalogue = async (catalogueId) => {
       try {
         const pageItemOk =
           done.has(page) &&
-          (await Lookbook.exists({ sourceKey: pageKey })) &&
-          (await variantsExist(outDir, baseName));
+          (await Lookbook.exists({
+            sourceKey: pageKey,
+          })) &&
+          (await storedVariantsExist(catalogue, pageKey, outDir, baseName));
 
         if (!pageItemOk) {
           const png = await renderPageToPng(pdfPath, page, workDir, cfg);
@@ -495,7 +759,7 @@ export const processCatalogue = async (catalogueId) => {
             const variants = await writeVariants(png, outDir, baseName);
             // Only read the label for NEW items so admin edits survive retries.
             // First page (cover) and last page (thank-you) get no design code.
-            const isEdgePage = page === 1 || page === pages;
+            const isEdgePage = false;
             const label =
               isEdgePage || (await Lookbook.exists({ sourceKey: pageKey }))
                 ? null
@@ -514,9 +778,11 @@ export const processCatalogue = async (catalogueId) => {
               pageNumber: page,
               title: `${catalogue.title} – Page ${page}`,
               sortOrder: page * 100,
-              isPublished: true,
+              isPublished: catalogue.storageProvider !== "r2",
+
               contentHash: "",
               variants,
+              outDir,
               label,
               noCode: isEdgePage,
             });
@@ -526,15 +792,16 @@ export const processCatalogue = async (catalogueId) => {
           report.pagesRendered += 1;
 
           try {
-            await processEmbedded({
-              catalogue,
-              pdfPath,
-              page,
-              workDir,
-              outDir,
-              cfg,
-              report,
-            });
+            if (catalogue.storageProvider !== "r2")
+              await processEmbedded({
+                catalogue,
+                pdfPath,
+                page,
+                workDir,
+                outDir,
+                cfg,
+                report,
+              });
           } catch (err) {
             warnings.push(
               `Page ${page}: embedded photo extraction failed (${err.message}). The full page image was kept.`,
@@ -622,7 +889,29 @@ export const processCatalogue = async (catalogueId) => {
       );
     }
   } finally {
-    if (workDir) await fsp.rm(workDir, { recursive: true, force: true });
+    if (workDir) {
+      await fsp
+        .rm(workDir, {
+          recursive: true,
+          force: true,
+        })
+        .catch((error) => {
+          console.error(
+            "[lookbook-pdf] Work directory cleanup:",
+            error.message,
+          );
+        });
+    }
+
+    if (temporaryR2Pdf) {
+      await fsp
+        .rm(temporaryR2Pdf, {
+          force: true,
+        })
+        .catch((error) => {
+          console.error("[lookbook-pdf] Temporary PDF cleanup:", error.message);
+        });
+    }
   }
 };
 
@@ -690,3 +979,43 @@ export const removeCatalogueAssets = async (catalogueId) => {
   await fsp.rm(pdfPathFor(catalogueId), { force: true });
 };
 
+// Materialize a page locally; callers own and remove workDir.
+export const materializeLookbookSource = async (item, workDir) => {
+  const id = String(item.catalogueId);
+  const sourcePath = path.join(workDir, "source.webp");
+  const key = item.sourceAssets?.full;
+  if (
+    item.cropStatus !== "approved" &&
+    key?.startsWith(`lookbooks/previews/${id}/`) &&
+    (await r2ObjectExists(key, { privateObject: true }))
+  ) {
+    await downloadR2File(key, sourcePath, { privateObject: true });
+    return sourcePath;
+  }
+  const catalogue = await LookbookCatalogue.findById(id).lean();
+  if (
+    !catalogue ||
+    catalogue.storageProvider !== "r2" ||
+    catalogue.status === "processing" ||
+    isCatalogueBusy(id) ||
+    item.sourceType !== "page" ||
+    !Number.isInteger(item.pageNumber) ||
+    item.pageNumber < 1 ||
+    item.pageNumber > catalogue.totalPages ||
+    !catalogue.pdfObjectKey?.startsWith(`lookbooks/originals/${id}/`)
+  ) {
+    throw Object.assign(new Error("Original page unavailable."), {
+      status: 409,
+    });
+  }
+  const pdf = path.join(workDir, "original.pdf");
+  await downloadR2File(catalogue.pdfObjectKey, pdf, { privateObject: true });
+  const cfg = getLookbookConfig();
+  const png = await renderPageToPng(pdf, item.pageNumber, workDir, cfg);
+  const sharp = await loadSharp();
+  await sharp(png, { limitInputPixels: cfg.maxInputPixels })
+    .flatten({ background: "#ffffff" })
+    .webp({ quality: cfg.webpQuality, effort: 4 })
+    .toFile(sourcePath);
+  return sourcePath;
+};

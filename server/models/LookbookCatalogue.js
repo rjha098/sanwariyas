@@ -32,6 +32,17 @@ const catalogueSchema = new mongoose.Schema(
 
     // Private source file (kept only while retry may be needed).
     pdfFile: { type: String, default: "" },
+
+    storageProvider: {
+      type: String,
+      enum: ["local", "r2"],
+      default: "local",
+    },
+
+    pdfObjectKey: {
+      type: String,
+      default: "",
+    },
     pdfHash: { type: String, default: "", index: true },
     originalName: { type: String, default: "", maxlength: 200 },
     pdfBytes: { type: Number, default: 0 },

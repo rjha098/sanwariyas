@@ -1,0 +1,110 @@
+// FILE: client/src/components/wishlist/WishlistPanel.js
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { fetchWishlist } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import { useWishlist } from "@/providers/WishlistProvider";
+import { useToast } from "@/hooks/useToast";
+import { getImageUrl } from "@/lib/imageUrl";
+import "./wishlist.css";
+
+export default function WishlistPanel() {
+  const { token } = useAuth();
+  const wishlist = useWishlist();
+  const toast = useToast();
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      setError("");
+      const res = await fetchWishlist(token);
+      setItems(res.items || []);
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not load your wishlist.");
+    }
+  }, [token]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const remove = async (productId) => {
+    const result = await wishlist.toggle(productId);
+    if (result.ok) {
+      setItems((list) => list.filter((i) => i.productId !== productId));
+      toast.success("Removed from your wishlist.");
+    } else if (result.message) toast.error(result.message);
+  };
+
+  if (error)
+    return (
+      <p role="alert" style={{ color: "#a33a2a" }}>
+        {error}
+      </p>
+    );
+  if (!items) return <p>Loading your wishlist…</p>;
+  if (items.length === 0) {
+    return (
+      <div
+        style={{ textAlign: "center", padding: "32px 8px", color: "#76543e" }}
+      >
+        <p>You have not saved any products yet.</p>
+        <Link
+          href="/products"
+          className="sw-btn sw-btn--primary"
+          style={{ display: "inline-block", marginTop: 12 }}
+        >
+          Browse products
+        </Link>
+      </div>
+    );
+  }
+  return (
+    <div className="wl-grid">
+      {items.map((p) => (
+        <article key={p.productId} className="wl-item">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={getImageUrl(p.image)} alt={p.name} loading="lazy" />
+          <div className="wl-item__body">
+            <h3>{p.name}</h3>
+            <p style={{ margin: 0, fontSize: 13, color: "#76543e" }}>
+              ₹{Number(p.price).toLocaleString("en-IN")} / piece
+              {p.category ? ` · ${p.category}` : ""}
+            </p>
+            <p
+              className={`wl-avail wl-avail--${p.availability.status}`}
+              style={{ margin: 0 }}
+            >
+              {p.availability.label}
+              {typeof p.availability.sets === "number" &&
+              p.availability.status !== "out"
+                ? ` · ${p.availability.sets} sets`
+                : ""}
+            </p>
+            <div className="wl-item__row">
+              <Link
+                href={`/products/${p.slug}`}
+                className="sw-btn sw-btn--primary"
+                style={{ flex: 1, textAlign: "center" }}
+              >
+                View product
+              </Link>
+              <button
+                type="button"
+                className="sw-btn sw-btn--outline"
+                onClick={() => remove(p.productId)}
+                aria-label={`Remove ${p.name} from wishlist`}
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}

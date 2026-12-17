@@ -1,3 +1,4 @@
+//File:- client/src/components/festival/DiyaLamp.js 
 "use client";
 
 import { useId } from "react";

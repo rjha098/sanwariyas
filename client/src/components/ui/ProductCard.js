@@ -59,7 +59,7 @@ export default function ProductCard({ product }) {
                 name: "SANWARIYAS",
               },
             },
-          }),
+          }).replace(/</g, "\\u003c"),
         }}
       />
       <Link
@@ -85,7 +85,7 @@ export default function ProductCard({ product }) {
 
             <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-10">
               <span className="bg-[#FDF7F2]/95 backdrop-blur-sm border border-[#7A3D2A]/20 text-[#7A3D2A] text-[9px] md:text-[10px] tracking-widest uppercase px-2.5 py-1 font-sans font-bold shadow-sm rounded-sm">
-                <span className="sr-only">Requirement: </span>MOQ: 10
+                <span className="sr-only">Requirement: </span>Min: 2 Sets{" "}
               </span>
 
               {discount && (

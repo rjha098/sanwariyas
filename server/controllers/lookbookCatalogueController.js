@@ -1,23 +1,36 @@
 // FILE: server/controllers/lookbookCatalogueController.js
-// PDF catalogue management (admin) + public catalogue-aware lookbook feed.
+import { materializeLookbookSource } from "../services/lookbookPdfService.js";
+
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+
+import {
+  uploadVerifiedFile,
+  deleteR2Keys,
+  keyFromPublicUrl,
+  downloadR2File,
+} from "../services/r2Service.js";
 import { fileTypeFromFile } from "file-type";
 import Lookbook from "../models/Lookbook.js";
 import LookbookCatalogue from "../models/LookbookCatalogue.js";
 import { getLookbookConfig } from "../utils/lookbookConfig.js";
 import {
-  PDF_STORE_ROOT,
   assertToolsAvailable,
   enqueueCatalogue,
   inspectPdf,
   isCatalogueBusy,
   isObjectId,
-  pdfPathFor,
   removeCatalogueAssets,
 } from "../services/lookbookPdfService.js";
+import os from "node:os";
+import { removePrintedPrice } from "../utils/pageLabel.js";
+
+import { cropImage } from "../services/lookbookCropService.js";
+
+import { detectCatalogueCrop } from "../services/lookbookAutoCropService.js";
+import { approveLookbookCrop } from "../services/lookbookApprovalService.js";
 
 const str = (v, max) =>
   String(v ?? "")
@@ -37,6 +50,17 @@ const handleError = (res, error, fallback = "Something went wrong.") => {
   return fail(res, status, status === 500 ? fallback : error.message);
 };
 
+const retryStorageCleanup = async (operation) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+    }
+  }
+};
+
 const removeTemp = async (file) => {
   try {
     if (file?.path) await fsp.rm(file.path, { force: true });
@@ -54,16 +78,6 @@ const sha256File = (filePath) =>
       .on("end", () => resolve(hash.digest("hex")));
   });
 
-const moveFile = async (from, to) => {
-  try {
-    await fsp.rename(from, to);
-  } catch (err) {
-    if (err.code !== "EXDEV") throw err;
-    await fsp.copyFile(from, to);
-    await fsp.rm(from, { force: true });
-  }
-};
-
 const normalizeStyle = (v) =>
   String(v || "")
     .trim()
@@ -71,8 +85,6 @@ const normalizeStyle = (v) =>
     .replace(/\s+/g, "-")
     .slice(0, 40);
 
-// A "processing" catalogue that no worker owns (server restarted mid-job)
-// is flipped to "failed" so the admin can retry instead of waiting forever.
 const reconcileStuck = async () => {
   const stuck = await LookbookCatalogue.find({ status: "processing" })
     .select("_id")
@@ -102,14 +114,27 @@ const itemCounts = async (ids) => {
         total: { $sum: 1 },
         published: { $sum: { $cond: ["$isPublished", 1, 0] } },
         pages: { $sum: { $cond: [{ $eq: ["$sourceType", "page"] }, 1, 0] } },
-        // published count must ignore hidden embedded photos
         publishedPages: {
           $sum: {
             $cond: [
               {
                 $and: [
                   "$isPublished",
-                  { $ne: ["$sourceType", "embedded"] },
+
+                  {
+                    $ne: ["$sourceType", "embedded"],
+                  },
+
+                  {
+                    $or: [
+                      {
+                        $ne: [{ $ifNull: ["$cropRequired", false] }, true],
+                      },
+                      {
+                        $eq: ["$cropStatus", "approved"],
+                      },
+                    ],
+                  },
                 ],
               },
               1,
@@ -157,17 +182,36 @@ const shapeCatalogue = (c, counts, cover) => {
   };
 };
 
-const covers = async (ids) => {
+const covers = async (ids, publishedOnly = false) => {
   if (!ids.length) return new Map();
+
+  const filter = {
+    catalogueId: { $in: ids },
+
+    thumb: {
+      $exists: true,
+      $nin: ["", null],
+    },
+
+    sourceType: { $ne: "embedded" },
+
+    $or: [{ cropRequired: { $ne: true } }, { cropStatus: "approved" }],
+  };
+
+  if (publishedOnly) {
+    filter.isPublished = true;
+  }
+
   const rows = await Lookbook.aggregate([
     {
-      $match: {
-        catalogueId: { $in: ids },
-        thumb: { $ne: "" },
-        sourceType: { $ne: "embedded" },
+      $match: filter,
+    },
+    {
+      $sort: {
+        sortOrder: 1,
+        _id: 1,
       },
     },
-    { $sort: { sortOrder: 1 } },
     {
       $group: {
         _id: "$catalogueId",
@@ -176,15 +220,33 @@ const covers = async (ids) => {
       },
     },
   ]);
-  // Cover = page 1 in the larger "display" size so it stays sharp on the cards.
+
   return new Map(rows.map((r) => [String(r._id), r.display || r.thumb]));
 };
 
-const publicItem = (d, catalogueTitle = "") => ({
+const publicDescription = (value) =>
+  removePrintedPrice(
+    String(value || "")
+      .replace(/(?:^|\\n)\\s*colou?r\\s*:[^\\n]*/gi, "")
+      .trim(),
+  );
+const publicItem = (d, catalogueTitle = "", cataloguePdfName = "") => ({
   _id: d._id,
   title: d.title,
   styleNumber: d.styleNumber,
-  detailText: d.detailText || "",
+  detailText: publicDescription(
+    d.extractedDetails?.description || d.detailText || "",
+  ),
+  extractedDetails: {
+    productCode: d.extractedDetails?.productCode || d.styleNumber || "",
+    fabric: removePrintedPrice(d.extractedDetails?.fabric || ""),
+    sizes: Array.isArray(d.extractedDetails?.sizes)
+      ? d.extractedDetails.sizes
+      : [],
+    description: publicDescription(
+      d.extractedDetails?.description || d.detailText || "",
+    ),
+  },
   category: d.category,
   badge: d.badge,
   isFeatured: d.isFeatured,
@@ -196,11 +258,12 @@ const publicItem = (d, catalogueTitle = "") => ({
   height: d.height || null,
   catalogueId: d.catalogueId || null,
   catalogueTitle: d.catalogueId ? catalogueTitle : "",
+  cataloguePdfName: d.catalogueId ? cataloguePdfName : "",
   sourceType: d.sourceType || "legacy",
   pageNumber: d.pageNumber || null,
+  pageType: d.pageType || "product",
+  unselectable: ["cover", "thank-you"].includes(d.pageType),
 });
-
-// ───────────────────────── PUBLIC ─────────────────────────
 
 export const getLookbookPublicConfig = (req, res) => {
   const cfg = getLookbookConfig();
@@ -219,7 +282,7 @@ export const getPublishedCatalogues = async (req, res) => {
     const ids = list.map((c) => c._id);
     const [counts, coverMap] = await Promise.all([
       itemCounts(ids),
-      covers(ids),
+      covers(ids, true),
     ]);
     res.json({
       success: true,
@@ -241,19 +304,19 @@ export const getPublishedCatalogues = async (req, res) => {
   }
 };
 
-// Replaces the old GET /api/lookbook handler (same response shape).
-//   default            → legacy single photos only (what the old admin list expects)
-//   ?scope=all         → legacy photos + items of PUBLISHED catalogues
-//   ?catalogue=<id>    → only that published catalogue
 export const getPublicLookbook = async (req, res) => {
   try {
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 24, 1), 60);
     const skip = (page - 1) * limit;
 
-    let filter = { catalogueId: null };
+    const legacy = { catalogueId: null, isPublished: { $ne: false },
+      sourceType: { $ne: "embedded" },
+      $or: [{ cropRequired: { $ne: true } }, { cropStatus: "approved" }] };
+    let filter = legacy;
     let sort = { isFeatured: -1, createdAt: -1, _id: -1 };
     const titleById = new Map();
+    const pdfNameById = new Map();
 
     const wantsCatalogues =
       req.query.scope === "all" || req.query.catalogue !== undefined;
@@ -266,20 +329,28 @@ export const getPublicLookbook = async (req, res) => {
         catFilter._id = req.query.catalogue;
       }
       const published = await LookbookCatalogue.find(catFilter)
-        .select("_id title")
+        .select("_id title originalName")
         .lean();
-      published.forEach((c) => titleById.set(String(c._id), c.title));
+      published.forEach((c) => {
+        titleById.set(String(c._id), c.title);
+        pdfNameById.set(String(c._id), c.originalName || c.title);
+      });
       const ids = published.map((c) => c._id);
+
       const catalogueClause = {
         catalogueId: { $in: ids },
+
         isPublished: true,
+
         sourceType: { $ne: "embedded" },
+
+        $or: [{ cropRequired: { $ne: true } }, { cropStatus: "approved" }],
       };
+
       filter =
         req.query.catalogue !== undefined
           ? catalogueClause
-          : { $or: [{ catalogueId: null }, catalogueClause] };
-      // One catalogue = exact PDF page order (no featured re-ordering).
+          : { $or: [legacy, catalogueClause] };
       sort =
         req.query.catalogue !== undefined
           ? { sortOrder: 1, _id: 1 }
@@ -301,7 +372,11 @@ export const getPublicLookbook = async (req, res) => {
       success: true,
       items: docs.map((d) =>
         wantsCatalogues
-          ? publicItem(d, titleById.get(String(d.catalogueId)))
+          ? publicItem(
+              d,
+              titleById.get(String(d.catalogueId)),
+              pdfNameById.get(String(d.catalogueId)),
+            )
           : d,
       ),
       pagination: { total, page, limit, pages: Math.ceil(total / limit) },
@@ -310,8 +385,6 @@ export const getPublicLookbook = async (req, res) => {
     handleError(res, error);
   }
 };
-
-// ───────────────────────── ADMIN ─────────────────────────
 
 export const listCatalogues = async (req, res) => {
   try {
@@ -348,7 +421,6 @@ export const getCatalogue = async (req, res) => {
     const c = await LookbookCatalogue.findById(id).lean();
     if (!c) return fail(res, 404, "Catalogue not found.");
 
-    // Only real PDF pages are listed; previously extracted embedded photos stay hidden.
     const filter = { catalogueId: c._id, sourceType: { $ne: "embedded" } };
     const [items, counts, coverMap] = await Promise.all([
       Lookbook.find(filter).sort({ sortOrder: 1, _id: 1 }).limit(1500).lean(),
@@ -360,8 +432,29 @@ export const getCatalogue = async (req, res) => {
       catalogue: shapeCatalogue(c, counts, coverMap.get(String(c._id))),
       items: items.map((d) => ({
         ...publicItem(d, c.title),
+
         isPublished: d.isPublished,
         sortOrder: d.sortOrder,
+        cropRequired: Boolean(d.cropRequired),
+        cropStatus: d.cropStatus || "pending",
+        cropRect: d.cropRect,
+        hasPrivatePreview: Boolean(
+          d.sourceAssets?.full ||
+          (c.storageProvider === "r2" &&
+            c.pdfObjectKey &&
+            d.sourceType === "page" &&
+            d.cropRequired),
+        ),
+
+        extractedDetails: d.extractedDetails || {
+          productCode: d.styleNumber || "",
+          fabric: "",
+          sizes: [],
+          colour: "",
+          description: d.detailText || "",
+        },
+
+        cropApprovedAt: d.cropApprovedAt || null,
       })),
     });
   } catch (error) {
@@ -372,10 +465,13 @@ export const getCatalogue = async (req, res) => {
 export const createCatalogue = async (req, res) => {
   const file = req.file;
   let storedPdf = "";
+  let uploadedPdfKey = "";
+  let catalogueSaved = false;
+  let saveStarted = false;
+  let catalogueId = null;
   try {
     if (!file) return fail(res, 400, "Please choose a PDF file to upload.");
 
-    // 0. Catalogue cap (archived ones do not count).
     const { maxCatalogues } = getLookbookConfig();
     const activeCount = await LookbookCatalogue.countDocuments({
       status: { $ne: "archived" },
@@ -389,7 +485,6 @@ export const createCatalogue = async (req, res) => {
       );
     }
 
-    // 1. Real content check – extension/MIME alone are not trusted.
     const type = await fileTypeFromFile(file.path);
     const header = Buffer.alloc(5);
     const fh = await fsp.open(file.path, "r");
@@ -403,7 +498,6 @@ export const createCatalogue = async (req, res) => {
       return fail(res, 400, "The uploaded file is not a valid PDF.");
     }
 
-    // 2. Host capability + page-count limits BEFORE anything is stored.
     await assertToolsAvailable();
     const cfg = getLookbookConfig();
     const { pages } = await inspectPdf(file.path);
@@ -416,7 +510,6 @@ export const createCatalogue = async (req, res) => {
       );
     }
 
-    // 3. Duplicate protection.
     const pdfHash = await sha256File(file.path);
     const dup = await LookbookCatalogue.findOne({
       pdfHash,
@@ -454,15 +547,32 @@ export const createCatalogue = async (req, res) => {
       startedAt: new Date(),
     });
 
-    await fsp.mkdir(PDF_STORE_ROOT, { recursive: true });
-    storedPdf = pdfPathFor(catalogue._id);
-    await moveFile(file.path, storedPdf);
-    catalogue.pdfFile = `${catalogue._id}.pdf`;
+    const pdfObjectKey = `lookbooks/originals/${catalogue._id}/${crypto.randomUUID()}.pdf`;
+
+    catalogueId = catalogue._id;
+    uploadedPdfKey = pdfObjectKey;
+    const uploadedPdf = await uploadVerifiedFile(
+      pdfObjectKey,
+      file.path,
+      "application/pdf",
+      { privateObject: true },
+    );
+
+    if (uploadedPdf?.key !== pdfObjectKey)
+      throw new Error("PDF upload verification failed.");
+
+    catalogue.storageProvider = "r2";
+    catalogue.pdfObjectKey = uploadedPdf.key;
+    catalogue.pdfFile = "";
+
+    saveStarted = true;
     await catalogue.save();
+    catalogueSaved = true;
+
+    await removeTemp(file);
 
     enqueueCatalogue(catalogue._id);
 
-    // 202: the PDF is validated and stored; images are NOT ready yet.
     res.status(202).json({
       success: true,
       message:
@@ -476,7 +586,55 @@ export const createCatalogue = async (req, res) => {
     });
   } catch (error) {
     await removeTemp(file);
-    if (storedPdf) await fsp.rm(storedPdf, { force: true }).catch(() => {});
+
+    if (storedPdf) {
+      await fsp
+        .rm(storedPdf, {
+          force: true,
+        })
+        .catch(() => {});
+    }
+
+    if (uploadedPdfKey && !catalogueSaved && saveStarted) {
+      const persisted = await LookbookCatalogue.findById(catalogueId)
+        .read("primary")
+        .lean()
+        .catch(() => null);
+      if (persisted?.pdfObjectKey === uploadedPdfKey) {
+        if (persisted.status === "processing") enqueueCatalogue(catalogueId);
+        return res.status(202).json({
+          success: true,
+          message: "PDF accepted and queued for processing.",
+          catalogue: {
+            _id: persisted._id,
+            title: persisted.title,
+            status: persisted.status,
+            totalPages: persisted.totalPages,
+          },
+        });
+      }
+      console.error(
+        "[lookbook-catalogue] Uncertain save; retained PDF:",
+        uploadedPdfKey,
+      );
+      return fail(
+        res,
+        503,
+        "Upload could not be confirmed. Refresh the catalogue list before retrying.",
+      );
+    }
+
+    if (uploadedPdfKey && !catalogueSaved) {
+      await retryStorageCleanup(() =>
+        deleteR2Keys([uploadedPdfKey], { privateObject: true }),
+      ).catch((cleanupError) => {
+        console.error(
+          "[lookbook-catalogue] R2 cleanup failed:",
+          cleanupError.message,
+        );
+      });
+    }
+
     handleError(res, error, "Could not process the uploaded PDF.");
   }
 };
@@ -488,7 +646,6 @@ export const retryCatalogue = async (req, res) => {
     if (isCatalogueBusy(id)) {
       return fail(res, 409, "This catalogue is already being processed.");
     }
-    // Atomic claim so two clicks can never start two workers.
     const claimed = await LookbookCatalogue.findOneAndUpdate(
       { _id: id, status: "failed" },
       {
@@ -525,8 +682,7 @@ export const updateCatalogue = async (req, res) => {
     if (b.collectionName !== undefined)
       c.collectionName = str(b.collectionName, 80);
     if (b.season !== undefined) c.season = str(b.season, 60);
-    if (b.description !== undefined)
-      c.description = str(b.description, 1000);
+    if (b.description !== undefined) c.description = str(b.description, 1000);
 
     if (b.status !== undefined) {
       if (!["draft", "published", "archived"].includes(b.status)) {
@@ -539,12 +695,18 @@ export const updateCatalogue = async (req, res) => {
           "Finish processing (or retry) before changing the publication status.",
         );
       }
+
       if (b.status === "published") {
         const n = await Lookbook.countDocuments({
           catalogueId: c._id,
+
           isPublished: true,
+
           sourceType: { $ne: "embedded" },
+
+          $or: [{ cropRequired: { $ne: true } }, { cropStatus: "approved" }],
         });
+
         if (!n) {
           return fail(
             res,
@@ -573,91 +735,412 @@ export const updateCatalogue = async (req, res) => {
 export const deleteCatalogue = async (req, res) => {
   try {
     const { id } = req.params;
-    if (!isObjectId(id)) return fail(res, 400, "Invalid catalogue id.");
+
+    if (!isObjectId(id)) {
+      return fail(res, 400, "Invalid catalogue id.");
+    }
+
     if (isCatalogueBusy(id)) {
       return fail(
         res,
         409,
-        "This catalogue is being processed. Wait until it finishes, then delete it.",
+        "This catalogue is being processed. Wait until it finishes.",
       );
     }
-    const c = await LookbookCatalogue.findById(id).select("_id").lean();
-    if (!c) return fail(res, 404, "Catalogue not found.");
 
-    // DB first, then files: a failure can never leave records pointing at
-    // missing images (orphaned files are harmless and removed best-effort).
-    await Lookbook.deleteMany({ catalogueId: c._id });
-    await LookbookCatalogue.deleteOne({ _id: c._id });
-    try {
-      await removeCatalogueAssets(c._id);
-    } catch (err) {
-      console.error(`[lookbook-catalogue] asset cleanup: ${err.message}`);
+    const c = await LookbookCatalogue.findById(id)
+      .select("_id storageProvider pdfObjectKey status")
+      .lean();
+
+    if (!c) {
+      return fail(res, 404, "Catalogue not found.");
     }
-    res.json({ success: true, message: "Catalogue and its images deleted." });
+
+    if (c.status === "processing") {
+      return fail(res, 409, "Wait until catalogue processing finishes.");
+    }
+    if (
+      c.storageProvider === "r2" &&
+      c.pdfObjectKey &&
+      !c.pdfObjectKey.startsWith(`lookbooks/originals/${c._id}/`)
+    ) {
+      return fail(res, 409, "Invalid catalogue PDF storage key.");
+    }
+
+    const items = await Lookbook.find({
+      catalogueId: c._id,
+    })
+      .select("image display full thumb sourceAssets")
+      .lean();
+
+    const prefix = `lookbooks/pages/${c._id}/`;
+
+    const publicKeys = [
+      ...new Set(
+        items
+          .flatMap((item) => [item.image, item.display, item.full, item.thumb])
+          .map(keyFromPublicUrl)
+          .filter((key) => key && key.startsWith(prefix)),
+      ),
+    ];
+
+    await Lookbook.deleteMany({
+      catalogueId: c._id,
+    });
+
+    await LookbookCatalogue.deleteOne({
+      _id: c._id,
+    });
+
+    const cleanupTasks = [
+      retryStorageCleanup(() => removeCatalogueAssets(c._id)),
+    ];
+
+    if (publicKeys.length) {
+      cleanupTasks.push(retryStorageCleanup(() => deleteR2Keys(publicKeys)));
+    }
+
+    if (c.storageProvider === "r2" && c.pdfObjectKey) {
+      cleanupTasks.push(
+        retryStorageCleanup(() =>
+          deleteR2Keys([c.pdfObjectKey], { privateObject: true }),
+        ),
+      );
+    }
+    const privatePrefix = `lookbooks/previews/${c._id}/`;
+
+    const privateKeys = items
+      .flatMap((item) => [
+        item.sourceAssets?.full,
+        item.sourceAssets?.display,
+        item.sourceAssets?.thumb,
+      ])
+      .filter((key) => key && key.startsWith(privatePrefix));
+
+    if (privateKeys.length) {
+      cleanupTasks.push(
+        retryStorageCleanup(() =>
+          deleteR2Keys([...new Set(privateKeys)], { privateObject: true }),
+        ),
+      );
+    }
+    const results = await Promise.allSettled(cleanupTasks);
+
+    const failures = results.filter((result) => result.status === "rejected");
+
+    for (const failure of failures) {
+      console.error(
+        "[lookbook-catalogue] Cleanup failed:",
+        failure.reason?.message,
+      );
+    }
+
+    return res.json({
+      success: true,
+      cleanupPending: failures.length > 0,
+      message: failures.length
+        ? "Catalogue deleted. Some storage files require cleanup."
+        : "Catalogue and its images deleted.",
+    });
   } catch (error) {
     handleError(res, error);
   }
 };
 
-export const updateCatalogueItem = async (req, res) => {
+const serveCropPreview = async (req, res, applyCrop = false) => {
+  let workDir = "";
+
   try {
     const { id, itemId } = req.params;
+
     if (!isObjectId(id) || !isObjectId(itemId)) {
       return fail(res, 400, "Invalid id.");
     }
-    const item = await Lookbook.findOne({ _id: itemId, catalogueId: id });
-    if (!item) return fail(res, 404, "Image not found in this catalogue.");
+
+    const item = await Lookbook.findOne({
+      _id: itemId,
+      catalogueId: id,
+    }).lean();
+
+    if (!item) {
+      return fail(res, 404, "Image not found.");
+    }
+
+    workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "lookbook-crop-"));
+
+    const sourcePath = path.join(workDir, "source.webp");
+
+    await materializeLookbookSource(item, workDir);
+
+    let outputPath = sourcePath;
+
+    if (applyCrop) {
+      outputPath = path.join(workDir, "cropped.webp");
+
+      await cropImage(sourcePath, outputPath, req.body?.cropRect);
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    res.type("image/webp");
+
+    await new Promise((resolve, reject) => {
+      res.sendFile(outputPath, (error) => {
+        if (error) return reject(error);
+        resolve();
+      });
+    });
+  } catch (error) {
+    if (!res.headersSent) {
+      handleError(res, error, "Could not generate image preview.");
+    } else {
+      res.destroy();
+    }
+  } finally {
+    if (workDir) {
+      await fsp
+        .rm(workDir, {
+          recursive: true,
+          force: true,
+        })
+        .catch((error) => {
+          console.error("[lookbook-crop] Cleanup failed:", error.message);
+        });
+    }
+  }
+};
+
+export const getCatalogueItemPreview = (req, res) =>
+  serveCropPreview(req, res, false);
+
+export const previewCatalogueItemCrop = (req, res) =>
+  serveCropPreview(req, res, true);
+
+export const autoDetectCatalogueCrop = async (req, res) => {
+  let workDir = "";
+
+  try {
+    const { id, itemId } = req.params;
+
+    if (!isObjectId(id) || !isObjectId(itemId)) {
+      return fail(res, 400, "Invalid id.");
+    }
+
+    const item = await Lookbook.findOne({
+      _id: itemId,
+      catalogueId: id,
+    }).lean();
+
+    if (!item) {
+      return fail(res, 404, "Image not found.");
+    }
+
+    workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "lookbook-auto-"));
+
+    const sourcePath = path.join(workDir, "source.webp");
+
+    await materializeLookbookSource(item, workDir);
+
+    const result = await detectCatalogueCrop(sourcePath, workDir);
+
+    res.setHeader("Cache-Control", "private, no-store");
+
+    return res.json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    return handleError(res, error, "Automatic crop detection failed.");
+  } finally {
+    if (workDir) {
+      await fsp
+        .rm(workDir, {
+          recursive: true,
+          force: true,
+        })
+        .catch((error) => {
+          console.error("[lookbook-auto-crop] Cleanup failed:", error.message);
+        });
+    }
+  }
+};
+export const approveCatalogueItemCrop = async (req, res) => {
+  try {
+    const { id, itemId } = req.params;
+
+    if (!isObjectId(id) || !isObjectId(itemId)) {
+      return fail(res, 400, "Invalid id.");
+    }
+
+    if (isCatalogueBusy(id)) {
+      return fail(res, 409, "Wait until catalogue processing finishes.");
+    }
+
+    const catalogue = await LookbookCatalogue.findById(id)
+      .select("_id storageProvider")
+      .lean();
+
+    if (!catalogue) {
+      return fail(res, 404, "Catalogue not found.");
+    }
+
+    if (catalogue.storageProvider !== "r2") {
+      return fail(res, 409, "This catalogue does not use R2 storage.");
+    }
+
+    const item = await approveLookbookCrop({
+      catalogueId: id,
+      itemId,
+
+      cropRect: req.body?.cropRect,
+
+      extractedDetails: req.body?.extractedDetails,
+
+      confirmed: req.body?.confirmed,
+      pageType: req.body?.pageType,
+      recrop: req.body?.recrop,
+      expectedFull: req.body?.expectedFull,
+    });
+
+    return res.json({
+      success: true,
+      message: "Image approved and saved successfully.",
+      item,
+    });
+  } catch (error) {
+    if (
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500
+    ) {
+      return fail(res, error.status, error.message);
+    }
+
+    return handleError(res, error);
+  }
+};
+export const updateCatalogueItem = async (req, res) => {
+  try {
+    const { id, itemId } = req.params;
+
+    if (!isObjectId(id) || !isObjectId(itemId)) {
+      return fail(res, 400, "Invalid id.");
+    }
+
+    const item = await Lookbook.findOne({
+      _id: itemId,
+      catalogueId: id,
+    });
+
+    if (!item) {
+      return fail(res, 404, "Image not found in this catalogue.");
+    }
+
     const b = req.body || {};
 
     if (b.title !== undefined) {
       const t = str(b.title, 150);
-      if (!t) return fail(res, 400, "Title cannot be empty.");
+
+      if (!t) {
+        return fail(res, 400, "Title cannot be empty.");
+      }
+
       item.title = t;
     }
+
     if (b.styleNumber !== undefined) {
-      // May be empty (cover / closing pages) and may repeat across pages.
       item.styleNumber = normalizeStyle(b.styleNumber);
+
+      if (item.cropRequired && item.cropStatus === "approved") {
+        item.set("extractedDetails.productCode", item.styleNumber);
+      }
     }
-    if (b.isPublished !== undefined) item.isPublished = b.isPublished === true;
+
+    if (b.isPublished !== undefined) {
+      if (typeof b.isPublished !== "boolean") {
+        return fail(res, 400, "isPublished must be true or false.");
+      }
+
+      if (
+        b.isPublished === true &&
+        item.cropRequired &&
+        item.cropStatus !== "approved"
+      ) {
+        return fail(res, 409, "Complete crop approval before publishing.");
+      }
+
+      item.isPublished = b.isPublished;
+    }
+
     await item.save();
-    res.json({ success: true, message: "Image updated." });
+
+    return res.json({
+      success: true,
+      message: "Image updated.",
+    });
   } catch (error) {
-    handleError(res, error);
+    return handleError(res, error);
   }
 };
 
 export const setItemsPublished = async (req, res) => {
   try {
     const { id } = req.params;
-    if (!isObjectId(id)) return fail(res, 400, "Invalid catalogue id.");
+
+    if (!isObjectId(id)) {
+      return fail(res, 400, "Invalid catalogue id.");
+    }
+
     const b = req.body || {};
+
     if (typeof b.isPublished !== "boolean") {
       return fail(res, 400, "isPublished must be true or false.");
     }
-    const filter = { catalogueId: id };
+
+    const filter = {
+      catalogueId: id,
+    };
+
     if (Array.isArray(b.ids)) {
       if (!b.ids.length || b.ids.length > 2000 || !b.ids.every(isObjectId)) {
         return fail(res, 400, "Provide 1–2000 valid image ids.");
       }
-      filter._id = { $in: b.ids };
+
+      filter._id = {
+        $in: b.ids,
+      };
     } else if (["page", "embedded"].includes(b.sourceType)) {
       filter.sourceType = b.sourceType;
     } else if (b.sourceType !== "all") {
       return fail(res, 400, "Provide ids or a sourceType (page|embedded|all).");
     }
+
+    if (b.isPublished === true) {
+      filter.$or = [
+        { cropRequired: { $ne: true } },
+        { cropStatus: "approved" },
+      ];
+    }
+
     const r = await Lookbook.updateMany(filter, {
-      $set: { isPublished: b.isPublished },
+      $set: {
+        isPublished: b.isPublished,
+      },
     });
-    res.json({
+
+    return res.json({
       success: true,
       modified: r.modifiedCount,
-      message: `${r.modifiedCount} image(s) ${b.isPublished ? "published" : "hidden"}.`,
+      message: `${r.modifiedCount} image(s) ${
+        b.isPublished ? "published" : "hidden"
+      }.`,
     });
   } catch (error) {
-    handleError(res, error);
+    return handleError(res, error);
   }
 };
-
 export const reorderCatalogueItems = async (req, res) => {
   try {
     const { id } = req.params;
@@ -693,8 +1176,6 @@ export const reorderCatalogueItems = async (req, res) => {
   }
 };
 
-// Legacy item routes must never touch catalogue-generated images: their
-// variants/cleanup are managed through the catalogue endpoints above.
 export const guardCatalogueItems = async (req, res, next) => {
   try {
     const raw = req.params.id ? [req.params.id] : req.body?.ids;

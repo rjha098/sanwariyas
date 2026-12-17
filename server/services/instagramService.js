@@ -29,12 +29,8 @@ const refreshTokenIfNeeded = async (config) => {
   const response = await fetch(url);
   const data = await response.json();
 
-  if (!response.ok || !data.access_token) {
-    throw new Error(
-      `Failed to refresh Instagram token: ${data?.error?.message || "unknown error"}. ` +
-        `If the token has already expired, generate a new one in the Meta App Dashboard and re-run: node scripts/seedInstagramToken.js "NEW_TOKEN"`,
-    );
-  }
+  if (!response.ok || !data?.access_token || !Number.isFinite(Number(data.expires_in)) ||
+      Number(data.expires_in) <= 0) throw new Error("Instagram token refresh failed.");
 
   config.accessToken = data.access_token;
   config.tokenExpiresAt = new Date(Date.now() + data.expires_in * 1000);
@@ -66,15 +62,10 @@ export const syncInstagramReels = async () => {
   const response = await fetch(url);
   const data = await response.json();
 
-  if (!response.ok) {
-    throw new Error(
-      `Instagram API error: ${data?.error?.message || response.statusText}`,
-    );
-  }
-
-  const videos = (data.data || []).filter(
-    (item) => item.media_type === "VIDEO",
-  );
+  if (!response.ok || !Array.isArray(data?.data) || data.data.some((item) =>
+      typeof item?.id !== "string" || !item.id || !item.media_type))
+    throw new Error("Instagram media request failed.");
+  const videos = data.data.filter((item) => item.media_type === "VIDEO");
 
   let savedCount = 0;
   for (const video of videos) {
@@ -99,7 +90,7 @@ export const syncInstagramReels = async () => {
   // (eventually expired) video/thumbnail URLs would leave broken cards on
   // the homepage forever. Guarded on a non-empty result so a one-off empty
   // response from Instagram can never wipe the whole cache.
-  if (videos.length > 0) {
+  if (videos.length > 0 && !data.paging?.next) {
     await InstagramReel.deleteMany({
       mediaId: { $nin: videos.map((v) => v.id) },
     });

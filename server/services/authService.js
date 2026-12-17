@@ -15,6 +15,7 @@ import {
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { Resend } from "resend";
+import { escapeHtml } from "../utils/escapeHtml.js";
 import User from "../models/User.js";
 import Inquiry from "../models/Inquiry.js";
 import { safeCompare } from "../utils/authUtils.js";
@@ -55,10 +56,7 @@ export const sendEmail = async ({ to, subject, html }) => {
       html,
     });
     if (error) {
-      console.error(
-        "[email] Resend rejected the email:",
-        error.message || error,
-      );
+      console.error("[email] Delivery rejected");
       return false;
     }
     return true;
@@ -139,7 +137,7 @@ export const signupCustomer = async ({
     html: `
       <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #E8D5A3">
         <p style="font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#C9A84C;margin:0 0 16px">Sanwariyas</p>
-        <h2 style="color:#574325;margin:0 0 8px">Welcome, ${user.name}!</h2>
+        <h2 style="color:#574325;margin:0 0 8px">Welcome, ${escapeHtml(user.name)}!</h2>
         <p style="color:#70543E;font-size:14px;margin:0 0 24px">Your account has been created. Sign in using your email and password to access your dashboard.</p>
       </div>`,
   });
@@ -181,7 +179,7 @@ export const verifyUserEmail = async (token) => {
 
 export const initiateAdminLogin = async (adminEmail) => {
   const otp = generateOtp();
-  console.log(`\n🛡️  ADMIN LOGIN OTP FOR [${adminEmail}] IS: ${otp}\n`);
+  await assertNotLocked(guardKey("admin-login", adminEmail));
 
   const user = await User.findOne({ email: adminEmail });
 
@@ -209,59 +207,35 @@ export const initiateAdminLogin = async (adminEmail) => {
       </div>`,
   });
 
-  if (!sent) console.info(`[auth][dev] Admin OTP for ${adminEmail}: ${otp}`);
+  if (!sent) throw httpError(503, "Unable to send the sign-in code. Please retry.");
 
   return maskEmail(adminEmail);
 };
 
 export const verifyAdminOtp = async (adminEmail, otp) => {
-  const user = await User.findOne({ email: adminEmail });
-
+  const key = guardKey("admin-login", adminEmail);
+  await assertNotLocked(key);
+  const attempts = await countAttempt(key);
+  const hash = hashOtp(otp.trim());
+  const user = await User.findOne({ email: adminEmail }).select("adminOtpHash role").lean();
   if (user) {
-    // 1. Verify Distributed DB OTP with Strict Constant-Time Equality Check
-    if (
-      !user.adminOtpHash ||
-      !safeCompare(user.adminOtpHash, hashOtp(otp.trim()))
-    ) {
-      const err = new Error("Incorrect OTP. Please try again.");
-      err.statusCode = 400;
-      throw err;
-    }
-    if (Date.now() > user.adminOtpExpiry) {
-      user.adminOtpHash = null;
-      user.adminOtpExpiry = null;
-      await user.save();
-      const err = new Error("OTP has expired. Please login again.");
-      err.statusCode = 400;
-      throw err;
-    }
-    user.adminOtpHash = null;
-    user.adminOtpExpiry = null;
-    await user.save();
-    return true;
+    if (!user.adminOtpHash || !safeCompare(user.adminOtpHash, hash))
+      await failAttempt(key, attempts);
+    const result = await User.updateOne({
+      _id: user._id, email: adminEmail, role: user.role, isActive: true,
+      adminOtpHash: hash, adminOtpExpiry: { $gt: new Date() },
+    }, { $set: { adminOtpHash: null, adminOtpExpiry: null } });
+    if (result.matchedCount !== 1) await failAttempt(key, attempts);
+    await clearAttempts(key);
+    return { id: String(user._id), role: user.role };
   }
-
-  // 2. Verify Memory Fallback OTP (For purely ENV-based Admins)
   const stored = adminOtpStore.get(adminEmail);
-  if (!stored) {
-    const err = new Error("No OTP requested. Please login again.");
-    err.statusCode = 400;
-    throw err;
-  }
-  if (!safeCompare(stored.hash, hashOtp(otp.trim()))) {
-    const err = new Error("Incorrect OTP. Please try again.");
-    err.statusCode = 400;
-    throw err;
-  }
-  if (Date.now() > stored.expiry) {
-    adminOtpStore.delete(adminEmail);
-    const err = new Error("OTP has expired. Please login again.");
-    err.statusCode = 400;
-    throw err;
-  }
-
+  if (!stored || adminEmail !== process.env.ADMIN_EMAIL?.trim().toLowerCase() ||
+      stored.expiry <= Date.now() || !safeCompare(stored.hash, hash))
+    await failAttempt(key, attempts);
   adminOtpStore.delete(adminEmail);
-  return true;
+  await clearAttempts(key);
+  return { id: null, role: "admin" };
 };
 
 // ═════════════════════════════════════════════════════════════════
@@ -475,15 +449,7 @@ export const initiateForgotPassword = async (identifier) => {
       </div>`,
   })
     .then((sent) => {
-      if (sent) return;
-      if (process.env.NODE_ENV === "production") {
-        // Never write the code itself to production logs.
-        console.error(
-          `[auth] Reset email NOT delivered for user ${user._id} (RESEND_API_KEY missing or provider rejected it).`,
-        );
-      } else {
-        console.info(`[auth][dev] Reset code for ${user.email}: ${otp}`);
-      }
+      if (!sent) console.error("[auth] Reset email not delivered");
     })
     .catch(() => {});
 
@@ -520,7 +486,8 @@ export const verifyResetCode = async (email, otp) => {
   // same correct code is submitted twice at the same moment.
   const resetToken = crypto.randomBytes(32).toString("hex");
   const consumed = await User.updateOne(
-    { _id: user._id, resetOtpHash: user.resetOtpHash },
+    { _id: user._id, email: cleanEmail, isActive: true, resetOtpHash: user.resetOtpHash,
+      resetOtpExpiry: { $gt: new Date() } },
     {
       $set: {
         resetOtpHash: null,
@@ -569,38 +536,21 @@ export const resetUserPassword = async (
     throw badRequest(Object.values(fieldErrors)[0], { fieldErrors });
   }
 
-  // Atomic single-use consume: a token works exactly once.
-  const user = await User.findOneAndUpdate(
-    {
-      email: cleanEmail,
-      isActive: true,
-      resetTokenHash: resetHash(resetToken),
-      resetTokenExpiry: { $gt: new Date() },
-    },
-    {
-      $set: {
-        resetTokenHash: null,
-        resetTokenExpiry: null,
-        resetOtpHash: null,
-        resetOtpExpiry: null,
-        resetOtpAttempts: 0,
-      },
-    },
-    { new: true },
+  // The password, reset grant and current session change in the same write.
+  const invalid = () => badRequest(
+    "Your reset session is invalid or has expired. Please request a new code.",
   );
-  if (!user) {
-    throw badRequest(
-      "Your reset session is invalid or has expired. Please request a new code.",
-    );
-  }
-
-  // The User model's pre-save hook hashes this with bcrypt (cost 12). For a
-  // Google-first account this is the FIRST password: the same account (same
-  // _id, same googleId) now supports both Google and email/password login.
-  user.password = newPassword;
-  // Log out every existing session (refresh tokens stop working).
-  user.currentSessionId = null;
-  await user.save();
+  if (typeof resetToken !== "string" || !/^[a-f0-9]{64}$/.test(resetToken)) throw invalid();
+  const grant = { email: cleanEmail, isActive: true, resetTokenHash: resetHash(resetToken) };
+  const user = await User.exists({ ...grant, resetTokenExpiry: { $gt: new Date() } });
+  if (!user) throw invalid();
+  const password = await bcrypt.hash(newPassword, 12);
+  const changed = await User.updateOne(
+    { ...grant, _id: user._id, resetTokenExpiry: { $gt: new Date() } },
+    { $set: { password, currentSessionId: null, resetTokenHash: null, resetTokenExpiry: null,
+      resetOtpHash: null, resetOtpExpiry: null, resetOtpAttempts: 0 } },
+  );
+  if (changed.matchedCount !== 1) throw invalid();
 
   return true;
 };

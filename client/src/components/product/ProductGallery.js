@@ -1,60 +1,125 @@
+//file  client/src/components/product/productgallery.js
 "use client";
 
 import { useState } from "react";
 import { getImageUrl } from "@/lib/imageUrl";
+import { imagesForColour } from "@/lib/setRules";
+import { useProductVariant } from "./ProductVariantContext";
+import "@/app/products/shop-catalog.css";
 
 export default function ProductGallery({ product }) {
-  // 1. remove  the dublicate 
+  const variant = useProductVariant();
+
+  // 1. remove  the dublicate
   const galleryImages = (product.images || []).filter(
     (img) => img !== product.image,
   );
 
-  // 2. Main + Gallery mixed  strict limit set  to  5
-
-  const displayImages = [product.image, ...galleryImages]
-    .filter(Boolean)
-    .slice(0, 5);
+  // 2. Selected colour with its own images: show ONLY that colour's images (never mixed).
+  //    Otherwise the usual main + gallery images (strict limit of 5).
+  const colourImages = variant?.colour
+    ? imagesForColour(product, variant.colour).slice(0, 8)
+    : [];
+  const displayImages = colourImages.length
+    ? colourImages
+    : [product.image, ...galleryImages].filter(Boolean).slice(0, 5);
 
   // 3. State for Click-to-Change functionality
-  const [activeImage, setActiveImage] = useState(displayImages[0]);
+  const [chosenImage, setActiveImage] = useState(displayImages[0]);
+  const activeImage = displayImages.includes(chosenImage)
+    ? chosenImage
+    : displayImages[0];
+
+  const rawIndex = displayImages.indexOf(activeImage);
+  const activeIndex = rawIndex === -1 ? 0 : rawIndex;
+  const hasMany = displayImages.length > 1;
+
+  const go = (delta) => {
+    const next =
+      (activeIndex + delta + displayImages.length) % displayImages.length;
+    setActiveImage(displayImages[next]);
+  };
 
   return (
-    <div className="lg:sticky lg:top-24 space-y-3 max-w-[420px] mx-auto w-full">
-      <div className="relative aspect-[3/4] w-full overflow-hidden bg-white shadow-md border border-[#C9A84C]/20 rounded-lg">
+    <div className="sw-gal">
+      <div className="sw-gal__main">
+        {/* key forces a fresh node so the CSS fade-in replays on every change */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          key={activeImage}
           src={getImageUrl(activeImage)}
           alt={`${product.name} view`}
-          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300"
+          className="sw-gal__img sw-img-swap"
         />
         {product.isFeatured && (
-          <div className="absolute top-4 left-4 bg-[#C9A84C] text-[#574325] text-[10px] tracking-widest uppercase px-3 py-1.5 font-sans font-bold shadow-sm rounded-md">
-            Featured
+          <div className="sw-gal__feat">
+            <span className="sw-badge sw-badge--gold">Featured</span>
           </div>
+        )}
+
+        {hasMany && (
+          <>
+            <button
+              type="button"
+              onClick={() => go(-1)}
+              aria-label="Previous image"
+              className="sw-gal__nav sw-gal__nav--prev"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => go(1)}
+              aria-label="Next image"
+              className="sw-gal__nav sw-gal__nav--next"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            <span className="sw-gal__count" aria-hidden="true">
+              {activeIndex + 1} / {displayImages.length}
+            </span>
+          </>
         )}
       </div>
 
       {/* small  image  for  the  thumbnail */}
-      {displayImages.length > 1 && (
-        <div className="flex flex-wrap gap-2 justify-center">
+      {hasMany && (
+        <div className="sw-gal__thumbs">
           {displayImages.map((img, i) => (
             <button
               key={i}
               type="button"
               onClick={() => setActiveImage(img)}
               aria-label={`View image ${i + 1}`}
-              className={`relative w-[18%] aspect-[3/4] overflow-hidden bg-white cursor-pointer border rounded-md transition-all duration-300 ${
-                activeImage === img
-                  ? "border-[#7A3D2A] ring-2 ring-[#7A3D2A]/30 scale-[1.02] shadow-sm"
-                  : "border-[#C9A84C]/40 hover:border-[#7A3D2A]/60 opacity-70 hover:opacity-100"
-              }`}
+              aria-current={activeImage === img ? "true" : undefined}
+              className={`sw-gal__thumb ${activeImage === img ? "is-active" : ""}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={getImageUrl(img)}
-                alt={`Thumbnail ${i + 1}`}
-                className="absolute inset-0 w-full h-full object-cover"
-              />
+              <img src={getImageUrl(img)} alt={`Thumbnail ${i + 1}`} />
             </button>
           ))}
         </div>

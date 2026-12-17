@@ -1,0 +1,11 @@
+/* FILE: client/src/components/cart/cart-sync.css */
+.cs-panel { border: 1px solid #e6d3a8; background: #faf3e3; border-radius: 14px; padding: 16px; margin: 0 0 16px; display: grid; gap: 12px; }
+.cs-panel--ok { background: #f1f6ee; border-color: #cfe5d2; color: #2f6b3f; }
+.cs-panel p { margin: 0; }
+.cs-title { font-weight: 700; color: #7a3d2a; }
+.cs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cs-item { display: grid; gap: 2px; font-size: 13px; color: #392a21; background: #fff; border: 1px solid #ecdcb4; border-radius: 10px; padding: 10px 12px; }
+.cs-item--unavailable { border-color: #efc0b6; background: #fdf3f0; }
+.cs-item em { color: #a33a2a; font-size: 12px; }
+.cs-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-actions > * { flex: 1 1 160px; }

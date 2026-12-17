@@ -1,15 +1,39 @@
 // FILE: client/src/components/lookbook/LookbookModal.js
-// Full-screen image viewer (lightbox): prev/next, swipe, zoom, selection.
+
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { getImageUrl } from "@/lib/imageUrl";
-import { itemCaption } from "@/components/lookbook/LookbookGrid";
+import {
+  isEditorialPage,
+  itemLabel,
+  LookbookCardInfo,
+} from "@/components/lookbook/LookbookGrid";
 
 const fallback = (e) => {
   e.currentTarget.onerror = null;
   e.currentTarget.src = "/images/placeholder.png";
 };
+
+const MODAL_CSS = `
+.lbx-spinner{position:absolute;top:50%;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;
+  border:3px solid rgba(184,155,101,.3);border-top-color:#B89B65;border-radius:50%;
+  animation:lbx-spin .8s linear infinite;pointer-events:none;z-index:1}
+.lbx-modal-img{opacity:0;transition:opacity .35s ease}
+.lbx-modal-img.is-loaded{opacity:1;animation:lbx-slide-in .35s ease}
+.lbx-progress{position:absolute;left:0;top:0;height:3px;background:#B89B65;
+  transition:width .3s ease;z-index:5;pointer-events:none}
+.lbx-hint{font-size:11px;letter-spacing:.08em;opacity:.55}
+@keyframes lbx-spin{to{transform:rotate(360deg)}}
+@keyframes lbx-slide-in{from{transform:translateY(8px) scale(.985)}to{transform:none}}
+@media (max-width:640px){.lbx-hint{display:none}}
+@media (prefers-reduced-motion:reduce){
+  .lbx-modal-img,.lbx-progress{transition:none}
+  .lbx-modal-img.is-loaded{animation:none}
+  .lbx-spinner{animation-duration:2s}
+}
+`;
 
 export default function LookbookModal({
   items,
@@ -21,6 +45,7 @@ export default function LookbookModal({
   onToggle,
 }) {
   const [zoom, setZoom] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const swipeStart = useRef(null);
@@ -31,6 +56,7 @@ export default function LookbookModal({
   const next = () => onIndex((index + 1) % count);
 
   useEffect(() => setZoom(false), [index]);
+  useEffect(() => setLoaded(false), [index, zoom]);
 
   // focus management + scroll lock
   useEffect(() => {
@@ -80,8 +106,8 @@ export default function LookbookModal({
   }, [items, index, count]);
 
   if (!item) return null;
-  const selected = selectedSet.has(item._id);
-  const code = item.styleNumber || item.title;
+  const selected = !isEditorialPage(item) && selectedSet.has(item._id);
+  const code = itemLabel(item);
 
   const onPointerDown = (e) => {
     swipeStart.current = zoom ? null : e.clientX;
@@ -101,9 +127,19 @@ export default function LookbookModal({
       aria-modal="true"
       aria-label={`Design ${code}`}
     >
+      <style>{MODAL_CSS}</style>
+      <div
+        className="lbx-progress"
+        style={{ width: `${((index + 1) / Math.max(count, 1)) * 100}%` }}
+        aria-hidden="true"
+      />
+
       <div className="lb-lightbox-top">
         <span className="lb-count" aria-live="polite">
           {index + 1} / {count}
+        </span>
+        <span className="lbx-hint" aria-hidden="true">
+          ← → to browse · Esc to close
         </span>
         <div className="lb-tools">
           <button
@@ -132,6 +168,7 @@ export default function LookbookModal({
         onPointerUp={onPointerUp}
         onClick={() => zoom && setZoom(false)}
       >
+        {!loaded && <span className="lbx-spinner" aria-hidden="true" />}
         {count > 1 && !zoom && (
           <>
             <button
@@ -160,22 +197,29 @@ export default function LookbookModal({
         )}
         <img
           key={`${item._id}-${zoom}`}
+          ref={(el) => {
+            if (el && el.complete && el.naturalWidth > 0 && !loaded) {
+              setLoaded(true);
+            }
+          }}
+          className={`lbx-modal-img${loaded ? " is-loaded" : ""}`}
           src={getImageUrl(
             zoom ? item.full || item.image : item.display || item.image,
           )}
           alt={item.title || code}
           draggable={false}
           decoding="async"
-          onError={fallback}
+          onLoad={() => setLoaded(true)}
+          onError={(e) => {
+            fallback(e);
+            setLoaded(true);
+          }}
         />
       </div>
 
       <div className="lb-lightbox-bottom">
-        <div>
-          {item.styleNumber && <p className="lb-code">{item.styleNumber}</p>}
-          <p className="lb-meta">{itemCaption(item)}</p>
-        </div>
-        {selectable && !item.unselectable && (
+        <LookbookCardInfo item={item} />
+        {selectable && !item.unselectable && !isEditorialPage(item) && (
           <button
             type="button"
             className={`lb-btn${selected ? " lb-btn--accent" : ""}`}
@@ -189,3 +233,5 @@ export default function LookbookModal({
     </div>
   );
 }
+
+

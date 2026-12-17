@@ -6,7 +6,12 @@ import { formatPhone } from "@/utils/formatPhone";
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchOrderById, updateAdminOrderStatus } from "@/lib/api";
+import {
+  fetchOrderById,
+  updateAdminOrderStatus,
+  downloadInvoicePdf,
+} from "@/lib/api";
+import TaxSummary from "@/components/orders/TaxSummary";
 import { getImageUrl } from "@/lib/imageUrl";
 import Toast from "@/components/ui/Toast";
 
@@ -18,7 +23,15 @@ const STATUS_OPTIONS = [
   "delivered",
   "cancelled",
 ];
-
+// Must match STATUS_TRANSITIONS in server/services/orderService.js.
+const NEXT_STATUS = {
+  pending: ["confirmed", "cancelled"],
+  confirmed: ["processing", "shipped", "cancelled"],
+  processing: ["shipped", "cancelled"],
+  shipped: ["delivered"],
+  delivered: [],
+  cancelled: [],
+};
 // Universal Courier Logic Retained
 export const COURIER_PARTNERS = [
   "DTDC",
@@ -67,6 +80,7 @@ export default function AdminOrderDetailPage() {
   const [awbNumber, setAwbNumber] = useState("");
   const [courierPartner, setCourierPartner] = useState("DTDC");
   const [saving, setSaving] = useState(false);
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const [toast, setToast] = useState({
     isVisible: false,
     message: "",
@@ -76,6 +90,33 @@ export default function AdminOrderDetailPage() {
   const showToast = (message, type = "success") =>
     setToast({ isVisible: true, message, type });
   const hideToast = () => setToast((t) => ({ ...t, isVisible: false }));
+
+  const handleDownloadInvoice = async () => {
+    if (downloadingInvoice || !order) return;
+    setDownloadingInvoice(true);
+    try {
+      const blob = await downloadInvoicePdf(token, order._id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Invoice-${String(order.taxInvoiceNumber || order.invoiceNumber || order.orderNumber).replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) {
+      let message = "Could not download the invoice.";
+      try {
+        const text = await err.response?.data?.text?.();
+        if (text) message = JSON.parse(text).message || message;
+      } catch {
+        /* keep the default message */
+      }
+      showToast(message, "error");
+    } finally {
+      setDownloadingInvoice(false);
+    }
+  };
 
   const loadOrder = () => {
     if (!token || !params.id) return;
@@ -170,6 +211,30 @@ export default function AdminOrderDetailPage() {
         >
           Payment: {order.paymentStatus || "pending"}
         </span>
+
+        {(order.refundRequired ||
+          order.paymentIssue ||
+          order.zohoNeedsReview) && (
+          <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3">
+            {order.refundRequired && (
+              <p className="font-sans text-xs font-semibold text-red-700">
+                ⚠ REFUND REQUIRED — refund this payment from the Cashfree
+                dashboard.
+              </p>
+            )}
+            {order.paymentIssue && (
+              <p className="font-sans text-xs text-red-700 mt-1">
+                {order.paymentIssue}
+              </p>
+            )}
+            {order.zohoNeedsReview && (
+              <p className="font-sans text-xs text-red-700 mt-1">
+                Zoho stock push needs a manual check (the call timed out; Zoho
+                may already have applied it).
+              </p>
+            )}
+          </div>
+        )}
         {order.paymentStatus !== "paid" && (
           <p className="font-sans text-[11px] text-red-600 mt-2">
             ⚠ This order has not been paid for yet. Confirm payment before
@@ -226,9 +291,22 @@ export default function AdminOrderDetailPage() {
                 <div>
                   <p className="font-sans text-sm text-brand-african">
                     {item.name}
+                    {item.colour ? ` — ${item.colour}` : ""}
                   </p>
+                  {item.setId && item.setSizes?.length > 0 && (
+                    <p className="font-sans text-xs text-brand-mud">
+                      Set {item.setId}:{" "}
+                      {item.setSizes
+                        .map((z) => `${z.size} ${z.qty * item.sets}`)
+                        .join(" · ")}
+                    </p>
+                  )}
                   <p className="font-sans text-xs text-brand-mud">
                     {item.pieces} pieces ({item.sets} sets)
+                    {item.hsnCode ? ` · HSN ${item.hsnCode}` : ""}
+                    {typeof item.gstRate === "number"
+                      ? ` · GST ${item.gstRate}%`
+                      : ""}
                   </p>
                 </div>
               </div>
@@ -238,7 +316,31 @@ export default function AdminOrderDetailPage() {
             </div>
           ))}
         </div>
-        <div className="flex justify-between pt-4 mt-2 border-t border-brand-lightgold/40">
+        <div className="pt-2 mt-2 border-t border-brand-lightgold/40 text-brand-african">
+          <TaxSummary tax={order.tax} showExport />
+          {order.taxInvoiceNumber && (
+            <p className="font-sans text-xs opacity-70 pb-1">
+              Tax invoice: {order.taxInvoiceNumber}
+            </p>
+          )}
+          {order.paymentStatus === "paid" ? (
+            <button
+              type="button"
+              onClick={handleDownloadInvoice}
+              disabled={downloadingInvoice}
+              className="font-sans text-[10px] tracking-widest uppercase border border-current/40 px-3 py-2 rounded-md hover:bg-black/5 disabled:opacity-50 mb-2"
+            >
+              {downloadingInvoice
+                ? "Preparing PDF..."
+                : "Download Tax Invoice (PDF)"}
+            </button>
+          ) : (
+            <p className="font-sans text-xs opacity-70 pb-1">
+              Invoice is available once payment is confirmed.
+            </p>
+          )}
+        </div>
+        <div className="flex justify-between pt-4 border-t border-brand-lightgold/40">
           <p className="font-sans text-xs uppercase tracking-widest text-brand-mud">
             Total ({order.totalPieces} pcs)
           </p>
@@ -258,11 +360,18 @@ export default function AdminOrderDetailPage() {
             onChange={(e) => setNewStatus(e.target.value)}
             className="border border-brand-lightgold/60 px-3 py-2 text-sm rounded-md"
           >
-            {STATUS_OPTIONS.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
+            {[order.status, ...(NEXT_STATUS[order.status] || [])]
+              .filter(
+                (s) =>
+                  order.paymentStatus === "paid" ||
+                  s === order.status ||
+                  s === "cancelled",
+              )
+              .map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
           </select>
           <select
             value={courierPartner}
@@ -303,7 +412,7 @@ export default function AdminOrderDetailPage() {
             <button
               onClick={() => {
                 navigator.clipboard.writeText(
-                  `Aapka order dispatch ho gaya hai. Yahan track karein: ${trackingLink}`,
+                  `Your order has been dispatched. Track it here: ${trackingLink}`,
                 );
                 showToast("Copied to clipboard for WhatsApp!", "success");
               }}

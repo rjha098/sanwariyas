@@ -1,5 +1,4 @@
 // FILE: server/controllers/blogController.js
-
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -64,13 +63,16 @@ const generateBulletproofSlug = (text) => {
 export const getAllBlogs = async (req, res) => {
   try {
 
-    const { status, category } = req.query;
+    const { category } = req.query;
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 50);
 
-    const query = {};
-    if (status) query.status = status;
-    if (category) query.category = category;
+    const query = { status: "published" };
+    if (category) {
+      if (typeof category !== "string" || !/^[a-f0-9]{24}$/i.test(category))
+        return res.status(400).json({ success: false, message: "Invalid category." });
+      query.category = category;
+    }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const total = await Blog.countDocuments(query);
@@ -100,9 +102,9 @@ export const getAllBlogs = async (req, res) => {
 export const getBlogBySlug = async (req, res) => {
   try {
     const { slug } = req.params;
-    const preview = req.query.preview === "true";
-
-    const blog = await Blog.findOne({ slug })
+    const preview = req.authUser?.role === "admin" && req.query.preview === "true";
+    if (preview) res.set("Cache-Control", "private, no-store");
+    const blog = await Blog.findOne(preview ? { slug } : { slug, status: "published" })
       .populate("category", "name slug")
       .lean();
 
@@ -227,7 +229,7 @@ export const createBlog = async (req, res) => {
         : "";
 
     const validStatuses = ["published", "draft"];
-    const finalStatus = validStatuses.includes(status) ? status : "published";
+    const finalStatus = validStatuses.includes(status) ? status : "draft";
 
      let parsedTags = [];
     if (tags) {

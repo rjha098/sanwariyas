@@ -1,13 +1,39 @@
 // FILE: client/src/components/ui/Toast.js
-
+// Presentational toast. Backward compatible: same props as before
+// (message, type, isVisible, onClose) plus optional `duration` and an "info" type.
 "use client";
 import { useEffect, useRef, useState } from "react";
+
+const STYLES = {
+  success: {
+    box: "bg-[#FDF7F2]/95 border-[#BE6E5B]/20 text-[#5C3120]",
+    bar: "bg-gradient-to-r from-[#BE6E5B] to-[#7A3D2A]",
+    icon: "border-[#BE6E5B]/20 bg-[#BE6E5B]/10 text-[#7A3D2A]",
+    close: "text-[#7A3D2A]/60 hover:text-[#7A3D2A] hover:bg-[#BE6E5B]/10",
+    glyph: "✓",
+  },
+  info: {
+    box: "bg-[#FAF6EC]/95 border-[#C9A84C]/30 text-[#574325]",
+    bar: "bg-gradient-to-r from-[#C9A84C] to-[#A07F61]",
+    icon: "border-[#C9A84C]/30 bg-[#C9A84C]/10 text-[#7A5A1E]",
+    close: "text-[#574325]/60 hover:text-[#574325] hover:bg-[#C9A84C]/10",
+    glyph: "i",
+  },
+  error: {
+    box: "bg-[#FFF5F5]/95 border-[#8C3B3B]/20 text-[#8C3B3B]",
+    bar: "bg-gradient-to-r from-[#8C3B3B] to-[#A52A2A]",
+    icon: "border-[#8C3B3B]/20 bg-[#8C3B3B]/10 text-[#8C3B3B]",
+    close: "text-[#8C3B3B]/60 hover:text-[#8C3B3B] hover:bg-[#8C3B3B]/10",
+    glyph: "⚠",
+  },
+};
 
 export default function Toast({
   message,
   type = "success",
   isVisible,
   onClose,
+  duration = 6000,
 }) {
   const [mounted, setMounted] = useState(isVisible);
 
@@ -17,21 +43,23 @@ export default function Toast({
   useEffect(() => {
     if (isVisible) {
       setMounted(true);
-      const timer = setTimeout(() => onCloseRef.current?.(), 6000);
+      const timer = setTimeout(() => onCloseRef.current?.(), duration);
       return () => clearTimeout(timer);
     } else {
-      const t = setTimeout(() => setMounted(false), 500); // 500ms wait taaki animation dikhe
+      const t = setTimeout(() => setMounted(false), 500); // let the exit animation play
       return () => clearTimeout(t);
     }
-  }, [isVisible]);
+  }, [isVisible, duration]);
 
-  // Agar mounted false hai toh DOM se hata do
   if (!mounted) return null;
+
+  const s = STYLES[type] || STYLES.error;
+  const polite = type === "success" || type === "info";
 
   return (
     <div
-      role={type === "success" ? "status" : "alert"}
-      aria-live={type === "success" ? "polite" : "assertive"}
+      role={polite ? "status" : "alert"}
+      aria-live={polite ? "polite" : "assertive"}
       aria-atomic="true"
       data-toast={type}
       className={`fixed top-4 right-4 left-4 md:left-auto md:top-8 md:right-8 z-[9999]
@@ -44,38 +72,18 @@ export default function Toast({
         transition-all duration-500
         ease-[cubic-bezier(0.16,1,0.3,1)]
         transform
-        ${
-          isVisible
-            ? "translate-x-0 opacity-100"
-            : "translate-x-[120%] opacity-0"
-        } ${
-          type === "success"
-            ? "bg-[#FDF7F2]/95 border-[#BE6E5B]/20 text-[#5C3120]"
-            : "bg-[#FFF5F5]/95 border-[#8C3B3B]/20 text-[#8C3B3B]"
-        }`}
+        ${isVisible ? "translate-x-0 opacity-100" : "translate-x-[120%] opacity-0"} ${s.box}`}
     >
-      {/* Top accent bar */}
       <div
         aria-hidden="true"
-        className={`absolute top-0 left-0 right-0 h-[3px] rounded-t-xl ${
-          type === "success"
-            ? "bg-gradient-to-r from-[#BE6E5B] to-[#7A3D2A]"
-            : "bg-gradient-to-r from-[#8C3B3B] to-[#A52A2A]"
-        }`}
+        className={`absolute top-0 left-0 right-0 h-[3px] rounded-t-xl ${s.bar}`}
       />
 
-      {/* Icon circle */}
       <div
         aria-hidden="true"
-        className={`flex-shrink-0 flex items-center justify-center w-10 h-10 rounded-full border ${
-          type === "success"
-            ? "border-[#BE6E5B]/20 bg-[#BE6E5B]/10 text-[#7A3D2A]"
-            : "border-[#8C3B3B]/20 bg-[#8C3B3B]/10 text-[#8C3B3B]"
-        }`}
+        className={`flex-shrink-0 flex items-center justify-center w-10 h-10 rounded-full border ${s.icon}`}
       >
-        <span className="text-lg font-black leading-none">
-          {type === "success" ? "✓" : "⚠"}
-        </span>
+        <span className="text-lg font-black leading-none">{s.glyph}</span>
       </div>
 
       <p className="font-sans text-[13px] font-bold tracking-wide flex-1 leading-tight break-words">
@@ -86,11 +94,7 @@ export default function Toast({
         type="button"
         onClick={onClose}
         aria-label="Close notification"
-        className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-all duration-300 text-sm ${
-          type === "success"
-            ? "text-[#7A3D2A]/60 hover:text-[#7A3D2A] hover:bg-[#BE6E5B]/10"
-            : "text-[#8C3B3B]/60 hover:text-[#8C3B3B] hover:bg-[#8C3B3B]/10"
-        }`}
+        className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-all duration-300 text-sm ${s.close}`}
       >
         <span aria-hidden="true">✕</span>
       </button>

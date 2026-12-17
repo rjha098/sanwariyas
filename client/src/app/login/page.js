@@ -17,12 +17,9 @@ import {
   validateConfirmPassword,
 } from "@/utils/phoneRules";
 
-const inp =
-  "w-full min-w-0 border border-brand-lightgold/60 px-4 py-3 text-base sm:text-sm bg-white focus:outline-none focus:border-brand-coffee transition-colors";
-const lbl =
-  "block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-mud mb-2";
-const btn =
-  "w-full bg-brand-coffee text-brand-cream py-3 font-sans text-xs tracking-[0.3em] uppercase hover:bg-brand-african transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
+const inp = "sw-input min-w-0";
+const lbl = "sw-label";
+const btn = "sw-btn sw-btn--primary sw-btn--block";
 
 // ── OTP Screen (Used for Admin login) ─────────────────────────────────────────
 function OtpScreen({ emailHint, devOtp, verifyingOtp, onSubmit, onBack }) {
@@ -144,7 +141,9 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(RESET_FLOW_KEY) || "null");
+      const saved = JSON.parse(
+        sessionStorage.getItem(RESET_FLOW_KEY) || "null",
+      );
       if (saved?.email && saved.step === 2) {
         setIdentifier(saved.email);
         setStep(2);
@@ -341,7 +340,9 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
           {errBox}
           <button
             type="submit"
-            disabled={loading || !identifier.trim() || locked || resendSeconds > 0}
+            disabled={
+              loading || !identifier.trim() || locked || resendSeconds > 0
+            }
             className={btn}
           >
             {loading
@@ -461,8 +462,7 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
                       c.ok ? "text-green-700" : "text-brand-mud/70"
                     }`}
                   >
-                    <span aria-hidden="true">{c.ok ? "✓" : "○"}</span>{" "}
-                    {c.label}
+                    <span aria-hidden="true">{c.ok ? "✓" : "○"}</span> {c.label}
                   </li>
                 ))}
               </ul>
@@ -645,7 +645,8 @@ export default function LoginPage() {
         if (pending) {
           sessionStorage.removeItem("pending_toast");
           const { message, type } = JSON.parse(pending);
-          if (message) showToast(message, type === "success" ? "success" : "error");
+          if (message)
+            showToast(message, type === "success" ? "success" : "error");
         }
       } catch {
         // malformed/blocked storage: ignore
@@ -797,7 +798,7 @@ export default function LoginPage() {
 
   if (authChecking) {
     return (
-      <main className="min-h-screen bg-[#f5efe4] flex items-center justify-center">
+      <main className="min-h-screen bg-[#EDE3D3] flex items-center justify-center">
         <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-mud/50">
           Loading...
         </p>
@@ -816,10 +817,10 @@ export default function LoginPage() {
 
       <main
         id="main-content"
-        className="min-h-[100dvh] bg-[#f5efe4] text-brand-african flex items-start sm:items-center justify-center px-3 sm:px-4 py-6 sm:py-12"
+        className="sw-auth min-h-[100dvh] text-brand-african flex items-start sm:items-center justify-center px-3 sm:px-4 py-6 sm:py-12"
       >
         <div
-          className={`w-full min-w-0 bg-white border border-brand-lightgold/60 shadow-xl ${
+          className={`sw-auth-card w-full min-w-0 ${
             mode === "signup" && !otpPending ? "max-w-xl" : "max-w-md"
           }`}
         >

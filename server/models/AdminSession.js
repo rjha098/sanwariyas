@@ -1,3 +1,5 @@
+// File:- server/models/AdminSession.js 
+
 import mongoose from "mongoose";
 
 const adminSessionSchema = new mongoose.Schema(

@@ -22,7 +22,7 @@ export class MongoRateLimitStore {
       .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
       .catch((e) => {
         indexReady = null;
-        console.error("[rate-limit] TTL index create failed:", e.message);
+        console.error("[rate-limit] TTL index create failed");
       });
     return indexReady;
   }

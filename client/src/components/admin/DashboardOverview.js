@@ -24,7 +24,7 @@ export default function DashboardOverview() {
         countdown={countdown}
       />
       {error && (
-        <p role="status" className="mt-4 text-xs text-[#BE6E5B] font-bold">
+        <p role="status" className="mt-4 text-xs text-[#76543E] font-bold">
           {error}
         </p>
       )}

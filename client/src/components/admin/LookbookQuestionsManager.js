@@ -1,5 +1,4 @@
 // FILE: client/src/components/admin/LookbookQuestionsManager.js
-//
 // Admin: add / edit / hide / remove the questions that pop up between pages of
 // the Lookbook magazine. Customers' answers are attached to their inquiry.
 "use client";

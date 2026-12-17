@@ -6,14 +6,13 @@ export default function DashboardStats({
   resolvedInquiriesTotal,
   countdown,
 }) {
-
   // Sanwariyas Theme: 5 Different but Earthy Colors (Terracotta, Mustard, Olive, Slate, Coffee)
-  
+
   const stats = [
     {
       label: "Products",
       value: productsTotal,
-      tone: "bg-gradient-to-br from-[#BE6E5B] to-[#A65646] shadow-md shadow-[#BE6E5B]/20",
+      tone: "bg-gradient-to-br from-[#76543E] to-[#A65646] shadow-md shadow-[#76543E]/20",
     },
     {
       label: "Featured",
@@ -33,7 +32,7 @@ export default function DashboardStats({
     {
       label: "Next Sync",
       value: `${countdown}s`,
-      tone: "bg-gradient-to-br from-[#8B5A2B] to-[#6F4518] shadow-lg shadow-[#8B5A2B]/40 ring-2 ring-offset-2 ring-offset-[#FAF3E8] ring-[#8B5A2B] animate-pulse relative overflow-hidden",
+      tone: "bg-gradient-to-br from-[#8B5A2B] to-[#6F4518] shadow-lg shadow-[#8B5A2B]/40 ring-2 ring-offset-2 ring-offset-[#FAF7F0] ring-[#8B5A2B] animate-pulse relative overflow-hidden",
       isHighlight: true,
     },
   ];
@@ -53,7 +52,7 @@ export default function DashboardStats({
           {item.isHighlight && (
             <div className="absolute -right-4 -top-4 w-16 h-16 bg-white/10 rounded-full blur-xl" />
           )}
-          
+
           <p className="text-white/80 text-[10px] sm:text-xs font-bold tracking-[0.15em] uppercase mb-1.5 relative z-10">
             {item.label}
           </p>

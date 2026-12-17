@@ -19,14 +19,11 @@ import {
 // Same SANWARIYAS look as the rest of the login page. Inputs use 16px text
 // on phones (text-base) so iOS does not zoom the page when a field is
 // focused, and 14px (text-sm) from the `sm` breakpoint upwards.
-const inp =
-  "w-full min-w-0 border border-brand-lightgold/60 px-4 py-3 text-base sm:text-sm bg-white focus:outline-none focus:border-brand-coffee transition-colors";
-const lbl =
-  "block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-mud mb-2";
-const btn =
-  "w-full bg-brand-coffee text-brand-cream py-3 font-sans text-xs tracking-[0.3em] uppercase hover:bg-brand-african transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
+const inp = "sw-input min-w-0";
+const lbl = "sw-label";
+const btn = "sw-btn sw-btn--primary sw-btn--block";
 const phoneBox =
-  "flex items-stretch w-full min-w-0 border border-brand-lightgold/60 bg-white text-base sm:text-sm focus-within:border-brand-coffee transition-colors";
+  "flex items-stretch w-full min-w-0 border border-[#76543E]/30 rounded-md bg-white text-base sm:text-sm focus-within:border-brand-gold focus-within:ring-2 focus-within:ring-[#C6A56B]/30 transition-all";
 
 const FIELD_ORDER = [
   "name",

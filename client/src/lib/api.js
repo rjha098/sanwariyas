@@ -37,10 +37,18 @@ const processRateLimitQueue = (error) => {
   rateLimitQueue = [];
 };
 
+function sessionOf(token) {
+  try {
+    const p = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return p.sessionId && JSON.stringify([p.id, p.role, p.sessionId]);
+  } catch { return null; }
+}
+
 const processRefreshQueue = (error, token = null) => {
   refreshQueue.forEach((prom) => {
     if (error) prom.reject(error);
     else {
+      prom.config._isRetry = true;
       prom.config.headers.Authorization = `Bearer ${token}`;
       prom.resolve(api(prom.config));
     }
@@ -145,6 +153,10 @@ api.interceptors.response.use(
 
     // ── Naya Refresh Token Logic ──
     if (response && response.status === 401 && !config._isRetry) {
+      const previous = tokenStorage.get();
+      const sent = config.headers?.Authorization?.slice(7);
+      if (!sent || !sessionOf(previous) || sessionOf(sent) !== sessionOf(previous))
+        return Promise.reject(error);
       if (
         config.url.includes("/auth/session") ||
         config.url.includes("/auth/login")
@@ -166,7 +178,13 @@ api.interceptors.response.use(
             withCredentials: true,
           });
 
-          if (data && data.token) {
+          if (!data?.token || sessionOf(tokenStorage.get()) !== sessionOf(previous) ||
+              sessionOf(data.token) !== sessionOf(previous)) {
+            processRefreshQueue(error);
+            if (tokenStorage.get() === previous) tokenStorage.clear();
+            return Promise.reject(error);
+          }
+          if (data.token) {
             tokenStorage.set(data.token);
             // 🔴 NEW: Tell React about the new token!
             if (typeof window !== "undefined") {
@@ -180,6 +198,8 @@ api.interceptors.response.use(
           }
         } catch (refreshError) {
           processRefreshQueue(refreshError, null);
+          if (tokenStorage.get() !== previous || ![401,403].includes(refreshError.response?.status))
+            return Promise.reject(refreshError);
           // Refresh failed, proceed to logout block below
         } finally {
           isRefreshing = false;
@@ -288,7 +308,198 @@ export const updateAdminProduct = (token, id, formData) =>
 export const deleteAdminProduct = (token, id) =>
   api.delete(`/products/${id}`, withAuth(token)).then((r) => r.data);
 export const seedAdminProducts = (token) =>
-  api.get("/products/seed", withAuth(token)).then((r) => r.data);
+  api.post("/products/seed", {}, withAuth(token)).then((r) => r.data);
+
+// BULK PRODUCT IMPORT (CSV + images ZIP → Sharp/WebP → Cloudflare R2 → MongoDB)
+// timeout: 0 → a big ZIP upload must not be cut off by the default 30 s limit.
+// "Content-Type": undefined lets the browser set the multipart boundary.
+export const startBulkImport = (
+  token,
+  { csv, zip, dryRun, mode },
+  onUploadProgress,
+) => {
+  const formData = new FormData();
+  formData.append("csv", csv);
+  formData.append("zip", zip);
+  formData.append("dryRun", String(dryRun));
+  formData.append("mode", mode);
+  return api
+    .post("/products/bulk-import", formData, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": undefined },
+      timeout: 0,
+      onUploadProgress,
+    })
+    .then((r) => r.data);
+};
+export const fetchBulkImportJob = (token, jobId) =>
+  api
+    .get(`/products/bulk-import/jobs/${jobId}`, withAuth(token))
+    .then((r) => r.data);
+export const downloadBulkImportTemplate = (token) =>
+  api
+    .get("/products/bulk-import/template", {
+      ...withAuth(token),
+      responseType: "blob",
+    })
+    .then((r) => r.data);
+
+// INVENTORY (SKU-wise stock, CSV updates, stock history)
+export const fetchInventory = (token, params = {}) =>
+  api.get("/inventory", { ...withAuth(token), params }).then((r) => r.data);
+export const updateInventoryStock = (token, id, data) =>
+  api.patch(`/inventory/${id}`, data, withAuth(token)).then((r) => r.data);
+export const fetchStockHistory = (token, id, params = {}) =>
+  api
+    .get(`/inventory/${id}/history`, { ...withAuth(token), params })
+    .then((r) => r.data);
+export const uploadStockCsv = (token, file) => {
+  const formData = new FormData();
+  formData.append("csv", file);
+  return api
+    .post("/inventory/bulk", formData, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": undefined },
+      timeout: 120000,
+    })
+    .then((r) => r.data);
+};
+// WISHLIST, CART REFRESH, ORDER LINK, INVENTORY EXPORT
+export const fetchWishlist = (token) =>
+  api.get("/wishlist", withAuth(token)).then((r) => r.data);
+export const fetchWishlistIds = (token) =>
+  api.get("/wishlist/ids", withAuth(token)).then((r) => r.data);
+export const addToWishlist = (token, productId) =>
+  api.post(`/wishlist/${productId}`, {}, withAuth(token)).then((r) => r.data);
+export const removeFromWishlist = (token, productId) =>
+  api.delete(`/wishlist/${productId}`, withAuth(token)).then((r) => r.data);
+export const syncCartLines = (token, items) =>
+  api.post("/cart/sync", { items }, withAuth(token)).then((r) => r.data);
+export const fetchOrderByLink = (linkToken) =>
+  api.get(`/orders/view/${encodeURIComponent(linkToken)}`).then((r) => r.data);
+export const downloadInventoryExport = (token) =>
+  api
+    .get("/inventory/export", {
+      ...withAuth(token),
+      responseType: "blob",
+      timeout: 120000,
+    })
+    .then((r) => r.data);
+
+// SHIPPING + AUDIT (admin)
+export const fetchShippingSettings = (token) =>
+  api.get("/shipping/admin/settings", withAuth(token)).then((r) => r.data);
+export const saveShippingSettings = (token, data) =>
+  api
+    .put("/shipping/admin/settings", data, withAuth(token))
+    .then((r) => r.data);
+export const fetchShippingRates = (token, params = {}) =>
+  api
+    .get("/shipping/admin/rates", { ...withAuth(token), params })
+    .then((r) => r.data);
+export const saveShippingRate = (token, id, data) =>
+  api
+    .put(`/shipping/admin/rates/${id}`, data, withAuth(token))
+    .then((r) => r.data);
+export const fetchShippingQuotesAdmin = (token, params = {}) =>
+  api
+    .get("/shipping/admin/quotes", { ...withAuth(token), params })
+    .then((r) => r.data);
+export const respondShippingQuote = (token, id, data) =>
+  api
+    .post(`/shipping/admin/quotes/${id}/respond`, data, withAuth(token))
+    .then((r) => r.data);
+export const fetchAuditLogs = (token, params = {}) =>
+  api.get("/audit", { ...withAuth(token), params }).then((r) => r.data);
+
+// SET COMPOSITION + COLOUR-WISE INVENTORY (admin)
+export const fetchColourInventory = (token, params = {}) =>
+  api
+    .get("/inventory/sets", { ...withAuth(token), params })
+    .then((r) => r.data);
+export const updateColourStock = (token, productId, data) =>
+  api
+    .patch(`/inventory/sets/${productId}/stock`, data, withAuth(token))
+    .then((r) => r.data);
+export const addInventoryColour = (token, productId, data) =>
+  api
+    .post(`/inventory/sets/${productId}/colours`, data, withAuth(token))
+    .then((r) => r.data);
+export const deleteInventoryColour = (token, productId, data) =>
+  api
+    .delete(`/inventory/sets/${productId}/colours`, {
+      ...withAuth(token),
+      data,
+    })
+    .then((r) => r.data);
+export const updateLowStockLevel = (token, productId, lowStockSets) =>
+  api
+    .patch(
+      `/inventory/sets/${productId}/settings`,
+      { lowStockSets },
+      withAuth(token),
+    )
+    .then((r) => r.data);
+export const fetchColourHistory = (token, productId) =>
+  api
+    .get(`/inventory/sets/${productId}/history`, withAuth(token))
+    .then((r) => r.data);
+export const saveColourImages = (token, productId, { colour, keep, files }) => {
+  const formData = new FormData();
+  formData.append("colour", colour);
+  formData.append("keep", JSON.stringify(keep));
+  files.forEach((f) => formData.append("images", f));
+  return api
+    .post(`/inventory/sets/${productId}/colour-images`, formData, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": undefined },
+      timeout: 120000,
+    })
+    .then((r) => r.data);
+};
+export const downloadSetImportTemplate = (token) =>
+  api
+    .get("/inventory/sets/template", {
+      ...withAuth(token),
+      responseType: "blob",
+    })
+    .then((r) => r.data);
+export const previewSetImport = (token, file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return api
+    .post("/inventory/sets/import/preview", formData, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": undefined },
+      timeout: 120000,
+    })
+    .then((r) => r.data);
+};
+export const commitSetImport = (token, data) =>
+  api
+    .post("/inventory/sets/import/commit", data, {
+      ...withAuth(token),
+      timeout: 120000,
+    })
+    .then((r) => r.data);
+export const fetchSetImports = (token) =>
+  api.get("/inventory/sets/imports", withAuth(token)).then((r) => r.data);
+export const rollbackSetImport = (token, batchId) =>
+  api
+    .post(`/inventory/sets/imports/${batchId}/rollback`, {}, withAuth(token))
+    .then((r) => r.data);
+
+// ZOHO INVENTORY (status, test connection, sync stock now)
+export const fetchZohoStatus = (token) =>
+  api.get("/zoho/status", withAuth(token)).then((r) => r.data);
+export const testZohoConnection = (token) =>
+  api.post("/zoho/test", {}, withAuth(token)).then((r) => r.data);
+// A sync reads every Zoho item, so allow up to 2 minutes.
+export const runZohoSync = (token) =>
+  api
+    .post("/zoho/sync", {}, { ...withAuth(token), timeout: 120000 })
+    .then((r) => r.data);
+
+export const downloadStockTemplate = (token) =>
+  api
+    .get("/inventory/template", { ...withAuth(token), responseType: "blob" })
+    .then((r) => r.data);
 
 // INQUIRIES
 // "Content-Type": undefined is REQUIRED for multipart uploads: this axios instance
@@ -394,16 +605,48 @@ export const createBlog = (token, formData) =>
 // ORDERS — Wholesale Ordering System
 export const placeOrder = (token, data) =>
   api.post("/orders", data, withAuth(token)).then((r) => r.data);
+export const quoteOrder = (token, data) =>
+  api.post("/orders/quote", data, withAuth(token)).then((r) => r.data);
+export const requestShippingQuote = (token, data) =>
+  api.post("/shipping/quotes", data, withAuth(token)).then((r) => r.data);
+export const getShippingQuote = (token, id) =>
+  api.get(`/shipping/quotes/${id}`, withAuth(token)).then((r) => r.data);
+export const decideShippingQuote = (token, id, approve, revision) =>
+  api
+    .post(
+      `/shipping/quotes/${id}/${approve ? "approve" : "reject"}`,
+      { revision },
+      withAuth(token),
+    )
+    .then((r) => r.data);
 export const fetchMyOrders = (token) =>
   api.get("/orders/my-orders", withAuth(token)).then((r) => r.data);
 export const fetchOrderById = (token, id) =>
   api.get(`/orders/${id}`, withAuth(token)).then((r) => r.data);
+export const downloadInvoicePdf = (token, id) =>
+  api
+    .get(`/orders/${id}/invoice`, { ...withAuth(token), responseType: "blob" })
+    .then((r) => r.data);
 export const fetchAdminOrders = (token, params = {}) =>
   api.get("/orders", { ...withAuth(token), params }).then((r) => r.data);
 export const updateAdminOrderStatus = (token, id, data) =>
   api.patch(`/orders/${id}/status`, data, withAuth(token)).then((r) => r.data);
 export const fetchOrderAnalytics = (token) =>
   api.get("/orders/analytics", withAuth(token)).then((r) => r.data);
+
+// SAVED ADDRESSES (always the signed-in customer's own)
+export const fetchAddresses = (token) =>
+  api.get("/auth/addresses", withAuth(token)).then((r) => r.data);
+export const createAddress = (token, data) =>
+  api.post("/auth/addresses", data, withAuth(token)).then((r) => r.data);
+export const updateAddress = (token, id, data) =>
+  api.put(`/auth/addresses/${id}`, data, withAuth(token)).then((r) => r.data);
+export const deleteAddress = (token, id) =>
+  api.delete(`/auth/addresses/${id}`, withAuth(token)).then((r) => r.data);
+export const setDefaultAddress = (token, id) =>
+  api
+    .patch(`/auth/addresses/${id}/default`, {}, withAuth(token))
+    .then((r) => r.data);
 
 // PAYMENTS — Cashfree
 export const createPaymentSession = (token, orderId) =>

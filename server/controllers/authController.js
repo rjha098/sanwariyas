@@ -22,6 +22,7 @@ import {
   createRefreshToken,
   safeCompare,
   verifyRefreshToken,
+  verifyAccessTokenIgnoringExpiry,
   setAdminSession,
   getAdminSession,
   deleteAdminSession,
@@ -221,8 +222,9 @@ export const login = async (req, res) => {
 
 export const verifyOtp = async (req, res) => {
   try {
-    const { otp, role, identifier } = req.body;
-    if (!otp || !role)
+    const { otp, role, identifier } = req.body || {};
+    if (typeof otp !== "string" || !/^\d{6}$/.test(otp.trim()) ||
+        typeof identifier !== "string" || !identifier.trim() || !role)
       return res
         .status(400)
         .json({ success: false, message: "OTP and role are required." });
@@ -250,7 +252,7 @@ export const verifyOtp = async (req, res) => {
         if (dbUser) emailForOtp = dbUser.email;
       }
 
-      await authService.verifyAdminOtp(emailForOtp, otp);
+      const identity = await authService.verifyAdminOtp(emailForOtp, otp);
 
       // SECURITY: the DB user's email ALREADY passed OTP verification above —
       // but we still need to know who they actually are before trusting
@@ -258,6 +260,9 @@ export const verifyOtp = async (req, res) => {
       // against the current DB state, not a stale lookup made earlier in
       // this function.
       const preCheckUser = await User.findOne({ email: emailForOtp });
+      if ((preCheckUser ? String(preCheckUser._id) : null) !== identity.id ||
+          (preCheckUser && preCheckUser.role !== identity.role))
+        return res.status(403).json({ success: false, message: "Account changed. Sign in again." });
 
       if (preCheckUser && preCheckUser.isActive === false) {
         // Belt-and-suspenders: loginUser() already blocks a deactivated
@@ -297,15 +302,14 @@ export const verifyOtp = async (req, res) => {
         verifiedRole = "admin";
       }
 
-      // Hybrid Session Creation
-      let dbUser = await User.findOneAndUpdate(
-        { email: emailForOtp },
+      const dbUser = preCheckUser ? await User.findOneAndUpdate(
+        { _id: preCheckUser._id, email: emailForOtp, role: verifiedRole, isActive: true },
         { currentSessionId: sessionId },
         { new: true },
-      );
-
-      // If DB User doesn't exist (Pure ENV Admin), store session in MongoDB
+      ) : null;
       if (!dbUser) {
+        if (preCheckUser || !adminEmail || emailForOtp !== adminEmail)
+          return res.status(403).json({ success: false, message: "Account changed. Sign in again." });
         await setAdminSession(emailForOtp, sessionId);
       }
 
@@ -541,19 +545,17 @@ export const session = async (req, res) => {
     }
 
     const payload = verifyRefreshToken(refreshToken);
-
-    // SECURITY: a refreshed access token must always reflect the account's
-    // CURRENT state in the database — never the (possibly stale, possibly
-    // forged-then-fixed) claims baked into the refresh token itself. This
-    // is also where a deactivated account's session is cut off: it can no
-    // longer refresh, so its last access token expires naturally within
-    // ACCESS_TOKEN_EXPIRY ("10m") and is never renewed.
+    if (typeof payload.sessionId !== "string" || !payload.sessionId ||
+        (!payload.id && (!payload.email || payload.email !== process.env.ADMIN_EMAIL?.trim().toLowerCase()))) {
+      clearRefreshTokenCookie(res);
+      return res.status(401).json({ success: false, message: "Invalid session." });
+    }
     let verifiedRole;
     let verifiedName = payload.name;
     let verifiedEmail = payload.email;
     let verifiedDepartment = payload.department || "General";
 
-    // Single Device Login Logic / Session Validation is evaluated ONLY during refresh
+    // Recheck the same identity on refresh.
     if (payload.id) {
       const userExists = await User.findById(payload.id).select(
         "currentSessionId role department name email isActive",
@@ -561,7 +563,7 @@ export const session = async (req, res) => {
       if (
         !userExists ||
         userExists.currentSessionId !== payload.sessionId ||
-        userExists.isActive === false
+        userExists.role !== payload.role || userExists.isActive !== true
       ) {
         clearRefreshTokenCookie(res);
         return res.status(401).json({
@@ -628,17 +630,19 @@ export const session = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.statusCode !== 401 && !["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(error.name))
+      return res.status(503).json({ success: false, message: "Session check unavailable." });
     clearRefreshTokenCookie(res);
-
-    return res
-      .status(401)
-      .json({ success: false, message: "Invalid or expired refresh token." });
+    return res.status(401).json({ success: false, message: "Invalid or expired refresh token." });
   }
 };
 
 export const getMe = async (req, res) => {
   try {
-    const user = await User.findById(req.authUser.id).select("-password");
+    const user = await User.findById(req.authUser.id).select(
+      "-password -currentSessionId -verifyToken -verifyExpiry -loginOtpHash -loginOtpExpiry " +
+      "-adminOtpHash -adminOtpExpiry -resetOtpHash -resetOtpExpiry -resetOtpAttempts -resetTokenHash -resetTokenExpiry",
+    );
     if (!user)
       return res
         .status(404)
@@ -762,77 +766,47 @@ export const logout = async (req, res) => {
     // actually needs revoking. A missing/invalid/expired refresh token
     // just means there's nothing left to revoke — logout still succeeds.
     try {
+      // Identify the account from the refresh cookie, or - when that cookie is missing
+      // (blocked cross-site cookie, expired, already cleared) - from the access token the
+      // browser sends. Without this fallback nothing was revoked and push kept arriving.
+      let payload = null;
       const refreshToken = req.cookies?.refreshToken;
       if (refreshToken) {
-        const payload = verifyRefreshToken(refreshToken);
-
-        if (payload.id) {
-          // Detach this device from push for THIS account/session, so a
-          // logged-out account never keeps receiving alerts on this device.
-          const pushEndpoint =
-            typeof req.body?.pushEndpoint === "string"
-              ? req.body.pushEndpoint
-              : null;
-          await PushSubscription.deleteMany({
-            userId: payload.id,
-            $or: [
-              { sessionId: payload.sessionId },
-              ...(pushEndpoint ? [{ endpoint: pushEndpoint }] : []),
-            ],
-          }).catch(() => {});
-
-          // Only clear the session if it's still the SAME session this
-          // token belongs to — a stale/old refresh token logging out
-          // should never wipe out a newer, currently-active login
-          // elsewhere.
-          const current = await User.findById(payload.id).select(
-            "currentSessionId",
-          );
-          if (current && current.currentSessionId === payload.sessionId) {
-            await User.findByIdAndUpdate(payload.id, {
-              currentSessionId: null,
-              lastActiveAt: new Date(0),
-            });
-          }
-        } else if (payload.role === "admin" && !payload.id) {
-          const pushEndpoint =
-            typeof req.body?.pushEndpoint === "string"
-              ? req.body.pushEndpoint
-              : null;
-          await PushSubscription.deleteMany({
-            ownerEmail: String(payload.email || "")
-              .trim()
-              .toLowerCase(),
-            $or: [
-              { sessionId: payload.sessionId },
-              ...(pushEndpoint ? [{ endpoint: pushEndpoint }] : []),
-            ],
-          }).catch(() => {});
-
-          const activeSession = await getAdminSession(payload.email);
-          if (activeSession === payload.sessionId) {
-            await deleteAdminSession(payload.email);
-
-            envAdminLastActiveAt = null;
+        try {
+          payload = verifyRefreshToken(refreshToken);
+        } catch {
+          payload = null;
+        }
+      }
+      if (!payload) {
+        const header = String(req.headers?.authorization || "");
+        const bearer = header.startsWith("Bearer ") ? header.slice(7) : "";
+        if (bearer) {
+          try {
+            payload = verifyAccessTokenIgnoringExpiry(bearer);
+          } catch {
+            payload = null;
           }
         }
       }
-    } catch (sessionCleanupError) {
-      // Refresh token missing/invalid/expired/wrong-type: nothing valid to
-      // revoke server-side. The cookie is already cleared above, so the
-      // browser itself can't use it again either way — proceed as a
-      // normal successful logout rather than failing the request.
+      if (typeof payload?.sessionId === "string" && payload.sessionId) {
+        const { id, email, role, sessionId } = payload;
+        if (id) {
+          await User.updateOne({ _id: id, currentSessionId: sessionId },
+            { $set: { currentSessionId: null, lastActiveAt: new Date(0) } });
+          await PushSubscription.deleteMany({ userId: id, sessionId });
+        } else if (role === "admin" && email) {
+          const result = await deleteAdminSession(email, sessionId);
+          if (result.deletedCount) envAdminLastActiveAt = null;
+          await PushSubscription.deleteMany({ ownerEmail: email, sessionId });
+        }
+      }
+    } catch {
+      return res.status(503).json({ success: false, message: "Could not confirm logout." });
     }
-
-    return res.json({
-      success: true,
-      message: "Logged out.",
-    });
-  } catch (error) {
-    return res.json({
-      success: true,
-      message: "Logged out.",
-    });
+    return res.json({ success: true, message: "Logged out." });
+  } catch {
+    return res.status(503).json({ success: false, message: "Could not confirm logout." });
   }
 };
 

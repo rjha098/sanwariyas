@@ -36,9 +36,9 @@ export default function UnifiedLogin({
   return (
     <main
       id="main-content"
-      className="min-h-screen bg-[#f5efe4] text-brand-african flex items-center justify-center px-4"
+      className="sw-auth min-h-screen text-brand-african flex items-center justify-center px-4"
     >
-      <div className="w-full max-w-md bg-white border border-brand-lightgold/60 shadow-xl p-8">
+      <div className="sw-auth-card w-full max-w-md p-8">
         <p
           className="font-sans text-[11px] tracking-[0.4em] uppercase text-brand-gold mb-3"
           aria-hidden="true"
@@ -56,32 +56,26 @@ export default function UnifiedLogin({
         >
           {/* Identifier: accepts email or phone */}
           <div>
-            <label
-              htmlFor="auth-identifier"
-              className="block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-mud mb-2"
-            >
+            <label htmlFor="auth-identifier" className="sw-label">
               Email or Phone
             </label>
             <input
               id="auth-identifier"
-                type="text"
+              type="text"
               inputMode="text"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               autoComplete="username"
               placeholder="you@example.com or +91..."
-              className="w-full border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee transition-colors"
+              className="sw-input"
               aria-required="true"
             />
           </div>
 
           {/* Password */}
           <div>
-            <label
-              htmlFor="auth-password"
-              className="block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-mud mb-2"
-            >
+            <label htmlFor="auth-password" className="sw-label">
               Password
             </label>
             <input
@@ -92,7 +86,7 @@ export default function UnifiedLogin({
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
               placeholder="••••••••"
-              className="w-full border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee transition-colors"
+              className="sw-input"
               aria-required="true"
             />
           </div>
@@ -111,7 +105,7 @@ export default function UnifiedLogin({
           <button
             type="submit"
             disabled={loggingIn || !identifier.trim() || !password.trim()}
-            className="w-full bg-brand-coffee text-brand-cream py-3 font-sans text-xs tracking-[0.3em] uppercase hover:bg-brand-african transition-colors disabled:opacity-60"
+            className="sw-btn sw-btn--primary sw-btn--block"
             aria-busy={loggingIn}
           >
             {loggingIn ? "Signing In..." : "Sign In"}

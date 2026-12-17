@@ -1,0 +1,15 @@
+/* FILE: client/src/components/payment/payment-modal.css */
+.pm-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(57,42,33,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pm-card { background: #fffdf8; border: 1px solid #e6d3a8; border-radius: 18px; padding: 28px 24px; width: 100%; max-width: 420px; text-align: center; box-shadow: 0 20px 50px rgba(57,42,33,.25); }
+.pm-title { font-size: 20px; color: #392a21; margin: 14px 0 6px; font-weight: 600; }
+.pm-body { font-size: 14px; color: #76543e; line-height: 1.6; margin: 0; }
+.pm-detail { font-size: 12px; color: #a33a2a; margin: 10px 0 0; }
+.pm-spinner { display: inline-block; width: 38px; height: 38px; border-radius: 50%; border: 3px solid #ecdcb4; border-top-color: #b8923a; animation: pm-spin .9s linear infinite; }
+.pm-icon { display: inline-flex; width: 44px; height: 44px; border-radius: 50%; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; color: #fff; }
+.pm-icon--ok { background: #2f6b3f; } .pm-icon--bad { background: #a33a2a; } .pm-icon--warn { background: #b8923a; }
+.pm-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+.pm-btn { display: block; border-radius: 12px; padding: 12px 16px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; border: 1px solid transparent; min-height: 44px; }
+.pm-btn--primary { background: #7a3d2a; color: #fff; }
+.pm-btn--ghost { background: #fff; color: #5a3b27; border-color: #d9c7a3; }
+@keyframes pm-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pm-spinner { animation-duration: 3s; } }

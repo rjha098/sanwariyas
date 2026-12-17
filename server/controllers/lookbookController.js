@@ -1,5 +1,4 @@
 // FILE: server/controllers/lookbookController.js
-
 import fs from "fs";
 import path from "path";
 import Lookbook from "../models/Lookbook.js";

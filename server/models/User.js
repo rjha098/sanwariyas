@@ -5,6 +5,23 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { normalizePhone } from "../utils/normalize.js";
 
+// Saved delivery addresses (max 10 per customer, enforced in the address controller).
+// Existing users simply have no `addresses` yet (defaults to []) — no migration needed.
+const addressSchema = new mongoose.Schema(
+  {
+    label: { type: String, enum: ["Home", "Office", "Other"], default: "Home" },
+    addressLine1: { type: String, required: true, trim: true, maxlength: 200 },
+    addressLine2: { type: String, default: "", trim: true, maxlength: 200 },
+    city: { type: String, required: true, trim: true, maxlength: 200 },
+    state: { type: String, required: true, trim: true, maxlength: 200 },
+    pincode: { type: String, required: true, trim: true, maxlength: 200 },
+    country: { type: String, default: "India", trim: true, maxlength: 200 },
+    alternatePhone: { type: String, default: "", trim: true, maxlength: 200 },
+    isDefault: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -102,6 +119,7 @@ const userSchema = new mongoose.Schema(
     resetTokenHash: { type: String, default: null },
     resetTokenExpiry: { type: Date, default: null },
     isVisible: { type: Boolean, default: true },
+    addresses: { type: [addressSchema], default: [] },
   },
   { timestamps: true },
 );

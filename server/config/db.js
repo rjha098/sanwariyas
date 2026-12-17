@@ -16,7 +16,14 @@ const connectDB = async (retryCount = 0) => {
       serverSelectionTimeoutMS: 10000,
     });
 
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
+    console.log(
+      `MongoDB Connected: ${conn.connection.host} | DB: ${conn.connection.name}`,
+    );
+    if (conn.connection.name === "test") {
+      console.warn(
+        "[db] WARNING: using the default 'test' database. Put an explicit DB name in MONGODB_URI.",
+      );
+    }
   } catch (error) {
     console.error(`MongoDB connection error: ${error.message}`);
 

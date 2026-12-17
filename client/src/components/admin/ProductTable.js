@@ -1,7 +1,46 @@
 // FILE: client/src/components/admin/ProductTable.js
 
-import Image from "next/image";
 import { getImageUrl } from "@/lib/imageUrl";
+import { colourStatus, hasSets } from "@/lib/setRules";
+
+function SetStock({ product }) {
+  const colours = product.setConfigs.flatMap((set) =>
+    (set.colours || []).map((row) => ({ ...row, setId: set.setId })),
+  );
+  const total = colours.reduce((n, row) => n + row.availableSets, 0);
+  const alerts = colours.filter(
+    (row) =>
+      colourStatus(row.availableSets, product.lowStockSets ?? 10) !== "in",
+  );
+  return (
+    <div className="space-y-1">
+      <strong className="text-brand-coffee">
+        {total} {total === 1 ? "set" : "sets"}
+      </strong>
+      {typeof product.stock === "number" && (
+        <span className="block text-xs">{product.stock} pcs</span>
+      )}
+      {total === 0 && (
+        <span className="block text-xs text-red-700">Out of stock</span>
+      )}
+      {alerts.length > 0 && (
+        <details className="text-xs">
+          <summary className="cursor-pointer font-medium text-amber-800">
+            Low or sold out ({alerts.length})
+          </summary>
+          <ul className="mt-1 space-y-1">
+            {alerts.map((row) => (
+              <li key={JSON.stringify([row.setId, row.colour])}>
+                Set {row.setId} · {row.colour} · {row.availableSets}{" "}
+                {row.availableSets === 1 ? "set" : "sets"}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
 
 export default function ProductTable({
   products,
@@ -35,7 +74,10 @@ export default function ProductTable({
             aria-label="Search products by name, slug, or category"
             placeholder="Search by name, slug, category"
             value={productSearch}
-            onChange={(e) => setProductSearch(e.target.value)}
+            onChange={(e) => {
+              setProductPage(1);
+              setProductSearch(e.target.value);
+            }}
             className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee w-full md:w-72"
           />
           <button
@@ -121,17 +163,25 @@ export default function ProductTable({
                   <td className="py-4 pr-4 font-sans text-sm text-brand-mud">
                     Rs. {Number(product.price || 0).toLocaleString("en-IN")}
                   </td>
-                  
+
                   {/* ✅ STOCK COLUMN ADDED HERE */}
                   <td className="py-4 pr-4 font-sans text-sm">
-                    {typeof product.stock === "number" ? (
+                    {hasSets(product) ? (
+                      <SetStock product={product} />
+                    ) : typeof product.stock === "number" ? (
                       product.stock > 0 ? (
-                        <span className="text-brand-coffee font-semibold">{product.stock} pcs</span>
+                        <span className="text-brand-coffee font-semibold">
+                          {product.stock} pcs
+                        </span>
                       ) : (
-                        <span className="text-red-600 font-bold text-[10px] uppercase tracking-widest bg-red-50 px-2 py-1 rounded">Out of Stock</span>
+                        <span className="text-red-600 font-bold text-[10px] uppercase tracking-widest bg-red-50 px-2 py-1 rounded">
+                          Out of Stock
+                        </span>
                       )
                     ) : (
-                      <span className="text-brand-mud/50 text-[10px] uppercase tracking-widest italic">Unlimited</span>
+                      <span className="text-brand-mud/50 text-[10px] uppercase tracking-widest italic">
+                        Unlimited
+                      </span>
                     )}
                   </td>
 
@@ -191,10 +241,10 @@ export default function ProductTable({
           aria-label="Product pagination"
           className="flex flex-wrap gap-2 mt-6"
         >
-          {Array.from(
-            { length: productPagination.pages },
-            (_, index) => index + 1,
-          ).map((pg) => (
+          {[...new Set([
+            1, productPage - 2, productPage - 1, productPage,
+            productPage + 1, productPage + 2, productPagination.pages,
+          ])].filter(pg => pg >= 1 && pg <= productPagination.pages).map((pg) => (
             <button
               key={pg}
               onClick={() => setProductPage(pg)}

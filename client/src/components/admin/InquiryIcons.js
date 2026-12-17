@@ -1,5 +1,4 @@
 // FILE: client/src/components/admin/InquiryIcons.js
-//
 // Small stroke icons (inherit the text colour, so they work in light AND dark mode).
 
 const ICONS = {

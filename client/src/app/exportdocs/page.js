@@ -2,7 +2,6 @@
 
 "use client";
 
-
 const CERTIFICATES = [
   {
     id: "gst",

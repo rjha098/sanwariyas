@@ -1,5 +1,4 @@
 // FILE: client/src/app/blog/page.js
-
 import Link from "next/link";
 
 const BACKEND_URL = (

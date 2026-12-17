@@ -1,0 +1,15 @@
+/* FILE: client/src/components/admin/shipping-admin.css */
+.sa-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.sa-tab { border: 1px solid #d9c7a3; background: #fff; color: #5a3b27; border-radius: 999px; padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 40px; }
+.sa-tab.is-active { background: #7a3d2a; color: #fff; border-color: #7a3d2a; }
+.sa-form { display: grid; gap: 12px; }
+.sa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.sa-form label { display: grid; gap: 4px; font-size: 12px; color: #76543e; }
+.sa-form input:not([type="checkbox"]), .sa-form textarea, .sa-table input:not([type="checkbox"]), .sa-table select, .sa-toolbar select, .sa-toolbar input {
+  border: 1px solid #d9c7a3; background: #fff; border-radius: 8px; padding: 8px 10px; font-size: 14px; color: #392a21; min-height: 38px; width: 100%; box-sizing: border-box;
+}
+.sa-table input:not([type="checkbox"]) { min-width: 70px; }
+.sa-table td { min-width: 0; }
+.sa-demo { margin-left: 8px; }
+.sa-toolbar { grid-template-columns: minmax(0, 360px); margin-bottom: 8px; }
+.sa-wide { grid-column: 1 / -1; }

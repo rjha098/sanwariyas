@@ -1,7 +1,12 @@
+// FIle:->    client\src\app\layout.js
+
 import "./globals.css";
+import "./shop-ui.css";
 import Script from "next/script";
 import { AppProviders } from "@/providers/AppProviders";
 import { CartProvider } from "@/providers/CartProvider";
+import { WishlistProvider } from "@/providers/WishlistProvider";
+import { ToastProvider } from "@/providers/ToastProvider";
 import AppChrome from "@/components/layout/AppChrome";
 
 export const viewport = {
@@ -86,18 +91,26 @@ const organizationSchema = {
   address: {
     "@type": "PostalAddress",
     streetAddress:
-      "Shop no.- 12,13, 1st floor, Shiv Plaza, near HDFC bank, Dada Gurudev Nagar, Sanganer",
+      "Shop no.- 10, 14, 1st floor, Shiv plaza, near HDFC Bank, Dada Gurudev Nagar, Sanganer",
     addressLocality: "Jaipur",
     addressRegion: "Rajasthan",
     postalCode: "302029",
     addressCountry: "IN",
   },
-  contactPoint: {
-    "@type": "ContactPoint",
-    telephone: "+91-9680812813",
-    contactType: "wholesale sales",
-    availableLanguage: ["English", "Hindi"],
-  },
+  contactPoint: [
+    {
+      "@type": "ContactPoint",
+      telephone: "+91-9352111306",
+      contactType: "wholesale sales",
+      availableLanguage: ["English", "Hindi"],
+    },
+    {
+      "@type": "ContactPoint",
+      telephone: "+91-9251121306",
+      contactType: "wholesale sales",
+      availableLanguage: ["English", "Hindi"],
+    },
+  ],
   priceRange: "$$",
   sameAs: [
     "https://www.instagram.com/sanwariyas_jaipur",
@@ -173,9 +186,13 @@ export default function RootLayout({ children }) {
         {/*  FIX: AppProviders properly wrapping EVERYTHING that needs Auth */}
 
         <AppProviders>
-          <CartProvider>
-            <AppChrome>{children}</AppChrome>
-          </CartProvider>
+          <ToastProvider>
+            <CartProvider>
+              <WishlistProvider>
+                <AppChrome>{children}</AppChrome>
+              </WishlistProvider>
+            </CartProvider>
+          </ToastProvider>
         </AppProviders>
       </body>
     </html>

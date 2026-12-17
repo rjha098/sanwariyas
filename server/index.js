@@ -1,6 +1,6 @@
 // FILE:-   server/index.js
-
-import dotenv from "dotenv";
+// MUST stay the first import: loads server/.env before any module reads process.env
+import "./config/env.js";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -16,34 +16,46 @@ import mongoSanitize from "express-mongo-sanitize";
 
 import authRoutes from "./routes/authRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
+import { startImportMaintenance } from "./services/combinedImportMaintenance.js";
 import inquiryRoutes from "./routes/inquiryRoutes.js";
 import lookbookRoutes from "./routes/lookbookRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import auditRoutes from "./routes/auditRoutes.js";
+import wishlistRoutes from "./routes/wishlistRoutes.js";
+import cartRoutes from "./routes/cartRoutes.js";
+import shippingRoutes from "./routes/shippingRoutes.js";
 import blogRoutes from "./routes/blogRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
-import instagramRoutes from "./routes/instagramRoutes.js";
+import inventoryRoutes from "./routes/inventoryRoutes.js";
+import zohoRoutes from "./routes/zohoRoutes.js";
+import { startZohoScheduler } from "./services/zohoSyncService.js";
+import { logPaymentConfigAtBoot } from "./services/paymentService.js";
+import {
+  expireStaleUnpaidOrders,
+  releaseExpiredReservations,
+  reconcilePendingPayments,
+} from "./services/orderService.js";
 
-dotenv.config();
+import instagramRoutes from "./routes/instagramRoutes.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PROCESS-LEVEL SAFETY NET
 // ═══════════════════════════════════════════════════════════════════════════
-// Log only error name/message/stack — never request bodies, headers or env.
-const logFatal = (label, err) => {
-  const e = err instanceof Error ? err : new Error(String(err));
-  console.error(`[FATAL] ${label}: ${e.name}: ${e.message}\n${e.stack || ""}`);
-};
+// Exception text and stacks can include tokens, request data or credentials.
+const logFatal = (label) => console.error("[FATAL]", label);
 
 // After an uncaught error the process state is undefined, so we do NOT keep
 // running. Close the HTTP server gracefully, then exit(1) so PM2 / systemd /
 // the host restarts a clean process. A hard timeout guarantees the exit.
 let shuttingDown = false;
+let stockMaintenance;
 let httpServer = null;
 const fatalExit = (label, err) => {
   logFatal(label, err);
   if (shuttingDown) return;
   shuttingDown = true;
+  void stockMaintenance?.stop();
   setTimeout(() => process.exit(1), 10000).unref();
   if (httpServer) httpServer.close(() => process.exit(1));
   else process.exit(1);
@@ -67,6 +79,65 @@ app.set("trust proxy", 1);
 connectDB();
 mongoose.connection.once("open", () => {
   resumeInterruptedCatalogues();
+  startImportMaintenance();
+  // Do not load recovery models on a normal application boot.
+  const c = mongoose.connection;
+  if (!shuttingDown && process.env.NODE_ENV === "test" &&
+      process.env.STOCK_RECOVERY_TEST_ENABLED === "1" &&
+      c.host === "127.0.0.1" && /^sanwariyas_recovery_test_[a-f0-9]{24}$/.test(c.name) &&
+      c.getClient().options.hosts?.length &&
+      c.getClient().options.hosts.every(s => s.host === "127.0.0.1")) {
+    void import("./services/stockRecoveryWorker.js").then(worker => {
+      if (!shuttingDown) stockMaintenance = worker.startStockRecoveryMaintenance();
+    }).catch(() => console.warn("[stock] Recovery startup unavailable."));
+  }
+  // Zoho Inventory auto-sync (does nothing unless ZOHO_ENABLED=true)
+  startZohoScheduler();
+
+  // Auto-cancel unpaid website orders (default after 48h; AUTO_CANCEL_UNPAID_HOURS=0 = off).
+  const unpaidHours = Number(process.env.AUTO_CANCEL_UNPAID_HOURS ?? 48);
+  if (unpaidHours > 0) {
+    const runExpiry = () =>
+      expireStaleUnpaidOrders(unpaidHours)
+        .then(
+          (n) =>
+            n &&
+            console.log(
+              `[orders] auto-cancelled ${n} unpaid order(s) older than ${unpaidHours}h`,
+            ),
+        )
+        .catch((e) =>
+          console.error("[orders] auto-cancel failed"),
+        );
+    setTimeout(runExpiry, 60 * 1000).unref();
+    setInterval(runExpiry, 60 * 60 * 1000).unref();
+  }
+
+  // Sets held for unpaid orders go back on sale when the hold expires (every minute).
+  const runReleaseHolds = () =>
+    releaseExpiredReservations()
+      .then(
+        (n) => n && console.log(`[orders] released ${n} expired stock hold(s)`),
+      )
+      .catch((e) => console.error("[orders] hold release failed"));
+  setInterval(runReleaseHolds, 60 * 1000).unref();
+
+  // Safety net for missed webhooks: ask Cashfree about pending orders.
+  const reconcileMin = Number(process.env.PAYMENT_RECONCILE_MINUTES ?? 15);
+  if (reconcileMin > 0) {
+    const runReconcile = () =>
+      reconcilePendingPayments()
+        .then(
+          (r) =>
+            r.paid &&
+            console.log(
+              `[orders] reconciled ${r.paid} paid order(s) from Cashfree`,
+            ),
+        )
+        .catch((e) => console.error("[orders] reconcile failed"));
+    setTimeout(runReconcile, 90 * 1000).unref();
+    setInterval(runReconcile, reconcileMin * 60 * 1000).unref();
+  }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -125,7 +196,8 @@ app.use(
   "/api/payments/webhook",
   express.raw({ type: "application/json" }),
   (req, res, next) => {
-    req.rawBody = req.body.toString("utf8");
+    if (!Buffer.isBuffer(req.body)) return res.sendStatus(400);
+    req.rawBody = req.body;
     next();
   },
 );
@@ -142,7 +214,7 @@ app.use("/uploads", express.static("uploads"));
 // ═══════════════════════════════════════════════════════════════════════════
 const authLimiter = rateLimit({
   store: makeRateLimitStore("auth"),
-  passOnStoreError: true,
+  passOnStoreError: false,
   windowMs: 15 * 60 * 1000,
   max: 20,
   standardHeaders: true,
@@ -217,6 +289,12 @@ app.use("/api/notification", notificationLimiter, notificationRoutes);
 app.use("/api/blogs", blogRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/inventory", inventoryRoutes);
+app.use("/api/audit", auditRoutes);
+app.use("/api/wishlist", wishlistRoutes);
+app.use("/api/cart", cartRoutes);
+app.use("/api/shipping", shippingRoutes);
+app.use("/api/zoho", zohoRoutes);
 app.use("/api/instagram", instagramRoutes);
 
 app.get("/api/health", (req, res) => {
@@ -257,20 +335,12 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Log name/message/stack + route only — never headers, cookies or bodies.
-  console.error(
-    `[ERROR] ${req.method} ${req.path}: ${err?.name}: ${err?.message}\n${err?.stack || ""}`,
-  );
-
-  res.status(500).json({
-    success: false,
-    message: "Internal server error",
-    // Internal error text is shown only outside production.
-    ...(process.env.NODE_ENV !== "production" && { error: err?.message }),
-  });
+  console.error("[ERROR] Request failed");
+  res.status(500).json({ success: false, message: "Internal server error" });
 });
 
 const PORT = process.env.PORT || 5000;
 httpServer = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  logPaymentConfigAtBoot();
 });

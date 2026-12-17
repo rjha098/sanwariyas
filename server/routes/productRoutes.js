@@ -10,12 +10,20 @@ import {
   getProducts,
   getProductBySlug,
   getCategories,
-  seedData, 
+  seedData,
   updateProduct,
 } from "../controllers/productController.js";
 
 import { requireAdmin } from "../utils/authUtils.js";
+import combinedImportRoutes from "./combinedImportRoutes.js";
 import { upload, verifyUploadedImages } from "../middlewares/upload.js";
+import { handleBulkUpload } from "../middlewares/bulkUpload.js";
+import {
+  startBulkImport,
+  getBulkImportJob,
+  downloadTemplate,
+} from "../controllers/bulkImportController.js";
+import { uploadProductImages, processProductImages } from "../middlewares/productImageUpload.js";
 
 const router = express.Router();
 
@@ -23,29 +31,30 @@ const router = express.Router();
 router.get("/", getProducts);
 router.get("/categories", getCategories);
 router.post("/check-availability", checkProductsAvailability);
+router.use("/combined-import", combinedImportRoutes);
+
+
+// Bulk CSV + ZIP import (admin) — must come before /:slug and /:id
+router.get("/bulk-import/template", requireAdmin, downloadTemplate);
+router.get("/bulk-import/jobs/:jobId", requireAdmin, getBulkImportJob);
+router.post("/bulk-import", requireAdmin, handleBulkUpload, startBulkImport);
 
 // Admin-protected (must come before /:slug)
 router.get("/admin/list", requireAdmin, getAdminProducts);
 router.get("/admin/:id", requireAdmin, getAdminProductById);
-router.get("/seed", requireAdmin, seedData);
+router.post("/seed", requireAdmin, seedData);
 router.post(
   "/",
   requireAdmin,
-  upload.fields([
-    { name: "image", maxCount: 1 },
-    { name: "images", maxCount: 4 },
-  ]),
-  verifyUploadedImages,
+  uploadProductImages,
+  processProductImages,
   createProduct,
 );
 router.patch(
   "/:id",
   requireAdmin,
-  upload.fields([
-    { name: "image", maxCount: 1 },
-    { name: "images", maxCount: 4 },
-  ]),
-  verifyUploadedImages,
+   uploadProductImages,
+  processProductImages,
   updateProduct,
 );
 router.delete("/:id", requireAdmin, deleteProduct);

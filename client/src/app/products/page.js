@@ -7,10 +7,12 @@ import { Suspense, useState, useEffect, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 // import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
-import ProductCard from "@/components/ui/ProductCard";
+import ShopProductCard from "@/components/shop/ShopProductCard";
 import { ProductGridSkeleton } from "@/components/ui/LoadingSkeleton";
 import { fetchProducts, fetchProductCategories } from "@/lib/api";
 import { redirect } from "next/navigation";
+import { SHOP_ENABLED } from "@/lib/shopConfig";
+import "./shop-catalog.css";
 
 const FABRICS = ["Cotton", "Georgette", "Silk", "Rayon", "Mixed"];
 
@@ -29,6 +31,13 @@ function ProductsContent() {
   const [activeFabric, setActiveFabric] = useState(
     searchParams.get("fabric") || "",
   );
+  // Uses the existing `search` query parameter of GET /products.
+  const [activeSearch, setActiveSearch] = useState(
+    searchParams.get("search") || "",
+  );
+  const [searchInput, setSearchInput] = useState(
+    searchParams.get("search") || "",
+  );
   const [page, setPage] = useState(1);
 
   const loadCategories = useCallback(async () => {
@@ -38,12 +47,13 @@ function ProductsContent() {
     } catch {}
   }, []);
 
-  const loadProducts = useCallback(async (cat, fab, pg) => {
+  const loadProducts = useCallback(async (cat, fab, pg, q) => {
     setLoading(true);
     try {
       const data = await fetchProducts({
         category: cat || undefined,
         fabric: fab || undefined,
+        search: q || undefined,
         page: pg,
         limit: 12,
       });
@@ -63,114 +73,126 @@ function ProductsContent() {
   useEffect(() => {
     const cat = searchParams.get("category") || "";
     const fab = searchParams.get("fabric") || "";
+    const q = searchParams.get("search") || "";
     setActiveCategory(cat);
     setActiveFabric(fab);
+    setActiveSearch(q);
+    setSearchInput(q);
     setPage(1);
-    loadProducts(cat, fab, 1);
+    loadProducts(cat, fab, 1, q);
   }, [searchParams, loadProducts]);
 
-  const updateFilters = (cat, fab) => {
+  const updateFilters = (cat, fab, q = activeSearch) => {
     const params = new URLSearchParams();
     if (cat) params.set("category", cat);
     if (fab) params.set("fabric", fab);
+    if (q) params.set("search", q);
     router.push("/products?" + params.toString());
   };
 
   const handleCategoryChange = (cat) => updateFilters(cat, activeFabric);
   const handleFabricChange = (fab) => updateFilters(activeCategory, fab);
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    updateFilters(activeCategory, activeFabric, searchInput.trim());
+  };
+  const handleSearchClear = () => {
+    setSearchInput("");
+    updateFilters(activeCategory, activeFabric, "");
+  };
 
   const handlePageChange = (newPage) => {
     setPage(newPage);
-    loadProducts(activeCategory, activeFabric, newPage);
+    loadProducts(activeCategory, activeFabric, newPage, activeSearch);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const hasFilters = Boolean(activeCategory || activeFabric || activeSearch);
+
   return (
     <>
-      <div className="pt-[72px] md:pt-[80px]">
-        <header
-          className="py-16 relative overflow-hidden"
-          style={{
-            background: "linear-gradient(135deg, #FDF7F2 0%, #F2D9C3 100%)",
-          }}
-        >
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 opacity-10"
-            style={{
-              backgroundImage:
-                "url('https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=1200&q=40')",
-              backgroundSize: "cover",
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-[#FDF7F2]/40"
-          />
-
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <p className="font-sans text-[10px] md:text-[11px] tracking-[0.5em] uppercase text-[#BE6E5B] font-bold mb-3">
-              Wholesale Export Catalogue
-            </p>
+      <div className="sw-page sw-page-enter pt-[72px] md:pt-[80px]">
+        <header className="sw-hero">
+          <div className="sw-container">
+            <p className="sw-eyebrow">Wholesale Export Catalogue</p>
 
             {/*  SEO FIX: Enhanced B2B intent on fallback H1 */}
-            <h1 className="font-display text-4xl md:text-6xl text-[#7A3D2A] font-bold drop-shadow-sm">
+            <h1 className="sw-heading sw-hero__title">
               {activeCategory
                 ? `Wholesale ${activeCategory}`
                 : "Wholesale Ethnic Wear Manufacturer Catalog"}
             </h1>
 
             {pagination.total > 0 && (
-              <p
-                aria-live="polite"
-                className="font-serif italic text-[#a07f61] mt-4 text-lg font-medium"
-              >
+              <p aria-live="polite" className="sw-hero__count">
                 {pagination.total} wholesale export lots available
               </p>
             )}
+            <hr className="sw-rule sw-hero__rule" />
           </div>
         </header>
 
-        <main
-          id="main-content"
-          className="min-h-screen"
-          style={{
-            background: "linear-gradient(135deg, #FDF7F2 0%, #F2D9C3 100%)",
-          }}
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-            {/* Filters Section */}
-            <div className="flex flex-col gap-6 mb-10 pb-8 border-b border-[#BE6E5B]/20">
+        <main id="main-content" className="min-h-screen">
+          <div className="sw-container pb-16">
+            {/* Search + filters */}
+            <div className="sw-toolbar">
+              <form
+                role="search"
+                aria-label="Search wholesale products"
+                onSubmit={handleSearchSubmit}
+                className="sw-search"
+              >
+                <svg
+                  className="sw-search__icon"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+                <input
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Search by name or category"
+                  aria-label="Search wholesale products"
+                  maxLength={80}
+                  className="sw-input"
+                />
+                <button type="submit" className="sw-btn sw-btn--primary">
+                  Search
+                </button>
+              </form>
+
               {/* Categories */}
-              {/*  A11Y FIX: Added role="group" for better screen reader context */}
               <nav
                 aria-label="Wholesale Product Categories"
                 role="group"
-                className="flex flex-wrap justify-center gap-3"
+                className="sw-chiprow"
               >
                 <button
+                  type="button"
                   onClick={() => handleCategoryChange("")}
                   aria-pressed={!activeCategory}
                   title="View All Wholesale Ethnic Wear"
-                  className={`font-sans text-[10px] md:text-xs tracking-widest uppercase px-5 py-2.5 rounded-sm transition-all duration-300 font-bold ${
-                    !activeCategory
-                      ? "bg-[#7A3D2A] text-[#FDF7F2] shadow-md"
-                      : "bg-white/50 backdrop-blur-sm border border-[#BE6E5B]/30 text-[#a07f61] hover:border-[#7A3D2A] hover:text-[#7A3D2A]"
-                  }`}
+                  className={`sw-chip ${!activeCategory ? "is-active" : ""}`}
                 >
                   All Categories
                 </button>
                 {categories.map((cat) => (
                   <button
+                    type="button"
                     key={cat}
                     onClick={() => handleCategoryChange(cat)}
                     aria-pressed={activeCategory === cat}
                     title={`Filter by Wholesale ${cat}`}
-                    className={`font-sans text-[10px] md:text-xs tracking-widest uppercase px-5 py-2.5 rounded-sm transition-all duration-300 font-bold ${
-                      activeCategory === cat
-                        ? "bg-[#7A3D2A] text-[#FDF7F2] shadow-md"
-                        : "bg-white/50 backdrop-blur-sm border border-[#BE6E5B]/30 text-[#a07f61] hover:border-[#7A3D2A] hover:text-[#7A3D2A]"
-                    }`}
+                    className={`sw-chip ${activeCategory === cat ? "is-active" : ""}`}
                   >
                     {cat}
                   </button>
@@ -181,39 +203,67 @@ function ProductsContent() {
               <nav
                 aria-label="Wholesale Fabric Filters"
                 role="group"
-                className="flex flex-wrap justify-center gap-3"
+                className="sw-chiprow"
               >
-                <span className="font-serif italic text-[#a07f61] self-center mr-2">
-                  Filter by Fabric:
-                </span>
+                <span className="sw-filter-label">Filter by Fabric:</span>
                 <button
+                  type="button"
                   onClick={() => handleFabricChange("")}
                   aria-pressed={!activeFabric}
                   title="Any Fabric"
-                  className={`font-sans text-[9px] md:text-[10px] tracking-widest uppercase px-4 py-1.5 rounded-full transition-all duration-300 font-bold ${
-                    !activeFabric
-                      ? "bg-[#BE6E5B] text-white"
-                      : "bg-transparent border border-[#BE6E5B]/40 text-[#BE6E5B] hover:bg-[#BE6E5B]/10"
-                  }`}
+                  className={`sw-chip sw-chip--sm ${!activeFabric ? "is-active" : ""}`}
                 >
                   Any
                 </button>
                 {FABRICS.map((fab) => (
                   <button
+                    type="button"
                     key={fab}
                     onClick={() => handleFabricChange(fab)}
                     aria-pressed={activeFabric === fab}
                     title={`Filter wholesale products by ${fab} fabric`}
-                    className={`font-sans text-[9px] md:text-[10px] tracking-widest uppercase px-4 py-1.5 rounded-full transition-all duration-300 font-bold ${
-                      activeFabric === fab
-                        ? "bg-[#BE6E5B] text-white"
-                        : "bg-transparent border border-[#BE6E5B]/40 text-[#BE6E5B] hover:bg-[#BE6E5B]/10"
-                    }`}
+                    className={`sw-chip sw-chip--sm ${activeFabric === fab ? "is-active" : ""}`}
                   >
                     {fab}
                   </button>
                 ))}
               </nav>
+
+              {hasFilters && (
+                <div className="sw-active-filters">
+                  <span>Showing results for</span>
+                  {activeSearch && (
+                    <button
+                      type="button"
+                      onClick={handleSearchClear}
+                      className="sw-badge"
+                      aria-label={`Remove search filter ${activeSearch}`}
+                    >
+                      “{activeSearch}” ✕
+                    </button>
+                  )}
+                  {activeCategory && (
+                    <button
+                      type="button"
+                      onClick={() => handleCategoryChange("")}
+                      className="sw-badge"
+                      aria-label={`Remove category filter ${activeCategory}`}
+                    >
+                      {activeCategory} ✕
+                    </button>
+                  )}
+                  {activeFabric && (
+                    <button
+                      type="button"
+                      onClick={() => handleFabricChange("")}
+                      className="sw-badge"
+                      aria-label={`Remove fabric filter ${activeFabric}`}
+                    >
+                      {activeFabric} ✕
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Product Grid */}
@@ -225,26 +275,42 @@ function ProductsContent() {
               {loading ? (
                 <ProductGridSkeleton count={12} />
               ) : products.length === 0 ? (
-                <div
-                  role="status"
-                  className="text-center py-24 bg-white/40 backdrop-blur-sm rounded-lg border border-[#BE6E5B]/10"
-                >
-                  <p className="font-display text-3xl text-[#7A3D2A] mb-4 font-bold">
+                <div role="status" className="sw-empty sw-fade-in">
+                  <div className="sw-empty__icon" aria-hidden="true">
+                    <svg
+                      width="26"
+                      height="26"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M20 20l-3.5-3.5" />
+                    </svg>
+                  </div>
+                  <p className="sw-heading sw-heading--lg mb-2">
                     No matching wholesale lots found
                   </p>
+                  <p className="sw-muted text-sm mb-6">
+                    Try a different search or remove a filter to see more
+                    designs.
+                  </p>
                   <button
-                    onClick={() => updateFilters("", "")}
+                    type="button"
+                    onClick={() => updateFilters("", "", "")}
                     aria-label="Clear all product filters"
                     title="Clear Filters"
-                    className="font-sans text-xs text-[#BE6E5B] font-bold uppercase tracking-[0.2em] border border-[#BE6E5B] px-6 py-2 rounded-sm hover:bg-[#BE6E5B] hover:text-white transition-colors"
+                    className="sw-btn sw-btn--outline"
                   >
                     Clear Filters
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+                <div className="sw-grid sw-stagger">
                   {products.map((product) => (
-                    <ProductCard key={product._id} product={product} />
+                    <ShopProductCard key={product._id} product={product} />
                   ))}
                 </div>
               )}
@@ -254,21 +320,18 @@ function ProductsContent() {
             {pagination.pages > 1 && (
               <nav
                 aria-label="Wholesale Catalog Pagination"
-                className="flex justify-center gap-3 mt-16"
+                className="sw-pager"
               >
                 {Array.from({ length: pagination.pages }, (_, i) => i + 1).map(
                   (pg) => (
                     <button
+                      type="button"
                       key={pg}
                       onClick={() => handlePageChange(pg)}
                       aria-current={pg === page ? "page" : undefined}
                       aria-label={`Go to wholesale catalog page ${pg}`}
                       title={`Page ${pg}`}
-                      className={`w-10 h-10 rounded-sm font-sans text-xs font-bold tracking-widest transition-all duration-300 flex items-center justify-center ${
-                        pg === page
-                          ? "bg-[#7A3D2A] text-[#FDF7F2] shadow-md"
-                          : "bg-white/50 backdrop-blur-sm border border-[#BE6E5B]/30 text-[#a07f61] hover:border-[#7A3D2A] hover:text-[#7A3D2A]"
-                      }`}
+                      className="sw-pager__btn"
                     >
                       {pg}
                     </button>
@@ -284,7 +347,8 @@ function ProductsContent() {
 }
 
 export default function ProductsPage() {
-  redirect("/");
+  // Shop is hidden until NEXT_PUBLIC_ENABLE_SHOP=true (client/.env.local).
+  if (!SHOP_ENABLED) redirect("/");
 
   return (
     <>
@@ -292,11 +356,11 @@ export default function ProductsPage() {
       <Suspense
         fallback={
           <div
-            className="min-h-screen pt-32 bg-[#FAF3E8]"
+            className="sw-page pt-32"
             aria-live="polite"
             aria-busy="true"
           >
-            <div className="max-w-7xl mx-auto px-4 py-12">
+            <div className="sw-container py-12">
               <ProductGridSkeleton count={12} />
             </div>
           </div>

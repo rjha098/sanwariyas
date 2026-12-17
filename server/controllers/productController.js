@@ -1,19 +1,26 @@
+//File: Server/controllers/productController.js 
 // PURPOSE: Receive HTTP request → call service → send response
 
 import * as productService from "../services/productService.js";
+import Product from "../models/Product.js";
+import { actorFrom, logAudit } from "../services/auditService.js";
 
 const getProducts = async (req, res) => {
   try {
-    const { category, featured, page, limit } = req.query;
+    const { category, featured, fabric, search, page, limit } = req.query;
     const data = await productService.getAllProducts({
       category,
       featured,
+      fabric,
+      search,
       page,
       limit,
     });
     res.json({ success: true, ...data });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res
+      .status(500)
+      .json({ success: false, message: "Could not load products." });
   }
 };
 
@@ -83,56 +90,74 @@ const getAdminProductById = async (req, res) => {
   }
 };
 
+
+const fileUrl = (f) => f.publicUrl || `/uploads/products/${f.filename}`;
+const uploadedUrls = (req) =>
+  Object.values(req.files || {}).flat().map((f) => f.publicUrl).filter(Boolean);
+
 const createProduct = async (req, res) => {
   try {
-    //  Directory-based upload — override body.image/images with actual uploaded files, if any
-    if (req.files?.image?.[0]) {
-      req.body.image = `/uploads/products/${req.files.image[0].filename}`;
-    }
-    if (req.files?.images?.length) {
-      req.body.images = req.files.images.map(
-        (f) => `/uploads/products/${f.filename}`,
-      );
-    }
-    const product = await productService.createProduct(req.body);
-    res.status(201).json({
-      success: true,
-      product,
-      message: "Product created successfully",
-    });
+    if (req.files?.image?.[0]) req.body.image = fileUrl(req.files.image[0]);
+    if (req.files?.images?.length) req.body.images = req.files.images.map(fileUrl);
+    const product = await productService.createProduct(req.body, actorFrom(req).actor);
+    await logAudit({ req, action: "product.created", entityType: "product", entityId: product._id, entityLabel: product.name, after: { name: product.name, sku: product.sku, price: product.price } });
+    res.status(201).json({ success: true, product, message: "Product created successfully" });
   } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
+    await productService.cleanupUnreferencedImages(uploadedUrls(req));
+    res.status(error.statusCode === 409 ? 409 : 400).json({ success: false, message: error.message });
   }
 };
 
 const updateProduct = async (req, res) => {
   try {
-    if (req.files?.image?.[0]) {
-      req.body.image = `/uploads/products/${req.files.image[0].filename}`;
-    }
+    if (req.files?.image?.[0]) req.body.image = fileUrl(req.files.image[0]);
     if (req.files?.images?.length) {
-      req.body.images = req.files.images.map(
-        (f) => `/uploads/products/${f.filename}`,
-      );
+      const existingGallery = Array.isArray(req.body.images)
+        ? req.body.images
+        : String(req.body.images || "").split("\n");
+      req.body.images = [
+        ...existingGallery.map((u) => String(u).trim()).filter(Boolean),
+        ...req.files.images.map(fileUrl),
+      ];
     }
-    const product = await productService.updateProduct(req.params.id, req.body);
-    res.json({
-      success: true,
-      product,
-      message: "Product updated successfully",
+    const before = await Product.findById(req.params.id)
+      .select("name sku price isAvailable hsnCode gstRate weightGrams dispatchEligible")
+      .lean();
+    const product = await productService.updateProduct(req.params.id, req.body, actorFrom(req).actor);
+    await logAudit({
+      req,
+      action: "product.updated",
+      entityType: "product",
+      entityId: req.params.id,
+      entityLabel: product.name,
+      before,
+      after: {
+        name: product.name,
+        sku: product.sku,
+        price: product.price,
+        isAvailable: product.isAvailable,
+        hsnCode: product.hsnCode,
+        gstRate: product.gstRate,
+        weightGrams: product.weightGrams,
+        dispatchEligible: product.dispatchEligible,
+      },
     });
+    res.json({ success: true, product, message: "Product updated successfully" });
   } catch (error) {
-    const status = error.message === "Product not found" ? 404 : 400;
+    await productService.cleanupUnreferencedImages(uploadedUrls(req));
+    const status = error.statusCode || (error.message === "Product not found" ? 404 : 400);
     res.status(status).json({ success: false, message: error.message });
   }
 };
 
 const deleteProduct = async (req, res) => {
   try {
+    const gone = await Product.findById(req.params.id).select("name sku price").lean();
     await productService.deleteProduct(req.params.id);
+    await logAudit({ req, action: "product.deleted", entityType: "product", entityId: req.params.id, entityLabel: gone?.name || "", before: gone });
     res.json({ success: true, message: "Product deleted successfully" });
   } catch (error) {
-    const status = error.message === "Product not found" ? 404 : 400;
+       const status = error.statusCode || (error.message === "Product not found" ? 404 : 400);
     res.status(status).json({ success: false, message: error.message });
   }
 };

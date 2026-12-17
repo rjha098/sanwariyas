@@ -52,8 +52,19 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
     }
   }, [ids, hydrated, storageKey]);
 
-  const byId = useMemo(() => new Map(items.map((i) => [i._id, i])), [items]);
-
+  const byId = useMemo(
+    () =>
+      new Map(
+        items
+          .filter(
+            (item) =>
+              !item.unselectable &&
+              !["cover", "thank-you"].includes(item.pageType),
+          )
+          .map((item) => [item._id, item]),
+      ),
+    [items],
+  );
   // Drop selections whose design was deleted/unpublished – but only once the
   // complete list has loaded, so a slow network never wipes a valid selection.
   useEffect(() => {
@@ -77,6 +88,7 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
     (id) => {
       setIds((prev) => {
         if (prev.includes(id)) return prev.filter((x) => x !== id);
+        if (!byId.has(id)) return prev;
         if (prev.length >= MAX_SELECTION) {
           flash(`You can select up to ${MAX_SELECTION} designs per inquiry.`);
           return prev;
@@ -84,7 +96,7 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
         return [...prev, id];
       });
     },
-    [flash],
+    [flash, byId],
   );
 
   const remove = useCallback(
@@ -96,13 +108,21 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
   // Used for shared links (?items=a,b,c)
   const addMany = useCallback((list) => {
     setIds((prev) => {
-      const merged = [...prev];
+      const merged = prev.filter((id) => byId.has(id));
+
       for (const id of list) {
-        if (ID_RE.test(id) && !merged.includes(id)) merged.push(id);
+        if (
+          ID_RE.test(id) &&
+          byId.has(id) &&
+          !merged.includes(id)
+        ) {
+          merged.push(id);
+        }
       }
+
       return merged.slice(0, MAX_SELECTION);
     });
-  }, []);
+  }, [byId]);
 
   const selectedItems = useMemo(
     () => ids.map((id) => byId.get(id)).filter(Boolean),

@@ -17,7 +17,12 @@ import api, {
 } from "@/lib/api";
 
 import { tokenStorage } from "@/lib/tokenStorage";
-import { releaseThisDevice } from "@/lib/pushClient";
+import {
+  releaseThisDevice,
+  syncPushSession,
+  rememberPendingRelease,
+  retryPendingRelease,
+} from "@/lib/pushClient";
 
 export const AuthContext = createContext(null);
 
@@ -68,6 +73,7 @@ export function AuthProvider({ children }) {
     const savedUserStr = localStorage.getItem(USER_KEY);
 
     if (!savedToken) {
+      syncPushSession(null);
       if (isMounted) setAuthChecking(false);
       return;
     }
@@ -81,7 +87,9 @@ export function AuthProvider({ children }) {
         if (
           !decodedToken ||
           decodedToken.role !== parsedUser.role ||
-          decodedToken.email !== parsedUser.email
+          decodedToken.email !== parsedUser.email ||
+          !decodedToken.sessionId ||
+          (decodedToken.id || null) !== (parsedUser.id || parsedUser._id || null)
         ) {
           throw new Error("Local cache poisoned or mismatched with JWT.");
         }
@@ -119,8 +127,9 @@ export function AuthProvider({ children }) {
 
     activeSessionValidationPromise
       .then((data) => {
-        if (!isMounted) return;
-        if (data && data.success && data.token && data.user) {
+        if (!isMounted || tokenStorage.get() !== savedToken) return;
+        const sid = decodeJWTPayload(savedToken)?.sessionId;
+        if (data?.success && data.user && sid && sid === decodeJWTPayload(data.token)?.sessionId) {
           tokenStorage.set(data.token);
           localStorage.setItem(USER_KEY, JSON.stringify(data.user));
           sessionStorage.setItem(CACHE_KEY, Date.now().toString());
@@ -132,7 +141,7 @@ export function AuthProvider({ children }) {
         }
       })
       .catch((err) => {
-        if (!isMounted) return;
+        if (!isMounted || tokenStorage.get() !== savedToken) return;
         if (
           err.isLocalPreflightReject ||
           err.response?.status === 401 ||
@@ -162,10 +171,17 @@ export function AuthProvider({ children }) {
       const claims = decodeJWTPayload(e.detail);
       if (claims?.email) {
         setUser((prev) => {
-          if (!prev || (prev.email === claims.email && prev.name === claims.name)) {
+          if (
+            !prev ||
+            (prev.email === claims.email && prev.name === claims.name)
+          ) {
             return prev;
           }
-          const next = { ...prev, email: claims.email, name: claims.name ?? prev.name };
+          const next = {
+            ...prev,
+            email: claims.email,
+            name: claims.name ?? prev.name,
+          };
           try {
             localStorage.setItem(USER_KEY, JSON.stringify(next));
           } catch (err) {}
@@ -181,24 +197,34 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    const handleStorageChange = (e) => {
-      if (e.key !== "sanwariyas_token") return;
-      if (!e.newValue) {
-        setToken(null);
-        setUser(null);
-        localStorage.removeItem(USER_KEY);
-      } else if (e.newValue !== token) {
-        setToken(e.newValue);
-        const storedUser = localStorage.getItem(USER_KEY);
-        if (storedUser) {
-          try {
-            setUser(JSON.parse(storedUser));
-          } catch (err) {}
-        }
-      }
+    const endSession = () => {
+      setToken(null);
+      setUser(null);
+      syncPushSession(null);
+      window.dispatchEvent(new Event("sanwariyas:cart-clear"));
+      for (const key of [CACHE_KEY, "sanwariyas_buynow", "sanwariyas_buynow_order"])
+        sessionStorage.removeItem(key);
     };
+    const handleStorageChange = (e) => {
+      if (e.key !== null && !["sanwariyas_token", USER_KEY].includes(e.key)) return;
+      const current = tokenStorage.get();
+      if (!current) return endSession();
+      const claims = decodeJWTPayload(current);
+      let stored;
+      try { stored = JSON.parse(localStorage.getItem(USER_KEY)); } catch {}
+      if (!claims?.sessionId || !stored || claims.email !== stored.email ||
+          claims.role !== stored.role || (claims.id || null) !== (stored.id || stored._id || null))
+        return endSession();
+      if (token && decodeJWTPayload(token)?.sessionId !== claims.sessionId) endSession();
+      setToken(current);
+      setUser(stored);
+    };
+    window.addEventListener("sanwariyas:session-ended", endSession);
     window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
+    return () => {
+      window.removeEventListener("sanwariyas:session-ended", endSession);
+      window.removeEventListener("storage", handleStorageChange);
+    };
   }, [token]);
 
   const login = useCallback(async (identifier, password) => {
@@ -373,7 +399,7 @@ export function AuthProvider({ children }) {
     [applySession],
   );
 
-    // Connect Google to an EXISTING password account (password = proof).
+  // Connect Google to an EXISTING password account (password = proof).
   const googleLinkExisting = useCallback(
     async (linkToken, password) => {
       setGoogleBusy(true);
@@ -401,14 +427,10 @@ export function AuthProvider({ children }) {
         setGoogleBusy(false);
       }
     },
-    [applySession],   
+    [applySession],
   );
 
-
-
-
-const googleComplete = useCallback(
-    
+  const googleComplete = useCallback(
     async (payload) => {
       setGoogleBusy(true);
       try {
@@ -435,17 +457,16 @@ const googleComplete = useCallback(
   );
 
   const logout = useCallback(() => {
-    const saved = token || tokenStorage.get();
-    if (saved) {
-      // detach this device from push BEFORE the session ends
-      releaseThisDevice()
-        .then((endpoint) => authLogout(saved, endpoint))
-        .catch(() => authLogout(saved).catch(() => {}));
+    const saved = tokenStorage.get();
+    if (saved && (!token || saved === token)) {
+      syncPushSession(null);
+      authLogout(saved).catch(() => {});
+      releaseThisDevice().then((endpoint) => {
+        if (!tokenStorage.get() && endpoint) rememberPendingRelease(endpoint);
+      }).catch(() => {});
     }
-
+    if (saved && token && saved !== token) return;
     tokenStorage.clear();
-    localStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem(CACHE_KEY);
     setToken(null);
     setUser(null);
     setLoginError("");
@@ -457,6 +478,19 @@ const googleComplete = useCallback(
     setSignupError("");
     setSignupDone(false);
   }, [token]);
+
+  // Keep the push service worker told about who is signed in (covers login, restored
+  // sessions and switching accounts). Only a signed-in user is announced here; the explicit
+  // "logged out" record is written by logout() above, so a page reload can never wrongly mark
+  // a signed-in browser as logged out.
+  useEffect(() => {
+    if (!token || !user) return;
+    syncPushSession(user);
+  }, [token, user]);
+
+  useEffect(() => {
+    retryPendingRelease();
+  }, []);
 
   //Universal heartbeat — fires for EVERY authenticated user (customer
   // or admin) on EVERY page, regardless of screen size.
@@ -505,19 +539,12 @@ const googleComplete = useCallback(
       signupDone,
       googleLogin,
 
-
-
       googleComplete,
       googleLinkExisting,
       applyAuthSession: applySession,
       googleBusy,
       logout,
     }),
-
-
-
-
-
 
     [
       token,
@@ -538,7 +565,7 @@ const googleComplete = useCallback(
       cancelOtp,
       signup,
       googleLogin,
-       googleComplete,
+      googleComplete,
       googleLinkExisting,
       applySession,
       googleBusy,

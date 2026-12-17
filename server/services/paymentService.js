@@ -1,110 +1,361 @@
-// // FILE: server/services/paymentService.js
-// // PURPOSE: All direct communication with Cashfree lives HERE, and only here.
-// // The secret key never leaves this file / the server.
+// FILE: server/services/paymentService.js
+// PURPOSE: All direct communication with Cashfree lives HERE, and only here.
+// The secret key never leaves this file / the server.
+//
+// .env (server): CASHFREE_APP_ID, CASHFREE_SECRET_KEY, CASHFREE_ENV=SANDBOX|PRODUCTION
+//   CLIENT_URL          -> where the customer returns (http://localhost:3000)
+//   PAYMENT_WEBHOOK_URL -> (optional) public https URL of /api/payments/webhook
 
-// import { Cashfree, CFEnvironment } from "cashfree-pg";
-// import crypto from "crypto";
+import { Cashfree, CFEnvironment } from "cashfree-pg";
+import crypto from "crypto";
+import {
+  canonicalCountry,
+  toCashfreePhone,
+} from "../utils/internationalRules.js";
 
-// const isProduction =
-//   (process.env.CASHFREE_ENV || "SANDBOX").toUpperCase() === "PRODUCTION";
+// ── Mode handling ───────────────────────────────────────────────────────────
+// FUNCTIONS (not top-level constants) so they always read the env AFTER
+// server/config/env.js has loaded .env.
+export const isProductionMode = () =>
+  (process.env.CASHFREE_ENV || "SANDBOX").trim().toUpperCase() === "PRODUCTION";
 
-// let cashfreeClient = null;
+export const getPaymentMode = () =>
+  isProductionMode() ? "production" : "sandbox";
 
-// // Lazily create the client so a missing .env key fails with a clear error
-// // only when a payment is actually attempted, not at server boot.
-// const getClient = () => {
-//   if (cashfreeClient) return cashfreeClient;
+// Cashfree secret keys carry their environment in the prefix:
+//   cfsk_ma_test_...  -> sandbox      cfsk_ma_prod_...  -> production
+export const checkKeyMatchesMode = (
+  secretKey = process.env.CASHFREE_SECRET_KEY || "",
+  production = isProductionMode(),
+) => {
+  const s = String(secretKey);
+  const looksTest = /_test_/i.test(s);
+  const looksProd = /_prod_/i.test(s);
+  if (production && looksTest)
+    return {
+      ok: false,
+      reason:
+        "CASHFREE_ENV=PRODUCTION but the secret key is a TEST/sandbox key.",
+    };
+  if (!production && looksProd)
+    return {
+      ok: false,
+      reason: "CASHFREE_ENV=SANDBOX but the secret key is a PRODUCTION key.",
+    };
+  if (!looksTest && !looksProd)
+    return {
+      ok: true,
+      reason:
+        "Key prefix not recognised; mode/key match could not be verified.",
+    };
+  return { ok: true, reason: "" };
+};
 
-//   const appId = process.env.CASHFREE_APP_ID;
-//   const secretKey = process.env.CASHFREE_SECRET_KEY;
+// Called once at boot (index.js) so a wrong combination is loud immediately.
+export const logPaymentConfigAtBoot = () => {
+  if (!process.env.CASHFREE_APP_ID || !process.env.CASHFREE_SECRET_KEY) {
+    console.warn("[payments] Cashfree keys are not set — payments will fail.");
+    return;
+  }
+  const check = checkKeyMatchesMode();
+  console.log(`[payments] Cashfree mode: ${getPaymentMode().toUpperCase()}`);
+  if (!check.ok)
+    console.error(
+      `[payments] CONFIG ERROR: ${check.reason} Payments are blocked until fixed.`,
+    );
+  else if (check.reason) console.warn(`[payments] ${check.reason}`);
+  if (process.env.NODE_ENV === "production" && !isProductionMode())
+    console.warn(
+      "[payments] NODE_ENV=production but Cashfree is in SANDBOX mode.",
+    );
+  if (process.env.NODE_ENV !== "production" && isProductionMode())
+    console.warn(
+      "[payments] Cashfree PRODUCTION mode while NODE_ENV is not production — real money can move!",
+    );
+};
 
-//   if (!appId || !secretKey) {
-//     const err = new Error(
-//       "Cashfree is not configured. Set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in server/.env",
-//     );
-//     err.statusCode = 500;
-//     throw err;
-//   }
+let cashfreeClient = null;
+let cashfreeClientSignature = null;
 
-//   cashfreeClient = new Cashfree(
-//     isProduction ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX,
-//     appId,
-//     secretKey,
-//   );
-//   return cashfreeClient;
-// };
+// Mode/key safety check runs on EVERY call; client is rebuilt if mode/keys change.
+const getClient = () => {
+  const production = isProductionMode();
+  const appId = process.env.CASHFREE_APP_ID;
+  const secretKey = process.env.CASHFREE_SECRET_KEY;
 
-// const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
+  if (!appId || !secretKey) {
+    const err = new Error(
+      "Cashfree is not configured. Set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in server/.env",
+    );
+    err.statusCode = 500;
+    throw err;
+  }
 
-// // Creates the order on Cashfree's side and returns a payment_session_id —
-// // this is the ONLY payment-related value that is safe to send to the
-// // browser. The browser never sees the app id, the secret key, or talks to
-// // Cashfree's server-side order APIs directly.
-// export const createPaymentSession = async (order) => {
-//   const cashfree = getClient();
+  const check = checkKeyMatchesMode(secretKey, production);
+  if (!check.ok) {
+    const err = new Error(`Payment configuration error: ${check.reason}`);
+    err.statusCode = 500;
+    throw err;
+  }
 
-//   const phone = (order.buyerPhone || order.shippingAddress?.alternatePhone || "").replace(
-//     /\D/g,
-//     "",
-//   );
+  const signature = `${production}|${appId}|${secretKey}`;
+  if (cashfreeClient && cashfreeClientSignature === signature)
+    return cashfreeClient;
 
-//   const request = {
-//     order_id: order.orderNumber,
-//     order_amount: order.totalAmount,
-//     order_currency: "INR",
-//     customer_details: {
-//       customer_id: String(order.userId),
-//       customer_name: order.buyerName,
-//       customer_email: order.buyerEmail,
-//       // Cashfree requires a valid-looking phone number; fall back to a
-//       // placeholder only if truly nothing was collected.
-//       customer_phone: phone && phone.length >= 10 ? phone.slice(-10) : "9999999999",
-//     },
-//     order_meta: {
-//       // Cashfree substitutes {order_id} with the real order id when it
-//       // redirects the browser back to us.
-//       return_url: `${CLIENT_URL}/my-orders/${order._id}?payment=return`,
-//     },
-//   };
+  cashfreeClient = new Cashfree(
+    production ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX,
+    appId,
+    secretKey,
+  );
+  cashfreeClientSignature = signature;
+  return cashfreeClient;
+};
 
-//   const response = await cashfree.PGCreateOrder(request);
-//   return {
-//     paymentSessionId: response.data.payment_session_id,
-//     cfOrderId: response.data.order_id,
-//   };
-// };
+const clientUrl = () =>
+  (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/+$/, "");
 
-// // Server-to-server status check — used as a safety-net "verify" call when
-// // the browser returns to our site, in case the webhook hasn't arrived yet.
-// // This is never the ONLY source of truth (the webhook is), but it lets us
-// // give the customer an accurate result immediately instead of "please wait".
-// export const fetchCashfreeOrder = async (cfOrderId) => {
-//   const cashfree = getClient();
-//   const response = await cashfree.PGFetchOrder(cfOrderId);
-//   return response.data;
-// };
+// ── Amount helpers (paise-exact, no floating point drift) ───────────────────
+export const toPaise = (value) => {
+  if (!["string", "number"].includes(typeof value) ||
+      !/^\d+(?:\.\d{1,2})?$/.test(String(value))) return null;
+  const [whole, decimal = ""] = String(value).split(".");
+  const paise = Number(whole) * 100 + Number(decimal.padEnd(2, "0"));
+  return Number.isSafeInteger(paise) && paise > 0 ? paise : null;
+};
 
-// // Manual HMAC-SHA256 verification of Cashfree's webhook signature, done
-// // ourselves rather than relying on an SDK helper so it can't silently break
-// // across SDK versions. This is Cashfree's documented algorithm:
-// //   signature = base64( HMAC_SHA256(timestamp + rawBody, secretKey) )
-// export const verifyWebhookSignature = (signature, rawBody, timestamp) => {
-//   const secretKey = process.env.CASHFREE_SECRET_KEY;
-//   if (!signature || !rawBody || !timestamp || !secretKey) return false;
+// True only when BOTH amounts are real numbers and equal to the paisa.
+export const amountsMatch = (a, b) => {
+  const pa = toPaise(a);
+  const pb = toPaise(b);
+  return pa !== null && pb !== null && pa === pb;
+};
 
-//   const expected = crypto
-//     .createHmac("sha256", secretKey)
-//     .update(timestamp + rawBody)
-//     .digest("base64");
+// Cashfree rejects a repeated order_id (409), so a retry after an EXPIRED/TERMINATED
+// Cashfree order passes a new `cfOrderId` (e.g. "ORD-12-R2").
+// Cashfree accepts a 10-digit Indian number or "+<country code><number>" for others.
+// An international order never falls back to a guessed or dummy number.
+const customerPhoneFor = (order) => {
+  for (const candidate of [
+    order.buyerPhone,
+    order.shippingAddress?.alternatePhone,
+  ]) {
+    const phone = toCashfreePhone(candidate);
+    if (phone) return phone;
+  }
+  const country = canonicalCountry(
+    order.tax?.customerCountry || order.shippingAddress?.country || "India",
+  );
+  if (!country || country.key !== "india") {
+    const err = new Error(
+      "A valid phone number with country code is required for international payments.",
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+  const digits = String(
+    order.buyerPhone || order.shippingAddress?.alternatePhone || "",
+  ).replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "9999999999";
+};
 
-//   const expectedBuf = Buffer.from(expected);
-//   const receivedBuf = Buffer.from(signature);
+// Only an issued attempt or the exact reserved retry can settle an order.
+export function attemptNumber(order, id = order.cfOrderId) {
+  const base = order.orderNumber;
+  if (typeof id !== "string" || !/^ORD-\d+$/.test(base)) return 0;
+  if (id === base) return 1;
+  if (!id.startsWith(base + "-R")) return 0;
+  const suffix = id.slice(base.length + 2);
+  return /^[1-9]\d*$/.test(suffix) && Number.isSafeInteger(Number(suffix))
+    ? Number(suffix) : 0;
+}
 
-//   // Constant-time comparison — a plain === here would leak timing
-//   // information an attacker could use to guess a valid signature.
-//   if (expectedBuf.length !== receivedBuf.length) return false;
-//   return crypto.timingSafeEqual(expectedBuf, receivedBuf);
-// };
+export function issuedAttempt(order, id) {
+  const n = attemptNumber(order, id);
+  const saved = attemptNumber(order);
+  const count = order.paymentAttempt ?? 0;
+  if (!n || (order.cfOrderId && !saved) || !Number.isSafeInteger(count) || count < 0 ||
+      count > saved + 1 || (saved && count && count < saved)) return false;
+  if (id === order.orderNumber + "-R1" && order.cfOrderId !== id) return false;
+  return n <= Math.max(saved, count);
+}
 
+export function matchesOrder(cf, order) {
+  return typeof cf?.order_currency === "string" &&
+    cf.order_currency.toUpperCase() === "INR" && amountsMatch(cf.order_amount, order.totalAmount);
+}
 
+export function matchesBuyer(data, order, required = false) {
+  const buyer = data?.customer_details;
+  if (buyer === undefined) return !required;
+  return !!order.userId && buyer?.customer_id === String(order.userId);
+}
 
+export function verifiedSuccess(payment, order, id) {
+  const raw = payment?.cf_payment_id;
+  const key = typeof raw === "string" ? raw : Number.isSafeInteger(raw) && raw > 0 ? String(raw) : "";
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(key) || /^0+$/.test(key) ||
+      payment.payment_status !== "SUCCESS" ||
+      (payment.order_id !== undefined && payment.order_id !== id) ||
+      (payment.order_amount !== undefined && !amountsMatch(payment.order_amount, order.totalAmount)) ||
+      (payment.order_currency !== undefined && payment.order_currency !== "INR") ||
+      !matchesBuyer(payment, order)) return null;
+  const cur = payment.payment_currency;
+  const value = payment.payment_amount;
+  if (cur === undefined && value === undefined) return { cfPaymentId: key };
+  if (typeof cur !== "string" || !/^[a-zA-Z]{3}$/.test(cur) || toPaise(value) == null)
+    return null;
+  const currency = cur.toUpperCase();
+  if (currency === "INR" && !amountsMatch(value, order.totalAmount)) return null;
+  const international = payment.international_payment;
+  return { cfPaymentId: key, currencyDetails: {
+    cfPaymentCurrency: currency, cfPaymentAmount: Number(value),
+    cfInternational: currency !== "INR" || international === true || international?.international === true,
+  } };
+}
+
+// A PAID order alone has no payment identity. Read the payments for that
+// exact attempt. Pending or contradictory evidence never authorises a retry.
+export async function paymentEvidence(order, cf) {
+  const id = cf.order_id;
+  const { data } = await getClient().PGOrderFetchPayments(id);
+  if (!Array.isArray(data)) return null;
+  const found = new Map();
+  let uncertain = false;
+  for (const p of data) {
+    if (p?.order_id !== id) return null;
+    if (p.payment_status === "SUCCESS") {
+      const hit = verifiedSuccess(p, order, id);
+      if (!hit || p.payment_amount == null) return null;
+      if (found.has(hit.cfPaymentId) &&
+          JSON.stringify(found.get(hit.cfPaymentId)) !== JSON.stringify(hit)) return null;
+      found.set(hit.cfPaymentId, hit);
+    } else if (!["FAILED", "USER_DROPPED", "CANCELLED", "VOID"].includes(p.payment_status))
+      uncertain = true;
+  }
+  if (cf.order_status !== "PAID") return found.size || uncertain ? null : { clear: true };
+  if (!found.size) return null;
+  const [first, ...extraIds] = found.keys();
+  return { ...found.get(first), extraIds };
+}
+
+export const createPaymentSession = async (order, { cfOrderId } = {}) => {
+  const cashfree = getClient();
+  const customerPhone = customerPhoneFor(order);
+
+  const request = {
+    order_id: cfOrderId || order.orderNumber,
+    order_amount: order.totalAmount,
+    order_currency: "INR",
+    customer_details: {
+      customer_id: String(order.userId),
+      customer_name: order.buyerName,
+      customer_email: order.buyerEmail,
+      customer_phone: customerPhone,
+    },
+    order_meta: {
+      return_url: `${clientUrl()}/my-orders/${order._id}?payment=return`,
+      ...(process.env.PAYMENT_WEBHOOK_URL
+        ? { notify_url: process.env.PAYMENT_WEBHOOK_URL }
+        : {}),
+    },
+    // Unpaid Cashfree orders stop accepting payment after 24h. Our server
+    // auto-cancels unpaid website orders only after 48h.
+    order_expiry_time: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  };
+
+  if (!toPaise(request.order_amount)) throw Error("Invalid payable amount.");
+  const response = await cashfree.PGCreateOrder(request);
+  const data = response?.data;
+  if (data?.order_id !== request.order_id || data.order_status !== "ACTIVE" ||
+      !matchesOrder(data, order) || !matchesBuyer(data, order, true))
+    throw Error("Unconfirmed payment session.");
+  return {
+    paymentSessionId: response.data.payment_session_id,
+    cfOrderId: response.data.order_id,
+  };
+};
+
+// Server-to-server status check (safety net when the webhook is delayed).
+export const fetchCashfreeOrder = async (cfOrderId) => {
+  const cashfree = getClient();
+  const response = await cashfree.PGFetchOrder(cfOrderId);
+  return response.data;
+};
+
+// HMAC-SHA256 webhook signature: base64( HMAC_SHA256(timestamp + rawBody, secretKey) )
+export const verifyWebhookSignature = (signature, rawBody, timestamp) => {
+  const secretKey = process.env.CASHFREE_SECRET_KEY;
+  if (typeof signature !== "string" || typeof timestamp !== "string" ||
+      !/^\d+$/.test(timestamp) || !secretKey || !rawBody ||
+      !(typeof rawBody === "string" || Buffer.isBuffer(rawBody)) ||
+      (Buffer.isBuffer(rawBody) && !Buffer.from(rawBody.toString("utf8")).equals(rawBody)))
+    return false;
+
+  const expected = crypto
+    .createHmac("sha256", secretKey)
+    .update(timestamp)
+    .update(rawBody)
+    .digest("base64");
+
+  const expectedBuf = Buffer.from(expected);
+  const receivedBuf = Buffer.from(signature);
+
+  if (expectedBuf.length !== receivedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
+};
+
+// Evidence only. Neither key proves which reservation a failure belongs to.
+// Without an attempt ID, bodyKey can only detect byte-identical payloads.
+export function identifyCashfreeFailure(signature, rawBody, timestamp) {
+  if (typeof signature !== "string" || typeof timestamp !== "string" ||
+      !/^[0-9]+$/.test(timestamp)) return null;
+
+  const body = Buffer.isBuffer(rawBody) ? rawBody.toString("utf8") : rawBody;
+  if (typeof body !== "string" || !body ||
+      (Buffer.isBuffer(rawBody) && !Buffer.from(body).equals(rawBody)) ||
+      !verifyWebhookSignature(signature, body, timestamp)) return null;
+
+  let event;
+  try {
+    event = JSON.parse(body, (key, value, context) => {
+      if (key !== "cf_payment_id" || typeof value !== "number") return value;
+      // Never build a key from a rounded or fractional payment identifier.
+      if (!Number.isSafeInteger(value) || value < 1 ||
+          (context?.source != null && context.source !== String(value)))
+        throw new TypeError("Invalid payment ID");
+      return String(value);
+    });
+  } catch {
+    return null;
+  }
+
+  const kind = event?.type;
+  if (kind !== "PAYMENT_FAILED_WEBHOOK" &&
+      kind !== "PAYMENT_USER_DROPPED_WEBHOOK") return null;
+
+  const order = event.data?.order;
+  const payment = event.data?.payment;
+  const validId = value => typeof value === "string" && /^[\x21-\x7e]+$/.test(value);
+  const status = order?.order_status;
+  if (!validId(order?.order_id) ||
+      (status != null && (typeof status !== "string" ||
+        status.trim().toUpperCase() === "PAID")) ||
+      (payment != null && (typeof payment !== "object" || Array.isArray(payment))))
+    return null;
+
+  const state = payment?.payment_status;
+  if (state != null && (typeof state !== "string" ||
+      "PAYMENT_" + state.toUpperCase() + "_WEBHOOK" !== kind)) return null;
+
+  const id = payment?.cf_payment_id;
+  if (id != null && (!validId(id) || /^0+$/.test(id))) return null;
+
+  const digest = text => crypto.createHash("sha256").update(text).digest("hex");
+  const cfOrderId = order.order_id;
+  return Object.freeze({
+    cfOrderId,
+    bodyKey: digest("cashfree:failure:body:v1\n" + body),
+    attemptKey: id == null ? null :
+      digest(JSON.stringify(["cashfree:failure:attempt:v1", cfOrderId, id])),
+  });
+}

@@ -1,13 +1,16 @@
 // FILE: client/src/app/operations-center/(dashboard)/products/page.js
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useProducts } from "@/hooks/useProducts";
 import { useAdminDashboard } from "@/components/admin/AdminDashboardContext";
 import AdminSectionCard from "@/components/admin/AdminSectionCard";
 import ProductForm from "@/components/admin/ProductForm";
 import ProductTable from "@/components/admin/ProductTable";
+import CombinedImportPanel from "@/components/admin/CombinedImportPanel";
+import InventoryPanel from "@/components/admin/InventoryPanel";
+import ColourInventoryPanel from "@/components/admin/ColourInventoryPanel";
 
 const isErrorMessage = (msg) => {
   const m = msg.toLowerCase();
@@ -15,8 +18,9 @@ const isErrorMessage = (msg) => {
 };
 
 export default function ProductsPage() {
-  const { token } = useAuth();
+  const { token, isAdmin, user } = useAuth();
   const { showToast } = useAdminDashboard();
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const {
     products,
@@ -41,9 +45,19 @@ export default function ProductsPage() {
     loadProducts,
   } = useProducts(token);
 
+  // A rollback can remove the last page while an admin is viewing it.
+  useEffect(() => {
+    if (productPagination.page !== productPage) return;
+    const last = Math.max(1, productPagination.pages);
+    if (productPage > last) setProductPage(last);
+  }, [productPagination, productPage, setProductPage]);
+
   useEffect(() => {
     if (!productMessage) return;
-    showToast(productMessage, isErrorMessage(productMessage) ? "error" : "success");
+    showToast(
+      productMessage,
+      isErrorMessage(productMessage) ? "error" : "success",
+    );
   }, [productMessage, showToast]);
 
   return (
@@ -60,6 +74,16 @@ export default function ProductsPage() {
           handleSeedProducts={handleSeedProducts}
           seeding={seeding}
         />
+        {isAdmin && token && (
+          <CombinedImportPanel
+            key={user?.id || user?._id || user?.email}
+            token={token}
+            onImported={() => {
+              setRefreshKey((value) => value + 1);
+              loadProducts(token, productPage, productSearch);
+            }}
+          />
+        )}
         <ProductTable
           products={products}
           productsLoading={productsLoading}
@@ -76,6 +100,8 @@ export default function ProductsPage() {
           loadProducts={loadProducts}
           token={token}
         />
+        <ColourInventoryPanel token={token} refreshKey={refreshKey} />
+        <InventoryPanel token={token} refreshKey={refreshKey} />
       </section>
     </AdminSectionCard>
   );

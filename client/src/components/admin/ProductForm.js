@@ -99,6 +99,7 @@ export default function ProductForm({
             }
             className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee"
           />
+
           <input
             type="number"
             aria-label="Stock quantity"
@@ -110,6 +111,64 @@ export default function ProductForm({
             }
             className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee placeholder:text-[11px]"
           />
+
+          <input
+            type="text"
+            aria-label="SKU"
+            placeholder="SKU (e.g. SW-101) – links to Zoho"
+            value={productForm.sku}
+            onChange={(e) =>
+              setProductForm((prev) => ({
+                ...prev,
+                sku: e.target.value.toUpperCase(),
+              }))
+            }
+            className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee placeholder:text-[11px]"
+          />
+          <input
+            type="number"
+            aria-label="Low stock alert level"
+            min="0"
+            placeholder="Low-stock alert at (default 5)"
+            value={productForm.lowStockThreshold}
+            onChange={(e) =>
+              setProductForm((prev) => ({
+                ...prev,
+                lowStockThreshold: e.target.value,
+              }))
+            }
+            className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee placeholder:text-[11px]"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="HSN code"
+            maxLength={8}
+            placeholder="HSN code (4-8 digits) – blank = default"
+            value={productForm.hsnCode}
+            onChange={(e) =>
+              setProductForm((prev) => ({
+                ...prev,
+                hsnCode: e.target.value.replace(/\D/g, ""),
+              }))
+            }
+            className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee placeholder:text-[11px]"
+          />
+          <select
+            aria-label="GST rate"
+            value={productForm.gstRate}
+            onChange={(e) =>
+              setProductForm((prev) => ({ ...prev, gstRate: e.target.value }))
+            }
+            className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee"
+          >
+            <option value="">GST rate: use default</option>
+            {[0, 5, 12, 18, 28].map((r) => (
+              <option key={r} value={r}>
+                GST {r}%
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Bulk Discount Tiers — "order N+ pieces, get X% off" */}
@@ -196,8 +255,8 @@ export default function ProductForm({
                 </div>
               ))}
               <p className="font-sans text-[10px] text-brand-mud/70 pt-1">
-                Example: 50 pieces → 10% off means orders of 50+ pieces of
-                this product get 10% off the per-piece price.
+                Example: 50 pieces → 10% off means orders of 50+ pieces of this
+                product get 10% off the per-piece price.
               </p>
             </div>
           )}
@@ -319,8 +378,8 @@ export default function ProductForm({
                 return;
               }
 
-              // 4. Update State: Save the cleaned and validated image array into the form state  
-              
+              // 4. Update State: Save the cleaned and validated image array into the form state
+
               setProductForm((prev) => ({ ...prev, galleryFiles: files }));
             }}
             className="w-full border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee bg-white"
@@ -459,6 +518,38 @@ export default function ProductForm({
               aria-label="Mark product as available on site"
             />
             Available on site
+          </label>
+          <label className="flex items-center gap-2 font-sans text-sm text-brand-mud">
+            <input
+              type="checkbox"
+              checked={productForm.dispatchEligible}
+              onChange={(e) =>
+                setProductForm((prev) => ({
+                  ...prev,
+                  dispatchEligible: e.target.checked,
+                }))
+              }
+              aria-label="Show dispatch within 24 to 48 hours"
+            />
+            Show “Dispatch Within 24–48 Hours”
+          </label>
+          <label className="flex items-center gap-2 font-sans text-sm text-brand-mud">
+            Weight per piece (grams)
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={productForm.weightGrams}
+              onChange={(e) =>
+                setProductForm((prev) => ({
+                  ...prev,
+                  weightGrams: e.target.value,
+                }))
+              }
+              placeholder="shipping default"
+              aria-label="Weight per piece in grams (used for shipping)"
+              className="w-32 border border-brand-lightgold/60 px-3 py-2 text-sm focus:outline-none focus:border-brand-coffee"
+            />
           </label>
         </div>
 

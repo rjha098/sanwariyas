@@ -26,7 +26,7 @@ export default function FeaturedProductsSection({ products }) {
                 image: product.image || product.images?.[0],
               },
             })),
-          }),
+          }).replace(/</g, "\\u003c"),
         }}
       />
       <section

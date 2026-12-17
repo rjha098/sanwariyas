@@ -1,0 +1,287 @@
+/* FILE: client/src/app/shop-ui.css
+   SANWARIYAS shop UI design system (functional pages only).
+   Palette: Cream #FAF7F0 · Beige #EDE3D3 · Soft Gold #C6A56B · Warm Brown #76543E · Dark Brown #392A21 · White #FFFFFF
+   All classes are prefixed "sw-" so nothing existing is overridden.
+   Loaded AFTER globals.css, so do not combine an sw- class with a Tailwind
+   utility that sets the same property (the sw- rule will win). */
+
+:root {
+  --sw-cream: #FAF7F0;
+  --sw-beige: #EDE3D3;
+  --sw-gold: #C6A56B;
+  --sw-brown: #76543E;
+  --sw-dark: #392A21;
+  --sw-white: #FFFFFF;
+
+  --sw-line: rgba(198, 165, 107, 0.38);
+  --sw-line-strong: rgba(118, 84, 62, 0.30);
+  --sw-shadow-sm: 0 2px 10px rgba(57, 42, 33, 0.06);
+  --sw-shadow-md: 0 10px 30px rgba(57, 42, 33, 0.10);
+  --sw-shadow-lg: 0 22px 54px rgba(57, 42, 33, 0.16);
+  --sw-radius-sm: 6px;
+  --sw-radius-md: 10px;
+  --sw-radius-lg: 16px;
+  --sw-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* ── Page surfaces ─────────────────────────────────────────────────── */
+.sw-page { background: var(--sw-cream); color: var(--sw-dark); min-height: 60vh; }
+.sw-container { width: 100%; max-width: 1240px; margin: 0 auto; padding: 0 16px; }
+@media (min-width: 768px) { .sw-container { padding: 0 32px; } }
+
+.sw-eyebrow {
+  font-family: var(--font-jost), sans-serif;
+  font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase;
+  color: var(--sw-brown); font-weight: 500;
+}
+.sw-heading {
+  font-family: var(--font-playfair), Georgia, serif;
+  color: var(--sw-dark); font-weight: 500; line-height: 1.2;
+}
+.sw-heading--xl { font-size: clamp(1.9rem, 4vw, 2.75rem); }
+.sw-heading--lg { font-size: clamp(1.5rem, 3vw, 2rem); }
+.sw-heading--md { font-size: 1.25rem; }
+.sw-rule { height: 1px; border: 0; background: linear-gradient(90deg, transparent, var(--sw-gold), transparent); }
+.sw-price { font-family: var(--font-playfair), Georgia, serif; color: var(--sw-dark); font-weight: 600; }
+.sw-muted { color: var(--sw-brown); }
+
+/* ── Cards ─────────────────────────────────────────────────────────── */
+.sw-card {
+  background: var(--sw-white);
+  border: 1px solid var(--sw-line);
+  border-radius: var(--sw-radius-md);
+  box-shadow: var(--sw-shadow-sm);
+}
+.sw-card--soft { background: var(--sw-beige); border-color: transparent; box-shadow: none; }
+.sw-card--interactive { transition: transform 0.4s var(--sw-ease), box-shadow 0.4s var(--sw-ease), border-color 0.4s var(--sw-ease); }
+.sw-card--interactive:hover { transform: translateY(-4px); box-shadow: var(--sw-shadow-md); border-color: var(--sw-gold); }
+
+/* ── Buttons ───────────────────────────────────────────────────────── */
+.sw-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 26px; min-height: 44px;
+  font-family: var(--font-jost), sans-serif; font-size: 12px; font-weight: 500;
+  letter-spacing: 0.18em; text-transform: uppercase; text-decoration: none;
+  border: 1px solid transparent; border-radius: var(--sw-radius-sm);
+  cursor: pointer; white-space: nowrap;
+  transition: background-color 0.3s var(--sw-ease), color 0.3s var(--sw-ease),
+              border-color 0.3s var(--sw-ease), box-shadow 0.3s var(--sw-ease), transform 0.15s var(--sw-ease);
+}
+.sw-btn:active:not(:disabled) { transform: scale(0.98); }
+.sw-btn:disabled, .sw-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.sw-btn:focus-visible { outline: 2px solid var(--sw-gold); outline-offset: 3px; }
+.sw-btn--sm { padding: 8px 16px; min-height: 36px; font-size: 11px; }
+.sw-btn--block { width: 100%; }
+
+.sw-btn--primary { background: var(--sw-brown); color: var(--sw-cream); }
+.sw-btn--primary:hover:not(:disabled) { background: var(--sw-dark); box-shadow: var(--sw-shadow-md); }
+.sw-btn--gold { background: var(--sw-gold); color: var(--sw-dark); }
+.sw-btn--gold:hover:not(:disabled) { background: var(--sw-dark); color: var(--sw-cream); box-shadow: var(--sw-shadow-md); }
+.sw-btn--outline { background: transparent; color: var(--sw-brown); border-color: var(--sw-brown); }
+.sw-btn--outline:hover:not(:disabled) { background: var(--sw-brown); color: var(--sw-cream); }
+.sw-btn--ghost { background: transparent; color: var(--sw-brown); }
+.sw-btn--ghost:hover:not(:disabled) { background: var(--sw-beige); }
+.sw-btn--danger { background: transparent; color: #8F2D2D; border-color: rgba(143, 45, 45, 0.4); }
+.sw-btn--danger:hover:not(:disabled) { background: #8F2D2D; color: var(--sw-white); }
+
+/* ── Forms ─────────────────────────────────────────────────────────── */
+.sw-label {
+  display: block; margin-bottom: 6px;
+  font-family: var(--font-jost), sans-serif; font-size: 11px; font-weight: 500;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--sw-brown);
+}
+.sw-input {
+  width: 100%; min-height: 46px; padding: 11px 14px;
+  font-family: var(--font-jost), sans-serif; font-size: 14px; color: var(--sw-dark);
+  background: var(--sw-white); border: 1px solid var(--sw-line-strong);
+  border-radius: var(--sw-radius-sm);
+  transition: border-color 0.25s var(--sw-ease), box-shadow 0.25s var(--sw-ease);
+}
+.sw-input::placeholder { color: rgba(118, 84, 62, 0.55); }
+.sw-input:hover:not(:disabled) { border-color: var(--sw-brown); }
+.sw-input:focus { outline: none; border-color: var(--sw-gold); box-shadow: 0 0 0 3px rgba(198, 165, 107, 0.28); }
+.sw-input:disabled { background: var(--sw-beige); cursor: not-allowed; }
+.sw-input[aria-invalid="true"], .sw-input.is-invalid { border-color: #8F2D2D; box-shadow: 0 0 0 3px rgba(143, 45, 45, 0.12); }
+.sw-error-text { margin-top: 6px; font-size: 12px; color: #8F2D2D; }
+.sw-help-text { margin-top: 6px; font-size: 12px; color: var(--sw-brown); }
+
+/* Quantity stepper (visual shell only: handlers stay in the component) */
+.sw-qty { display: inline-flex; align-items: stretch; border: 1px solid var(--sw-line-strong); border-radius: var(--sw-radius-sm); background: var(--sw-white); overflow: hidden; }
+.sw-qty > button { width: 40px; min-height: 40px; background: transparent; border: 0; color: var(--sw-brown); font-size: 18px; cursor: pointer; transition: background-color 0.2s var(--sw-ease); }
+.sw-qty > button:hover:not(:disabled) { background: var(--sw-beige); }
+.sw-qty > button:disabled { opacity: 0.4; cursor: not-allowed; }
+.sw-qty > input, .sw-qty > span { min-width: 52px; text-align: center; border: 0; border-left: 1px solid var(--sw-line); border-right: 1px solid var(--sw-line); font-size: 14px; color: var(--sw-dark); background: transparent; }
+
+/* ── Badges & chips ────────────────────────────────────────────────── */
+.sw-badge {
+  display: inline-flex; align-items: center; padding: 3px 10px;
+  font-family: var(--font-jost), sans-serif; font-size: 10px; font-weight: 500;
+  letter-spacing: 0.16em; text-transform: uppercase;
+  border-radius: 999px; background: var(--sw-beige); color: var(--sw-brown);
+}
+.sw-badge--gold { background: var(--sw-gold); color: var(--sw-dark); }
+.sw-badge--dark { background: var(--sw-dark); color: var(--sw-cream); }
+.sw-badge--success { background: #E4EBDD; color: #3D5A2E; }
+.sw-badge--warn { background: #F3E6C9; color: #7A5A1A; }
+.sw-badge--error { background: #F0DCDC; color: #8F2D2D; }
+
+.sw-chip {
+  display: inline-flex; align-items: center; padding: 8px 16px; min-height: 36px;
+  font-family: var(--font-jost), sans-serif; font-size: 12px; letter-spacing: 0.08em;
+  color: var(--sw-brown); background: var(--sw-white);
+  border: 1px solid var(--sw-line-strong); border-radius: 999px; cursor: pointer;
+  transition: background-color 0.25s var(--sw-ease), color 0.25s var(--sw-ease), border-color 0.25s var(--sw-ease);
+}
+.sw-chip:hover { border-color: var(--sw-gold); background: var(--sw-beige); }
+.sw-chip.is-active, .sw-chip[aria-pressed="true"] { background: var(--sw-dark); color: var(--sw-cream); border-color: var(--sw-dark); }
+
+/* ── Alerts & empty / loading / error states ───────────────────────── */
+.sw-alert { padding: 12px 16px; font-size: 13px; border-radius: var(--sw-radius-sm); border: 1px solid var(--sw-line); background: var(--sw-beige); color: var(--sw-dark); }
+.sw-alert--error { background: #F6E7E7; border-color: rgba(143, 45, 45, 0.3); color: #6E2020; }
+.sw-alert--success { background: #EAF0E4; border-color: rgba(61, 90, 46, 0.3); color: #2F4A22; }
+
+.sw-empty { text-align: center; padding: 56px 20px; background: var(--sw-white); border: 1px dashed var(--sw-line-strong); border-radius: var(--sw-radius-lg); }
+.sw-empty__icon { width: 56px; height: 56px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--sw-beige); color: var(--sw-brown); }
+
+.sw-skeleton {
+  background: linear-gradient(90deg, var(--sw-beige) 25%, #F6F0E4 50%, var(--sw-beige) 75%);
+  background-size: 200% 100%; animation: swShimmer 1.4s linear infinite;
+  border-radius: var(--sw-radius-sm);
+}
+.sw-spinner { width: 22px; height: 22px; border: 2px solid var(--sw-beige); border-top-color: var(--sw-brown); border-radius: 50%; animation: swSpin 0.8s linear infinite; }
+
+/* ── Tables (admin / orders) ───────────────────────────────────────── */
+.sw-table-wrap { width: 100%; overflow-x: auto; background: var(--sw-white); border: 1px solid var(--sw-line); border-radius: var(--sw-radius-md); }
+.sw-table { width: 100%; border-collapse: collapse; font-size: 14px; color: var(--sw-dark); }
+.sw-table thead th {
+  position: sticky; top: 0; padding: 12px 16px; text-align: left; white-space: nowrap;
+  font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--sw-brown); background: var(--sw-cream); border-bottom: 1px solid var(--sw-line);
+}
+.sw-table tbody td { padding: 14px 16px; border-bottom: 1px solid rgba(237, 227, 211, 0.9); vertical-align: middle; }
+.sw-table tbody tr { transition: background-color 0.2s var(--sw-ease); }
+.sw-table tbody tr:hover { background: rgba(237, 227, 211, 0.45); }
+
+/* ── Modals & drawers ──────────────────────────────────────────────── */
+.sw-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(57, 42, 33, 0.55); backdrop-filter: blur(2px); animation: swFadeIn 0.25s var(--sw-ease) both; }
+.sw-modal { background: var(--sw-white); border-radius: var(--sw-radius-lg); box-shadow: var(--sw-shadow-lg); animation: swPop 0.3s var(--sw-ease) both; }
+.sw-drawer { position: fixed; top: 0; bottom: 0; right: 0; z-index: 61; width: min(420px, 100%); background: var(--sw-cream); box-shadow: var(--sw-shadow-lg); animation: swSlideLeft 0.35s var(--sw-ease) both; }
+
+/* ── Tabs ──────────────────────────────────────────────────────────── */
+.sw-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--sw-line); overflow-x: auto; }
+.sw-tab { position: relative; padding: 12px 18px; background: transparent; border: 0; cursor: pointer; white-space: nowrap; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sw-brown); transition: color 0.25s var(--sw-ease); }
+.sw-tab::after { content: ""; position: absolute; left: 18px; right: 18px; bottom: -1px; height: 2px; background: var(--sw-gold); transform: scaleX(0); transform-origin: left; transition: transform 0.3s var(--sw-ease); }
+.sw-tab:hover { color: var(--sw-dark); }
+.sw-tab.is-active, .sw-tab[aria-selected="true"] { color: var(--sw-dark); }
+.sw-tab.is-active::after, .sw-tab[aria-selected="true"]::after { transform: scaleX(1); }
+
+/* ── Motion helpers (lightweight, CSS only) ────────────────────────── */
+.sw-page-enter { animation: swFadeUp 0.5s var(--sw-ease) both; }
+.sw-fade-in { animation: swFadeIn 0.4s var(--sw-ease) both; }
+.sw-fade-up { animation: swFadeUp 0.5s var(--sw-ease) both; }
+.sw-img-swap { animation: swImgSwap 0.45s var(--sw-ease) both; }
+.sw-stagger > * { animation: swFadeUp 0.5s var(--sw-ease) both; }
+.sw-stagger > *:nth-child(2) { animation-delay: 0.05s; }
+.sw-stagger > *:nth-child(3) { animation-delay: 0.10s; }
+.sw-stagger > *:nth-child(4) { animation-delay: 0.15s; }
+.sw-stagger > *:nth-child(5) { animation-delay: 0.20s; }
+.sw-stagger > *:nth-child(n+6) { animation-delay: 0.25s; }
+
+@keyframes swFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes swFadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes swPop { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes swSlideLeft { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes swImgSwap { from { opacity: 0; transform: scale(1.02); } to { opacity: 1; transform: scale(1); } }
+@keyframes swShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+@keyframes swSpin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sw-page-enter, .sw-fade-in, .sw-fade-up, .sw-img-swap, .sw-stagger > *,
+  .sw-backdrop, .sw-modal, .sw-drawer, .sw-skeleton, .sw-spinner { animation: none !important; }
+  .sw-card--interactive, .sw-btn, .sw-chip, .sw-tab::after { transition: none !important; }
+  .sw-card--interactive:hover { transform: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ADMIN DARK MODE — clones for the SANWARIYAS palette hex classes.
+   Generated from the existing .admin-wrapper.dark hex rules in globals.css
+   so migrated admin files (BulkImportPanel, InventoryPanel) still invert.
+   ═══════════════════════════════════════════════════════════════════ */
+.admin-wrapper.dark [class~="bg-[#FAF7F0]"] {
+  background-color: var(--ad-page);
+}
+
+.admin-wrapper.dark [class~="bg-[#EDE3D3]"] {
+  background-color: var(--ad-surface-2);
+}
+
+.admin-wrapper.dark [class~="text-[#392A21]"] {
+  color: var(--ad-strong);
+}
+
+.admin-wrapper.dark [class~="text-[#76543E]"] {
+  color: var(--ad-body);
+}
+
+.admin-wrapper.dark [class~="text-[#76543E]/50"] {
+  color: var(--ad-muted);
+}
+
+.admin-wrapper.dark [class~="text-[#392A21]/70"],
+.admin-wrapper.dark [class~="text-[#392A21]/80"] {
+  color: var(--ad-accent);
+}
+
+.admin-wrapper.dark [class~="border-[#E3D3B0]"],
+.admin-wrapper.dark [class~="border-[#E3D3B0]/50"],
+.admin-wrapper.dark [class~="border-[#E3D3B0]/60"],
+.admin-wrapper.dark [class~="border-[#C6A56B]/10"],
+.admin-wrapper.dark [class~="border-[#C6A56B]/15"],
+.admin-wrapper.dark [class~="border-[#C6A56B]/20"] {
+  border-color: var(--ad-border);
+}
+
+.admin-wrapper.dark [class*="focus-within:border-[#C6A56B]"]:focus-within { border-color: #BE6E5B; }
+
+.admin-wrapper.dark [class~="hover:bg-[#392A21]"]:hover {
+  background-color: #574325;
+}
+
+.admin-wrapper.dark [class~="hover:bg-[#76543E]"]:hover {
+  background-color: #BE6E5B;
+}
+
+.admin-wrapper.dark [class~="hover:bg-[#FAF7F0]"]:hover,
+.admin-wrapper.dark [class~="hover:bg-[#E3D3B0]/60"]:hover,
+.admin-wrapper.dark [class~="hover:bg-[#E3D3B0]/80"]:hover,
+.admin-wrapper.dark [class~="hover:bg-[#76543E]/10"]:hover,
+.admin-wrapper.dark [class~="hover:bg-[#FAF7F0]/50"]:hover {
+  background-color: rgba(255,255,255,0.06);
+}
+
+.admin-wrapper.dark [class~="hover:text-[#392A21]"]:hover {
+  color: #ffffff;
+}
+
+.admin-wrapper.dark [class~="hover:text-[#FAF7F0]"]:hover {
+  color: #FDF7F2;
+}
+
+.admin-wrapper.dark [class~="hover:border-[#C6A56B]"]:hover {
+  border-color: #BE6E5B;
+}
+
+.admin-wrapper.dark [class~="hover:border-[#E3D3B0]"]:hover {
+  border-color: #6b6f7a;
+}
+
+/* ── Additions: iOS-safe inputs, badge buttons, auth shell ─────────── */
+@media (max-width: 639px) { .sw-input { font-size: 16px; } }  /* prevents iOS focus-zoom */
+button.sw-badge { border: 0; cursor: pointer; transition: background-color 0.2s var(--sw-ease); }
+button.sw-badge:hover { background: var(--sw-gold); color: var(--sw-dark); }
+button.sw-badge:focus-visible { outline: 2px solid var(--sw-gold); outline-offset: 2px; }
+
+.sw-auth { background: radial-gradient(70% 60% at 50% 0%, rgba(198, 165, 107, 0.25), transparent 70%), var(--sw-cream); }
+.sw-auth-card { background: var(--sw-white); border: 1px solid var(--sw-line); border-radius: var(--sw-radius-lg); box-shadow: var(--sw-shadow-lg); overflow: hidden; animation: swPop 0.45s var(--sw-ease) both; }
+.sw-auth-card .sw-btn { letter-spacing: 0.24em; }
+@media (prefers-reduced-motion: reduce) { .sw-auth-card { animation: none; } }

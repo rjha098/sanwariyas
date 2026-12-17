@@ -20,7 +20,8 @@ const clean = (v, max) =>
     .replace(/[\u0000-\u001F\u007F]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, max);
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/u, "");
 
 export const validateInquiryDetails = ({
   name,
@@ -52,7 +53,7 @@ const referenceUrl = (siteUrl, item) =>
   `${String(siteUrl || "").replace(/\/+$/, "")}/lookbook?${catalogueParam(item)}item=${item._id}`;
 
 const bundleUrl = (siteUrl, items) =>
-  `${String(siteUrl || "").replace(/\/+$/, "")}/lookbook?${catalogueParam(items[0])}items=${items
+  `${String(siteUrl || "").replace(/\/+$/, "")}/lookbook?${items.every((i) => i.catalogueId === items[0]?.catalogueId) ? catalogueParam(items[0]) : ""}items=${items
     .map((i) => i._id)
     .join(",")}`;
 
@@ -121,7 +122,32 @@ export const buildInquiryMessage = ({ details, items, siteUrl, answers }) => {
     .join(
       "\n",
     )}\n\nView all selected designs: ${bundleUrl(siteUrl, items)}\n${prefs}\n${footerText}`;
-  return { text: compact, compact: true };
+  if (encodeURIComponent(compact).length <= MAX_ENCODED_MESSAGE) {
+    return { text: compact, compact: true };
+  }
+
+  // Keep every selected design in the reference link, even when labels
+  // and optional preferences are too long for click-to-chat.
+  const link = bundleUrl(siteUrl, items);
+  const intro = `${header(details)}\nSelected Designs (${items.length}):`;
+  const tail = `\n\nView all selected designs: ${link}\n\n${footerText}`;
+  const codes = items
+    .map((it, i) => `${i + 1}. ${clean(it.styleNumber, 40) || "—"}`)
+    .join("\n");
+  const fits = (text) => encodeURIComponent(text).length <= MAX_ENCODED_MESSAGE;
+  for (const text of [
+    `${intro}\n${codes}${tail}${prefs}`,
+    `${intro}\n${codes}${tail}`,
+    `${intro}${tail}`,
+    `Hello SANWARIYAS Team, I would like to enquire about ${items.length} designs.\n${link}`,
+  ]) {
+    if (fits(text)) return { text, compact: true };
+  }
+  // Never silently truncate a reference link or drop selected IDs.
+  return {
+    text: `Selected Designs (${items.length}):\n${link}`,
+    compact: true,
+  };
 };
 
 // Official click-to-chat URL. Returns "" if the number is invalid.

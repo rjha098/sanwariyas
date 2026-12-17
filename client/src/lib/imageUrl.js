@@ -9,7 +9,7 @@ const BACKEND_URL = (
 ).replace(/\/api\/?$/, "");
 
 export function getImageUrl(path) {
-  if (!path) return "/images/placeholder.jpg";
+  if (!path) return "/images/placeholder.png";
   if (path.startsWith("http")) return path; // already absolute (e.g. Unsplash seed data)
   return `${BACKEND_URL}${path}`; // relative upload path — prefix with backend origin
 }

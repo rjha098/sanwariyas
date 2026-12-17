@@ -17,10 +17,111 @@ const orderItemSchema = new mongoose.Schema(
     sets: { type: Number, required: true, min: 0 },
     remainderPieces: { type: Number, required: true, min: 0 },
     moqMet: { type: Boolean, required: true },
+    // Set-based lines (absent on legacy piece-based lines): colour, set and the
+    // composition of ONE set exactly as it was when the order was placed.
+    colour: { type: String, default: "" },
+    setId: { type: String, default: "" },
+    piecesPerSet: { type: Number },
+    setSizes: {
+      type: [{ size: String, qty: Number, _id: false }],
+      default: undefined,
+    },
     subtotal: { type: Number, required: true, min: 0 },
+    // GST snapshot per line (absent on orders placed before GST was added).
+    hsnCode: { type: String, default: "" },
+    gstRate: { type: Number },
+    taxDefaulted: { type: Boolean, default: false },
+    taxableValue: { type: Number },
+    shippingShare: { type: Number, default: 0 },
+    unitWeightGrams: { type: Number, default: 0 },
+    cgst: { type: Number },
+    sgst: { type: Number },
+    igst: { type: Number },
   },
   { _id: false },
 );
+
+// Immutable GST snapshot saved once when the order is created. Absent on legacy orders.
+const taxSchema = new mongoose.Schema(
+  {
+    treatment: {
+      type: String,
+      enum: ["domestic", "export_lut"],
+      required: true,
+    },
+    sellerGstin: { type: String, default: "" },
+    placeOfSupply: { type: String, default: "" },
+    placeOfSupplyCode: { type: String, default: "" },
+    customerCountry: { type: String, default: "India" },
+    customerCountryCode: { type: String, default: "" },
+    currency: { type: String, default: "INR" },
+    taxableAmount: { type: Number, required: true },
+    shippingAmount: { type: Number, default: 0 },
+    cgstAmount: { type: Number, default: 0 },
+    sgstAmount: { type: Number, default: 0 },
+    igstAmount: { type: Number, default: 0 },
+    totalTax: { type: Number, default: 0 },
+    roundOff: { type: Number, default: 0 },
+    usedDefaultTaxConfig: { type: Boolean, default: false },
+    lutArn: { type: String, default: "" },
+    lutValidFrom: { type: String, default: "" },
+    lutValidTo: { type: String, default: "" },
+    lutDeclaration: { type: String, default: "" },
+  },
+  { _id: false },
+);
+
+// Internal evidence for signed Cashfree failures. Never evict a receipt
+// just to make room. A full history requires reconciliation.
+export const PAYMENT_FAILURE_RECEIPT_LIMIT = 64;
+
+const reservationSchema = new mongoose.Schema(
+  {
+    cycleId: { type: mongoose.Schema.Types.ObjectId, required: true, cast: false },
+    startedAt: {
+      type: Date, required: true, cast: false,
+      validate: value => Number.isFinite(value.getTime()),
+    },
+    // Private, optional evidence for a never-started checkout being returned.
+    releaseKey: {
+      type: String, cast: false, default: undefined, transform: () => undefined,
+      validate: v => typeof v === "string" && /^[0-9a-f]{64}$/.test(v),
+    },
+  },
+  { _id: false, id: false, strict: "throw" },
+);
+
+const failureKey = /^[0-9a-f]{64}$/;
+const failureReceiptSchema = new mongoose.Schema(
+  {
+    cycleId: { type: mongoose.Schema.Types.ObjectId, required: true, cast: false },
+    bodyKey: { type: String, required: true, cast: false, match: failureKey },
+    // File 25 returns null when the signed event has no payment ID.
+    attemptKey: { type: String, cast: false, default: null, match: failureKey },
+    recoveryKey: { type: String, cast: false, match: failureKey, default: undefined },
+    state: {
+      type: String, required: true, cast: false,
+      enum: ["pending", "done", "review"],
+    },
+  },
+  { _id: false, id: false, strict: "throw" },
+);
+
+function validFailureReceipts(rows) {
+  if (!Array.isArray(rows) || rows.length > PAYMENT_FAILURE_RECEIPT_LIMIT)
+    return false;
+  const bodies = new Set();
+  const attempts = new Set();
+  for (const row of rows) {
+    if (!row || bodies.has(row.bodyKey)) return false;
+    bodies.add(row.bodyKey);
+    if (row.attemptKey === null) continue;
+    if (!failureKey.test(row.attemptKey) || attempts.has(row.attemptKey))
+      return false;
+    attempts.add(row.attemptKey);
+  }
+  return true;
+}
 
 const orderSchema = new mongoose.Schema(
   {
@@ -59,6 +160,78 @@ const orderSchema = new mongoose.Schema(
       },
     },
 
+    // Sequential GST tax-invoice number (e.g. SW/26-27/00001), assigned once when payment is confirmed.
+    // Legacy orders keep only invoiceNumber above.
+    taxInvoiceNumber: { type: String, unique: true, sparse: true },
+
+    tax: { type: taxSchema, default: undefined },
+
+    // Set-based lines are HELD (deducted) when the order is placed so two customers can never
+    // buy the same last sets. The hold is released on payment failure, cancellation or expiry.
+    setStockReserved: { type: Boolean, default: false },
+    setReservedUntil: { type: Date },
+
+    // Keep the latest hold identity separate from its expiry and journal ID.
+    // Leave both paths absent on existing orders until explicitly populated.
+    setReservation: {
+      type: reservationSchema,
+      default: undefined,
+      select: false,
+      transform: () => undefined,
+      validate: value => value !== null,
+    },
+    // Writers must guard the prior history and limit in the atomic update.
+    // Array validators alone do not protect $push or raw collection writes.
+    paymentFailureReceipts: {
+      type: [failureReceiptSchema],
+      default: undefined,
+      select: false,
+      transform: () => undefined,
+      set(value) {
+        if (value !== undefined && !Array.isArray(value))
+          throw new TypeError("Expected an array of payment failure receipts.");
+        return value;
+      },
+      validate: {
+        validator: validFailureReceipts,
+        message: "Invalid, repeated or excessive payment failure receipts.",
+      },
+    },
+    // Set lines that could not be deducted at payment time (flagged for a human); never restored on cancel.
+    stockShortLines: { type: [String], default: [] },
+
+    // Customer-provided GST details for the invoice. Empty gstin => the invoice prints "URP".
+    customerGst: {
+      gstin: { type: String, default: "" },
+      legalName: { type: String, default: "", trim: true },
+      registeredAddress: { type: String, default: "", trim: true },
+    },
+
+    // Shipping charged on this order (decided server-side) and how it was decided.
+    shipping: {
+      method: {
+        type: String,
+        enum: ["none", "rate", "quote"],
+        default: "none",
+      },
+      charge: { type: Number, default: 0 },
+      currency: { type: String, default: "INR" },
+      estimatedDays: { type: String, default: "" },
+      totalWeightKg: { type: Number, default: 0 },
+      chargeableKg: { type: Number, default: 0 },
+      rateKey: { type: String, default: "" },
+      rateName: { type: String, default: "" },
+      baseCharge: { type: Number, default: 0 },
+      perKgCharge: { type: Number, default: 0 },
+      quoteId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "ShippingQuote",
+        default: undefined,
+      },
+      quoteCurrency: { type: String, default: "" },
+      quoteAmount: { type: Number, default: 0 },
+    },
+
     shippingAddress: {
       addressLine1: { type: String, required: true, trim: true },
       addressLine2: { type: String, default: "", trim: true },
@@ -85,14 +258,47 @@ const orderSchema = new mongoose.Schema(
       enum: ["pending", "paid", "failed"],
       default: "pending",
     },
+    // cfOrderId = id of the CURRENT Cashfree order (first attempt = orderNumber; retry = "<orderNumber>-R<n>").
     cfOrderId: { type: String, default: "" },
+    paymentAttempt: { type: Number, default: 0 },
     paymentSessionId: { type: String, default: "" },
     cfPaymentId: { type: String, default: "" },
+    // What the customer actually paid (can be their own currency); the order itself stays in INR.
+    cfPaymentCurrency: { type: String, default: "" },
+    cfPaymentAmount: { type: Number },
+    cfInternational: { type: Boolean },
     paidAt: { type: Date, default: null },
     // Stock is only decremented once, at the moment payment is confirmed.
     // This flag makes that step idempotent even if the webhook fires twice.
     stockDeducted: { type: Boolean, default: false },
+    stockRestored: { type: Boolean, default: false },
 
+    // Internal reference to the current or most recent recovery operation.
+    // Keep the last ID after completion. Replace it conditionally on the next operation.
+    stockRecoveryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "StockRecovery",
+      default: undefined,
+      select: false,
+      validate: {
+        validator: (value) => value !== null,
+        message: "Omit stockRecoveryId when there is no recovery reference.",
+      },
+    },
+
+    paidReturnKey: {
+      type: String, default: undefined, select: false, cast: false,
+      validate: {
+        validator: v => typeof v === "string" && /^[a-f0-9]{64}$/.test(v),
+        message: "Invalid paid stock return key.",
+      },
+    },
+    pendingAdminNotices: {
+      type: [String], select: false, default: undefined, transform: () => undefined,
+    },
+    refundRequired: { type: Boolean, default: false },
+    paymentIssue: { type: String, default: "" },
+    duplicatePaymentIds: { type: [String], default: [] },
     status: {
       type: String,
       enum: [
@@ -110,12 +316,24 @@ const orderSchema = new mongoose.Schema(
     awbNumber: { type: String, default: "" },
     courierPartner: { type: String, default: "DTDC" },
     adminNotes: { type: String, default: "" },
+
+    // Zoho Inventory sync (see services/zohoSyncService.js).
+    // After a PAID order deducts website stock, the same quantity is pushed to
+    // Zoho as a negative "inventory adjustment" so both systems stay equal.
+    zohoPushed: { type: Boolean, default: false }, // true = Zoho already updated
+    zohoAdjustmentId: { type: String, default: "" }, // id of the adjustment in Zoho
+    zohoPushError: { type: String, default: "" }, // last failure (retried on next sync)
+    // true = Zoho call failed AMBIGUOUSLY (timeout/5xx): NOT auto-retried; admin must check Zoho.
+    zohoNeedsReview: { type: Boolean, default: false },
+    zohoPushLockedAt: { type: Date, default: null }, // prevents double push
   },
   { timestamps: true },
 );
 
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ status: 1 });
+orderSchema.index({ cfOrderId: 1 });
+orderSchema.index({ paymentStatus: 1, status: 1, createdAt: 1 });
 
 export const ORDER_CONSTANTS = { SET_SIZE, MIN_SETS, MIN_PIECES };
 

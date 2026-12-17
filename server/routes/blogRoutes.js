@@ -22,7 +22,8 @@ const router = express.Router();
 router.get("/", getAllBlogs);
 router.get("/categories", getCategories);
 router.get("/admin/list", requireAdmin, getAdminBlogs);
-router.get("/:slug", getBlogBySlug);
+router.get("/:slug", (req, res, next) =>
+  req.query.preview === "true" ? requireAdmin(req, res, next) : next(), getBlogBySlug);
 
 // Admin routes
 router.post("/categories", requireAdmin, createCategory);

@@ -50,6 +50,16 @@ export const tokenStorage = {
   set(token) {
     if (typeof window === 'undefined') return;
     try {
+      const prior = window.localStorage.getItem(TOKEN_KEY);
+      if (prior && token !== prior) {
+        const owner = (jwt) => {
+          try {
+            const p = JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+            return p.sessionId && JSON.stringify([p.id, p.role, p.sessionId]);
+          } catch { return null; }
+        };
+        if (!owner(prior) || owner(prior) !== owner(token)) tokenStorage.clear();
+      }
       window.localStorage.setItem(TOKEN_KEY, token);
       window.localStorage.setItem(TOKEN_TIMESTAMP_KEY, String(Date.now()));
     } catch {
@@ -63,6 +73,12 @@ export const tokenStorage = {
     try {
       window.localStorage.removeItem(TOKEN_KEY);
       window.localStorage.removeItem(TOKEN_TIMESTAMP_KEY);
+      window.localStorage.removeItem("sanwariyas_user");
+      window.localStorage.removeItem("sanwariyas_cart");
+      window.sessionStorage.removeItem("sanwariyas_buynow");
+      window.sessionStorage.removeItem("sanwariyas_buynow_order");
+      window.sessionStorage.removeItem("sanwariyas_session_verified");
+      window.dispatchEvent(new Event("sanwariyas:session-ended"));
     } catch {
       // ignore
     }

@@ -2,9 +2,16 @@
 "use client";
 
 import { useContext } from "react";
-import { CartContext, computeMoq, SET_SIZE, MIN_SETS, MIN_PIECES } from "@/providers/CartProvider";
+import {
+  CartContext,
+  computeMoq,
+  getItemError,
+  SET_SIZE,
+  MIN_SETS,
+  MIN_PIECES,
+} from "@/providers/CartProvider";
 
-export { computeMoq, SET_SIZE, MIN_SETS, MIN_PIECES };
+export { computeMoq, getItemError, SET_SIZE, MIN_SETS, MIN_PIECES };
 
 export function useCart() {
   const context = useContext(CartContext);

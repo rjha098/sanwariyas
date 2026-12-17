@@ -1,52 +1,70 @@
 // // PURPOSE: All database logic for products lives HERE
-
 // PURPOSE: All database logic for products lives HERE
+//FILE:  ->>   server/services/productService.js
 
 import Product from "../models/Product.js";
 import slugify from "slugify";
 import fs from "fs/promises";
 import path from "path";
 import mongoose from "mongoose";
+import { deleteByUrls } from "./r2Service.js";
+import { reserveImport, retainImportImage } from "./importGuard.js";
+import StockRecovery from "../models/StockRecovery.js";
+import { productConflict, productWriteFilter } from "./stockWriteGuard.js";
+import { logMovement } from "./inventoryService.js";
+import Order from "../models/Order.js";
+import { isStockMasterZoho } from "./zohoService.js";
 
 // Fetch products with optional filters and pagination
 // Default: page 1, 12 products per page
 
-const getAllProducts = async ({ category, featured, page = 1, limit = 12 }) => {
-  // Start with: only show products that are in stock
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const getAllProducts = async ({
+  category,
+  featured,
+  fabric,
+  search,
+  page = 1,
+  limit = 12,
+}) => {
+  // Only "isAvailable" hides a product (stock 0 does NOT).
   const query = { isAvailable: true };
-  // If category filter sent, add it to the query
-  if (category) query.category = category;
-  // If featured=true sent, only show featured products
-  // String 'true' not Boolean — URL params are always strings
+  if (category && typeof category === "string") query.category = category;
+  if (fabric && typeof fabric === "string" && fabric.toLowerCase() !== "all") {
+    query.fabric = {
+      $regex: escapeRegex(fabric.trim().slice(0, 60)),
+      $options: "i",
+    };
+  }
+  if (search && typeof search === "string" && search.trim()) {
+    const safe = escapeRegex(search.trim().slice(0, 80));
+    query.$or = [
+      { name: { $regex: safe, $options: "i" } },
+      { category: { $regex: safe, $options: "i" } },
+      { tags: { $regex: safe, $options: "i" } },
+    ];
+  }
   if (featured === "true") query.isFeatured = true;
 
-  // PAGINATION math:
-  // Page 1 → skip 0  (show products 1–12)
-  // Page 2 → skip 12 (show products 13–24)
-  // Page 3 → skip 24 (show products 25–36)
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(60, Math.max(1, parseInt(limit, 10) || 12));
+  const skip = (pageNum - 1) * limitNum;
 
-  const skip = (parseInt(page) - 1) * parseInt(limit);
-  // Count matching products — needed to calculate total pages
-  // countDocuments is fast — only counts, doesn't fetch data
   const total = await Product.countDocuments(query);
   const products = await Product.find(query)
-    // Sort: featured products first, then newest first
     .sort({ isFeatured: -1, createdAt: -1 })
-    // Skip products from previous pages
     .skip(skip)
-    // Only return this many products
-    .limit(parseInt(limit))
-    // .lean() = return plain JS object, not Mongoose document
-    // Faster and uses less memory
+    .limit(limitNum)
     .lean();
 
   return {
     products,
     pagination: {
       total,
-      page: parseInt(page),
-      limit: parseInt(limit),
-      pages: Math.ceil(total / parseInt(limit)),
+      page: pageNum,
+      limit: limitNum,
+      pages: Math.ceil(total / limitNum),
     },
   };
 };
@@ -87,28 +105,31 @@ const getAdminProducts = async ({
   }
 
   if (search) {
+    const safe = escapeRegex(String(search).slice(0, 80));
     query.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { category: { $regex: search, $options: "i" } },
-      { slug: { $regex: search, $options: "i" } },
+      { name: { $regex: safe, $options: "i" } },
+      { category: { $regex: safe, $options: "i" } },
+      { slug: { $regex: safe, $options: "i" } },
     ];
   }
 
-  const skip = (parseInt(page) - 1) * parseInt(limit);
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+  const skip = (pageNum - 1) * limitNum;
   const total = await Product.countDocuments(query);
   const products = await Product.find(query)
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: -1, _id: -1 })
     .skip(skip)
-    .limit(parseInt(limit))
+    .limit(limitNum)
     .lean();
 
   return {
     products,
     pagination: {
       total,
-      page: parseInt(page),
-      limit: parseInt(limit),
-      pages: Math.ceil(total / parseInt(limit)),
+      page: pageNum,
+      limit: limitNum,
+      pages: Math.ceil(total / limitNum),
     },
   };
 };
@@ -197,7 +218,27 @@ const normalizeProductPayload = (payload = {}, { isUpdate = false } = {}) => {
 
     metaTitle: cleanString(payload.metaTitle),
     metaDescription: cleanString(payload.metaDescription),
-    //  Stock Ready Architecture — optional; blank/undefined = stock not tracked (unlimited), same as before
+    weightGrams:
+      payload.weightGrams === undefined
+        ? undefined
+        : payload.weightGrams === "" || payload.weightGrams === null
+          ? null
+          : cleanNumber(payload.weightGrams, null),
+    dispatchEligible:
+      typeof payload.dispatchEligible === "undefined"
+        ? undefined
+        : typeof payload.dispatchEligible === "boolean"
+          ? payload.dispatchEligible
+          : payload.dispatchEligible === "true",
+    hsnCode: cleanString(payload.hsnCode) || undefined,
+    gstRate:
+      payload.gstRate === "" ||
+      payload.gstRate === null ||
+      typeof payload.gstRate === "undefined"
+        ? undefined
+        : cleanNumber(payload.gstRate, undefined),
+    sku: cleanString(payload.sku).toUpperCase() || undefined,
+    lowStockThreshold: cleanNumber(payload.lowStockThreshold, undefined), //  Stock Ready Architecture — optional; blank/undefined = stock not tracked (unlimited), same as before
     stock:
       payload.stock === "" ||
       payload.stock === null ||
@@ -209,6 +250,12 @@ const normalizeProductPayload = (payload = {}, { isUpdate = false } = {}) => {
   };
 
   if (isUpdate) {
+    // On update ONLY change what the caller actually sent.
+    for (const key of Object.keys(data)) {
+      if (payload[key] === undefined) delete data[key];
+    }
+    if (!cleanString(payload.slug)) delete data.slug;
+    if (!cleanString(payload.category)) delete data.category;
     Object.keys(data).forEach((key) => {
       if (typeof data[key] === "undefined") delete data[key];
     });
@@ -225,24 +272,182 @@ const ensureValidProduct = async (data, currentId = null) => {
   if (typeof data.price !== "number" || data.price < 0)
     throw new Error("Valid price is required");
 
+  if (data.sku) {
+    if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(data.sku))
+      throw new Error(
+        "SKU may only contain letters, numbers, . _ - (max 40, no spaces)",
+      );
+    const skuOwner = await Product.findOne({ sku: data.sku })
+      .select("_id")
+      .lean();
+    if (skuOwner && String(skuOwner._id) !== String(currentId))
+      throw new Error("A product with this SKU already exists");
+  }
+  if (typeof data.lowStockThreshold === "number" && data.lowStockThreshold < 0)
+    throw new Error("Low-stock threshold cannot be negative");
+
   const existing = await Product.findOne({ slug: data.slug });
+
   if (existing && String(existing._id) !== String(currentId)) {
     throw new Error("A product with this slug already exists");
   }
 };
 
-const createProduct = async (payload) => {
+const productWrite = { writeConcern: { w: "majority", j: true } };
+const productSnapshot = id => Product.findById(id)
+  .select("+stockVersion +stockReceipt").read("primary").readConcern("majority").lean();
+
+function visibleProduct(doc) {
+  const row = doc.toObject();
+  delete row.stockVersion;
+  delete row.stockReceipt;
+  return row;
+}
+
+function validatePieceInput(data, raw) {
+  if (!Object.hasOwn(data, "stock") || raw === undefined || raw === null || raw === "") return;
+  if ((typeof raw !== "number" &&
+       (typeof raw !== "string" || !/^\d+(?:\.0+)?$/.test(raw.trim()))) ||
+      !Number.isSafeInteger(data.stock) || data.stock < 0)
+    throw Object.assign(new Error("Stock must be a non-negative whole number."), { statusCode: 400 });
+}
+
+const createProduct = async (payload, actor = "admin") => {
   const data = normalizeProductPayload(payload);
+  validatePieceInput(data, payload?.stock);
+  if (isStockMasterZoho() && data.sku && data.stock > 0)
+    throw Object.assign(new Error("Stock for this SKU is managed by Zoho. Start at zero and sync."),
+      { statusCode: 409 });
   await ensureValidProduct(data);
-  const product = await Product.create(data);
-  return product.toObject();
+  if (data.stock != null) data.stockVersion = 1;
+  const product = await new Product(data).save(productWrite);
+  if (data.stock != null)
+    await logMovement({ product, type: "manual_set", before: null, after: data.stock,
+      actor, note: "Product created" });
+  return visibleProduct(product);
 };
 
-const updateProduct = async (id, payload) => {
-  const existing = await Product.findById(id);
-  if (!existing) throw new Error("Product not found");
+// const updateProduct = async (id, payload) => {
+//   const existing = await Product.findById(id);
+//   if (!existing) throw new Error("Product not found");
 
+//   const data = normalizeProductPayload(payload, { isUpdate: true });
+//   const merged = {
+//     ...existing.toObject(),
+//     ...data,
+//   };
+
+//   await ensureValidProduct(merged, id);
+
+//   Object.assign(existing, data);
+//   await existing.save();
+//   return existing.toObject();
+// };
+
+// const deleteProduct = async (id) => {
+//   // 1.find  forstly   product   that is  for    the  getting  the   image  link
+
+//   const product = await Product.findById(id);
+
+//   if (!product) throw new Error("Product not found");
+
+//   // 2.delete  the  product  from  the  database
+//   await Product.findByIdAndDelete(id);
+
+//   // 3. collect  the  image  path
+//   const imagesToDelete = new Set();
+
+//   if (product.image && product.image.startsWith("/uploads/")) {
+//     imagesToDelete.add(product.image);
+//   }
+
+//   if (product.images && Array.isArray(product.images)) {
+//     product.images.forEach((img) => {
+//       if (img && img.startsWith("/uploads/")) {
+//         imagesToDelete.add(img);
+//       }
+//     });
+//   }
+
+//   // 3b. images stored on Cloudflare R2 (bulk import) — best effort, never throws
+//   await deleteByUrls(
+//     [product.image, ...(product.images || [])].filter(Boolean),
+//   );
+
+//   // 4.delete  the  physical  file  from  the   server
+//   for (const imgUrl of imagesToDelete) {
+//     try {
+//       const filePath = path.join(process.cwd(), imgUrl.replace(/^\//, ""));
+//       await fs.unlink(filePath);
+//       // console.log(`Successfully deleted physical file: ${filePath}`);
+//     } catch (error) {
+//       // console.log(`Could not delete file ${imgUrl}. Error: ${error.message}`);
+//     }
+//   }
+
+//   return { deleted: true };
+// };
+
+// ── Image cleanup (safe) ─────────────────────────────────────────────────────
+// A file is removed ONLY if no other product AND no order snapshot still uses it.
+const isLocalUpload = (url) =>
+  typeof url === "string" && url.startsWith("/uploads/");
+
+const removeLocalFile = async (url) => {
+  try {
+    const uploadsRoot = path.resolve(process.cwd(), "uploads");
+    const filePath = path.resolve(process.cwd(), url.replace(/^\/+/, ""));
+    if (!filePath.startsWith(uploadsRoot + path.sep)) return; // path-traversal guard
+    await fs.unlink(filePath);
+  } catch {
+    /* already gone — fine */
+  }
+};
+
+export const cleanupUnreferencedImages = async (urls = []) => {
+  const unique = [
+    ...new Set(urls.filter((u) => typeof u === "string" && u.trim())),
+  ];
+  for (const url of unique) {
+    try {
+      const [usedByProduct, usedByOrder] = await Promise.all([
+        Product.exists({ $or: [{ image: url }, { images: url }] }),
+        Order.exists({ "items.image": url }),
+      ]);
+      if (usedByProduct || usedByOrder) continue;
+      if (isLocalUpload(url)) {
+        if (!await retainImportImage(url)) await removeLocalFile(url);
+      } else await deleteByUrls([url]);
+    } catch (e) {
+      console.warn(
+        "[products] image cleanup skipped for one file:",
+        e?.message,
+      );
+    }
+  }
+};
+
+const collectImages = (p) =>
+  [p?.image, ...(Array.isArray(p?.images) ? p.images : [])].filter(Boolean);
+
+const updateProduct = async (id, payload, actor = "admin") => {
+  const before = await productSnapshot(id);
+  if (!before) throw new Error("Product not found");
+  const guard = productWriteFilter(before);
+  const existing = Product.hydrate(before, null, { defaults: false });
   const data = normalizeProductPayload(payload, { isUpdate: true });
+  if (before.setConfigs?.length ||
+      (isStockMasterZoho() && (before.sku || data.sku || before.zohoItemId)))
+    delete data.stock;
+  validatePieceInput(data, payload?.stock);
+  const previous = before.stock ?? null;
+  const changed = Object.hasOwn(data, "stock") && data.stock !== previous;
+  if (changed) {
+    if (payload.updatedAt !== undefined &&
+        +new Date(payload.updatedAt) !== +before.updatedAt) throw productConflict();
+    data.stockVersion = (before.stockVersion ?? 0) + 1;
+  } else delete data.stock;
+
   const merged = {
     ...existing.toObject(),
     ...data,
@@ -250,46 +455,64 @@ const updateProduct = async (id, payload) => {
 
   await ensureValidProduct(merged, id);
 
+  const oldImages = collectImages(existing.toObject());
   Object.assign(existing, data);
-  await existing.save();
-  return existing.toObject();
+  // Mongoose adds this predicate to the same update that saves the document.
+  existing.$where = existing.$where ? { $and: [existing.$where, guard] } : guard;
+  try {
+    await existing.save(productWrite);
+  } catch (error) {
+    if (error.name === "DocumentNotFoundError" || error.name === "VersionError")
+      throw productConflict();
+    throw error;
+  }
+  if (changed)
+    await logMovement({ product: existing, type: "manual_set", before: previous,
+      after: data.stock, actor, note: "Product edited" });
+
+  const keep = new Set(collectImages(existing.toObject()));
+  await cleanupUnreferencedImages(oldImages.filter((u) => !keep.has(u)));
+
+  return visibleProduct(existing);
 };
 
 const deleteProduct = async (id) => {
-  // 1.find  forstly   product   that is  for    the  getting  the   image  link
+  if (!mongoose.isValidObjectId(id)) throw new Error("Product not found");
+  const lease = await reserveImport("product-delete");
+  let product;
+  try {
+    product = await productSnapshot(id);
+    if (!product) throw new Error("Product not found");
+    const inFlight = await Order.exists({
+      "items.product": product._id,
+      $or: [
+        { status: "pending", paymentStatus: "pending" },
+        { paymentStatus: "paid", status: { $in: ["pending", "confirmed", "processing", "shipped"] } },
+        { status: "pending", stockRecoveryId: { $exists: true }, setReservedUntil: { $type: "date" } },
+        { status: "cancelled", paymentStatus: "paid", stockDeducted: true, stockRestored: { $ne: true } },
+        { setStockReserved: true, stockRestored: { $ne: true }, status: { $ne: "delivered" } },
+        { "paymentFailureReceipts.state": "pending" },
+        { "setReservation.releaseKey": { $exists: true } },
+        { paidReturnKey: { $exists: true } },
+      ],
+    }).read("primary").readConcern("majority");
+    if (inFlight || await StockRecovery.exists({
+      "lines.product": product._id, completedAt: null,
+    }).read("primary").readConcern("majority"))
+      throw Object.assign(new Error(
+        "An active order or stock return still needs this product. Mark it unavailable instead."
+      ), { statusCode: 409 });
 
-  const product = await Product.findById(id);
-
-  if (!product) throw new Error("Product not found");
-
-  // 2.delete  the  product  from  the  database
-  await Product.findByIdAndDelete(id);
-
-  // 3. collect  the  image  path
-  const imagesToDelete = new Set();
-
-  if (product.image && product.image.startsWith("/uploads/")) {
-    imagesToDelete.add(product.image);
+    const until = await lease.guard().catch(() => { throw productConflict(); });
+    if (!(until instanceof Date)) throw productConflict();
+    const result = await Product.collection.deleteOne({
+      _id: product._id, ...productWriteFilter(product, until),
+    }, productWrite);
+    if (!result.acknowledged || result.deletedCount !== 1) throw productConflict();
+  } finally {
+    await lease.release();
   }
-
-  if (product.images && Array.isArray(product.images)) {
-    product.images.forEach((img) => {
-      if (img && img.startsWith("/uploads/")) {
-        imagesToDelete.add(img);
-      }
-    });
-  }
-
-  // 4.delete  the  physical  file  from  the   server
-  for (const imgUrl of imagesToDelete) {
-    try {
-      const filePath = path.join(process.cwd(), imgUrl.replace(/^\//, ""));
-      await fs.unlink(filePath);
-      // console.log(`Successfully deleted physical file: ${filePath}`);
-    } catch (error) {
-      // console.log(`Could not delete file ${imgUrl}. Error: ${error.message}`);
-    }
-  }
+  await cleanupUnreferencedImages(collectImages(product));
 
   return { deleted: true };
 };

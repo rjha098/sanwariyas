@@ -36,6 +36,13 @@ import {
   setPasswordVerify,
   setPasswordConfirm,
 } from "../controllers/passwordSetController.js";
+import {
+  listAddresses,
+  createAddress,
+  updateAddress,
+  deleteAddress,
+  makeDefaultAddress,
+} from "../controllers/addressController.js";
 import { requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
 import { validateSignup } from "../middlewares/validateSignup.js";
 
@@ -75,6 +82,13 @@ router.post("/reset-password", resetPassword);
 router.get("/me", requireAuth, getMe);
 router.put("/profile", requireAuth, updateProfile);
 router.delete("/delete-account", requireAuth, deleteAccount);
+
+// Saved delivery addresses (always scoped to the signed-in user)
+router.get("/addresses", requireAuth, listAddresses);
+router.post("/addresses", requireAuth, createAddress);
+router.put("/addresses/:addressId", requireAuth, updateAddress);
+router.delete("/addresses/:addressId", requireAuth, deleteAddress);
+router.patch("/addresses/:addressId/default", requireAuth, makeDefaultAddress);
 
 // Online Status Routes
 router.post("/heartbeat", requireAuth, heartbeat);

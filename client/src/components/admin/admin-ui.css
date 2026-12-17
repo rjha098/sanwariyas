@@ -1,0 +1,64 @@
+/* FILE: client/src/components/admin/admin-ui.css
+   Admin panel polish (SANWARIYAS design system).
+   Purely additive and scoped to .admin-wrapper. It targets elements and ARIA
+   labels, NOT the Tailwind class names that the admin dark mode (globals.css)
+   depends on, so light and dark mode both keep working. */
+
+/* Smooth, consistent interaction feedback */
+.admin-wrapper button,
+.admin-wrapper a,
+.admin-wrapper input,
+.admin-wrapper select,
+.admin-wrapper textarea {
+  transition: background-color 0.25s var(--sw-ease), color 0.25s var(--sw-ease),
+    border-color 0.25s var(--sw-ease), box-shadow 0.25s var(--sw-ease), opacity 0.25s var(--sw-ease);
+}
+.admin-wrapper button:active:not(:disabled) { transform: scale(0.98); }
+.admin-wrapper button:disabled { cursor: not-allowed; }
+
+/* Soft gold focus ring on every control (keyboard + pointer) */
+.admin-wrapper :is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--sw-gold);
+  box-shadow: 0 0 0 3px rgba(198, 165, 107, 0.28);
+}
+.admin-wrapper :is(button, a, [role="button"]):focus-visible {
+  outline: 2px solid var(--sw-gold);
+  outline-offset: 2px;
+}
+
+/* Tables: readable headers, gentle row hover, scrollable on small screens */
+.admin-wrapper table { border-collapse: collapse; }
+.admin-wrapper thead th { white-space: nowrap; font-weight: 500; }
+.admin-wrapper tbody tr { transition: background-color 0.2s var(--sw-ease); }
+.admin-wrapper:not(.dark) tbody tr:hover { background: rgba(237, 227, 211, 0.5); }
+.admin-wrapper.dark tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+.admin-wrapper tbody td { vertical-align: middle; }
+
+/* Status / feature pills inside tables become soft rounded badges */
+.admin-wrapper table td span[class*="uppercase"][class*="border"] { border-radius: 999px; padding-left: 10px; padding-right: 10px; }
+
+/* Row actions: clear hover states for the common Edit / Delete buttons */
+.admin-wrapper:not(.dark) button[aria-label^="Edit product"]:hover:not(:disabled) { background: var(--sw-brown); color: var(--sw-cream); }
+.admin-wrapper:not(.dark) button[aria-label^="Delete product"]:hover:not(:disabled) { background: #8F2D2D; border-color: #8F2D2D; color: #fff; }
+
+/* Pagination buttons */
+.admin-wrapper nav[aria-label$="pagination"] button { border-radius: 6px; }
+.admin-wrapper:not(.dark) nav[aria-label$="pagination"] button:not([aria-current="page"]):hover { background: var(--sw-beige); }
+
+/* Product thumbnails in tables */
+.admin-wrapper table img { border-radius: 8px; }
+
+/* Page content fades in (respects reduced motion) */
+.admin-wrapper main { animation: swFadeIn 0.4s var(--sw-ease) both; }
+
+/* Phones: keep wide admin tables scrollable, give controls a comfortable tap size */
+@media (max-width: 767px) {
+  .admin-wrapper :is(input, select):not([type="checkbox"]):not([type="radio"]):not([type="file"]) { font-size: 16px; min-height: 42px; }
+  .admin-wrapper .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-wrapper main { animation: none; }
+  .admin-wrapper button, .admin-wrapper a, .admin-wrapper input, .admin-wrapper select, .admin-wrapper textarea, .admin-wrapper tbody tr { transition: none; }
+  .admin-wrapper button:active:not(:disabled) { transform: none; }
+}
