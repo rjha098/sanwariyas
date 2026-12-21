@@ -125,11 +125,11 @@ function WeaveTexture({ opacity = 0.03, size = 14 }) {
 function SectionHeader({ eyebrow, title, subtitle }) {
   return (
     <div className="text-center mb-10 md:mb-14">
-      <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-[#BE6E5B] font-bold mb-4">
+      <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
         {eyebrow}
       </p>
       <h2
-        className={`${cormorant.className} text-4xl md:text-5xl lg:text-6xl font-bold text-[#7A3D2A] mb-6 leading-tight`}
+        className={`${cormorant.className} text-4xl md:text-5xl lg:text-6xl font-bold text-brand-rust mb-6 leading-tight`}
       >
         {title}
       </h2>
@@ -137,14 +137,14 @@ function SectionHeader({ eyebrow, title, subtitle }) {
         aria-hidden="true"
         className="flex items-center justify-center gap-4 mb-8"
       >
-        <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-        <span className="text-[#BE6E5B] text-xl">✦</span>
-        <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+        <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
+        <span className="text-brand-terracotta text-xl">✦</span>
+        <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
       </div>
 
       {subtitle && (
         <p
-          className={`${cormorant.className} italic text-lg md:text-xl text-[#a07f61] max-w-2xl mx-auto leading-relaxed font-medium`}
+          className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-2xl mx-auto leading-relaxed font-medium`}
         >
           {subtitle}
         </p>
@@ -158,11 +158,11 @@ export default function AboutPage() {
     <>
       {/* <Navbar /> */}
 
-      <main id="main-content" className="bg-[#FDF7F2]">
+      <main id="main-content" className="bg-brand-blush">
         {/* ── 1. HERO ("Where It Started") ── */}
         <section
           aria-label="About SANWARIYAS"
-          className="relative overflow-hidden pt-40 pb-32 bg-gradient-to-br from-[#FDF7F2] via-[#F5E8D8] to-[#F2D9C3]"
+          className="relative overflow-hidden pt-40 pb-32 bg-gradient-to-br from-brand-blush via-[#F5E8D8] to-brand-peach"
         >
           <WeaveTexture opacity={0.035} size={16} />
           <div
@@ -175,7 +175,7 @@ export default function AboutPage() {
           />
           <div
             aria-hidden="true"
-            className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+            className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
           />
 
           <div
@@ -184,7 +184,7 @@ export default function AboutPage() {
           >
             <span
               style={{ fontFamily: "Georgia, serif" }}
-              className="text-[12rem] md:text-[25rem] font-bold text-[#7A3D2A]/[0.03] tracking-tighter leading-none"
+              className="text-[12rem] md:text-[25rem] font-bold text-brand-rust/[0.03] tracking-tighter leading-none"
             >
               S
             </span>
@@ -192,9 +192,9 @@ export default function AboutPage() {
 
           <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
             <h1
-              className={`${cormorant.className} text-5xl md:text-7xl font-bold text-[#7A3D2A] leading-tight mb-8`}
+              className={`${cormorant.className} text-5xl md:text-7xl font-bold text-brand-rust leading-tight mb-8`}
             >
-              About <em className="italic text-[#BE6E5B]">SANWARIYAS</em>
+              About <em className="italic text-brand-terracotta">SANWARIYAS</em>
               <span className="sr-only">
                 {" "}
                 – Jaipur Ethnic Wear Manufacturer & Wholesale Kurti Supplier
@@ -205,22 +205,22 @@ export default function AboutPage() {
               aria-hidden="true"
               className="flex items-center justify-center gap-6 mb-12"
             >
-              <div className="h-[2px] w-24 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-2xl">✦</span>
-              <div className="h-[2px] w-24 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-24 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-2xl">✦</span>
+              <div className="h-[2px] w-24 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.65em] uppercase text-[#BE6E5B] font-extrabold mb-6">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.65em] uppercase text-brand-terracotta font-extrabold mb-6">
               Where It Started
             </p>
 
             <p
-              className={`${cormorant.className} italic text-xl md:text-2xl text-[#a07f61] max-w-3xl mx-auto mb-8 leading-relaxed font-medium`}
+              className={`${cormorant.className} italic text-xl md:text-2xl text-brand-tan max-w-3xl mx-auto mb-8 leading-relaxed font-medium`}
             >
               A Story Stitched with Tradition, Quality, and Trust.
             </p>
             <div
-              className={`${cormorant.className} italic text-lg md:text-xl text-[#a07f61] max-w-4xl mx-auto mb-16 leading-relaxed font-medium space-y-6 text-center`}
+              className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-4xl mx-auto mb-16 leading-relaxed font-medium space-y-6 text-center`}
             >
               <p>
                 Sanganer has always known how to make cloth speak. Long before
@@ -251,15 +251,15 @@ export default function AboutPage() {
         {/* ── 2. MANUFACTURING ("The Craft Behind the Catalogue") ── */}
         <section
           aria-labelledby="manufacturing-heading"
-          className="relative overflow-hidden bg-gradient-to-br from-[#FDF7F2] to-[#F2D9C3] py-24 md:py-28"
+          className="relative overflow-hidden bg-gradient-to-br from-brand-blush to-brand-peach py-24 md:py-28"
         >
           <div
             aria-hidden="true"
-            className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+            className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
           />
           <div
             aria-hidden="true"
-            className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+            className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
           />
           <WeaveTexture opacity={0.045} size={40} />
 
@@ -271,7 +271,7 @@ export default function AboutPage() {
             />
 
             <div
-              className={`${cormorant.className} italic text-lg md:text-xl text-[#a07f61] max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center mt-8`}
+              className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center mt-8`}
             >
               <p>
                 Every SANWARIYAS garment - whether a Kurti, Suit, Anarkali,
@@ -289,7 +289,7 @@ export default function AboutPage() {
               <p>
                 Today, our garments are trusted across more than 50 countries,
                 yet the philosophy remains unchanged.{" "}
-                <strong className="text-[#7A3D2A] font-bold block mt-3">
+                <strong className="text-brand-rust font-bold block mt-3">
                   "Every piece is crafted with the same care, attention, and
                   commitment to quality that shaped our very first workshop."
                 </strong>
@@ -301,12 +301,12 @@ export default function AboutPage() {
                 dashed thread-dividers between each figure, so it reads as
                 one measured statement instead of a generic stat-card grid. */}
 
-            <div className="mt-16 relative rounded-2xl border border-[#BE6E5B]/20 bg-white/50 backdrop-blur-sm overflow-hidden">
+            <div className="mt-16 relative rounded-2xl border border-brand-terracotta/20 bg-white/50 backdrop-blur-sm overflow-hidden">
               <div
                 aria-hidden="true"
-                className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-transparent via-[#BE6E5B] to-transparent opacity-60"
+                className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-transparent via-brand-terracotta to-transparent opacity-60"
               />
-              <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 divide-x-0 md:divide-x divide-dashed divide-[#BE6E5B]/25">
+              <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 divide-x-0 md:divide-x divide-dashed divide-brand-terracotta/25">
                 {[
                   { v: "10,000+", l: "Pieces/month" },
                   { v: "4-Step", l: "Quality control" },
@@ -315,15 +315,15 @@ export default function AboutPage() {
                 ].map((s) => (
                   <div
                     key={s.l}
-                    className="relative flex flex-col items-center py-8 px-4 text-center transition-colors duration-500 hover:bg-[#7A3D2A]/[0.04]"
+                    className="relative flex flex-col items-center py-8 px-4 text-center transition-colors duration-500 hover:bg-brand-rust/[0.04]"
                   >
                     <span
                       style={{ fontFamily: "Georgia, serif" }}
-                      className="text-3xl md:text-4xl font-bold text-[#7A3D2A] mb-2"
+                      className="text-3xl md:text-4xl font-bold text-brand-rust mb-2"
                     >
                       {s.v}
                     </span>
-                    <span className="font-sans text-[9px] md:text-[10px] tracking-[0.3em] uppercase text-[#a07f61] font-bold">
+                    <span className="font-sans text-[9px] md:text-[10px] tracking-[0.3em] uppercase text-brand-tan font-bold">
                       {s.l}
                     </span>
                   </div>
@@ -339,11 +339,11 @@ export default function AboutPage() {
         {/* ── 5. EDITORIAL TIMELINE ("Growing Without Losing the Thread") ── */}
         <section
           aria-labelledby="story-heading"
-          className="relative overflow-hidden bg-[#FDF7F2] py-12 md:py-16"
+          className="relative overflow-hidden bg-brand-blush py-12 md:py-16"
         >
           <div
             aria-hidden="true"
-            className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+            className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
           />
 
           <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -375,7 +375,7 @@ export default function AboutPage() {
                 {TIMELINE.slice(1).map((item) => (
                   <span
                     key={`tick-${item.year}`}
-                    className="block w-[14px] h-[2px] bg-[#BE6E5B]/40 rotate-45"
+                    className="block w-[14px] h-[2px] bg-brand-terracotta/40 rotate-45"
                   />
                 ))}
               </div>
@@ -404,38 +404,38 @@ export default function AboutPage() {
                       <div className="relative mt-2">
                         <div
                           aria-hidden="true"
-                          className="absolute -inset-1.5 rounded-full bg-[#BE6E5B]/15 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+                          className="absolute -inset-1.5 rounded-full bg-brand-terracotta/15 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
                         />
-                        <div className="relative w-[14px] h-[14px] rounded-full bg-[#BE6E5B] ring-4 ring-[#FDF7F2] shadow-[0_0_15px_rgba(190,110,91,0.6)] transition-transform duration-500 group-hover:scale-150" />
+                        <div className="relative w-[14px] h-[14px] rounded-full bg-brand-terracotta ring-4 ring-brand-blush shadow-[0_0_15px_rgba(190,110,91,0.6)] transition-transform duration-500 group-hover:scale-150" />
                       </div>
                       <div className="leading-none">
-                        <span className="font-sans text-[10px] tracking-[0.3em] uppercase text-[#BE6E5B] font-bold block mb-1">
+                        <span className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-terracotta font-bold block mb-1">
                           Phase 0{i + 1}
                         </span>
 
                         <h3
-                          className={`${cormorant.className} text-4xl md:text-5xl font-bold leading-none text-[#7A3D2A] transition-colors duration-500 group-hover:text-[#BE6E5B]`}
+                          className={`${cormorant.className} text-4xl md:text-5xl font-bold leading-none text-brand-rust transition-colors duration-500 group-hover:text-brand-terracotta`}
                         >
                           {item.year}
                         </h3>
                       </div>
                     </div>
 
-                    <div className="md:w-3/4 ml-12 md:ml-0 bg-white/70 backdrop-blur-xl p-4 rounded-2xl border border-[#BE6E5B]/20 shadow-[0_8px_30px_rgba(122,61,42,0.06)] hover:shadow-[0_20px_50px_rgba(122,61,42,0.12)] transition-all duration-500 hover:-translate-y-1 relative overflow-hidden">
+                    <div className="md:w-3/4 ml-12 md:ml-0 bg-white/70 backdrop-blur-xl p-4 rounded-2xl border border-brand-terracotta/20 shadow-[0_8px_30px_rgba(122,61,42,0.06)] hover:shadow-[0_20px_50px_rgba(122,61,42,0.12)] transition-all duration-500 hover:-translate-y-1 relative overflow-hidden">
                       <span
                         aria-hidden="true"
                         style={{ fontFamily: "Georgia, serif" }}
-                        className="absolute -bottom-6 -right-4 text-[6rem] md:text-[7rem] font-bold text-[#7A3D2A]/[0.03] select-none pointer-events-none leading-none transition-transform duration-700 group-hover:scale-110 group-hover:-rotate-3"
+                        className="absolute -bottom-6 -right-4 text-[6rem] md:text-[7rem] font-bold text-brand-rust/[0.03] select-none pointer-events-none leading-none transition-transform duration-700 group-hover:scale-110 group-hover:-rotate-3"
                       >
                         {item.year}
                       </span>
 
                       <h3
-                        className={`${cormorant.className} text-xl md:text-2xl font-bold text-[#7A3D2A] mb-1 relative z-10`}
+                        className={`${cormorant.className} text-xl md:text-2xl font-bold text-brand-rust mb-1 relative z-10`}
                       >
                         {item.title}
                       </h3>
-                      <div className="font-sans text-[13px] md:text-[14px] text-[#a07f61] leading-relaxed font-medium relative z-10">
+                      <div className="font-sans text-[13px] md:text-[14px] text-brand-tan leading-relaxed font-medium relative z-10">
                         {item.desc}
                       </div>
                     </div>
@@ -449,11 +449,11 @@ export default function AboutPage() {
         {/* ── 6. CTA ("More Than a Manufacturer" & "Built for Long-Term Partnerships") ── */}
         <section
           aria-label="Get in touch with SANWARIYAS Wholesale Manufacturer"
-          className="relative overflow-hidden py-24 md:py-28 bg-gradient-to-br from-[#FDF7F2] via-[#F5E8D8] to-[#F2D9C3]"
+          className="relative overflow-hidden py-24 md:py-28 bg-gradient-to-br from-brand-blush via-[#F5E8D8] to-brand-peach"
         >
           <div
             aria-hidden="true"
-            className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+            className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
           />
           <WeaveTexture opacity={0.03} size={20} />
           <div
@@ -466,12 +466,12 @@ export default function AboutPage() {
           />
 
           <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 text-center">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-6">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-6">
               More Than a Manufacturer
             </p>
 
             <div
-              className={`${cormorant.className} italic text-lg md:text-xl text-[#a07f61] leading-relaxed font-medium max-w-4xl mx-auto mb-12 space-y-6 text-center`}
+              className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan leading-relaxed font-medium max-w-4xl mx-auto mb-12 space-y-6 text-center`}
             >
               <p>
                 Over the years, SANWARIYAS has grown from a small workshop in
@@ -486,10 +486,10 @@ export default function AboutPage() {
               </p>
 
               <h2
-                className={`${cormorant.className} not-italic text-4xl md:text-5xl lg:text-6xl font-bold text-[#7A3D2A] mb-8 leading-tight`}
+                className={`${cormorant.className} not-italic text-4xl md:text-5xl lg:text-6xl font-bold text-brand-rust mb-8 leading-tight`}
               >
                 Built for Long-Term{" "}
-                <em className="italic text-[#BE6E5B]">Partnerships</em>
+                <em className="italic text-brand-terracotta">Partnerships</em>
               </h2>
 
               <p>
@@ -505,7 +505,7 @@ export default function AboutPage() {
                 in your journey of growth.
               </p>
 
-              <p className="not-italic text-xl md:text-2xl font-bold text-[#7A3D2A] pt-4">
+              <p className="not-italic text-xl md:text-2xl font-bold text-brand-rust pt-4">
                 Because when your business grows, so does ours.
               </p>
             </div>
@@ -515,7 +515,7 @@ export default function AboutPage() {
                 href="/contact"
                 title="Send a Wholesale Inquiry to Ethnic Wear Manufacturer"
                 aria-label="Send a wholesale inquiry to SANWARIYAS manufacturing support"
-                className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:-translate-y-1 shadow-[0_10px_30px_rgba(122,61,42,0.18)] hover:shadow-[0_15px_40px_rgba(122,61,42,0.28)] bg-gradient-to-r from-[#BE6E5B] to-[#a07f61] text-[#FDF7F2] font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
+                className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:-translate-y-1 shadow-[0_10px_30px_rgba(122,61,42,0.18)] hover:shadow-[0_15px_40px_rgba(122,61,42,0.28)] bg-gradient-to-r from-brand-terracotta to-brand-tan text-brand-blush font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
               >
                 Send an Inquiry <span aria-hidden="true">→</span>
               </Link>
@@ -523,7 +523,7 @@ export default function AboutPage() {
                 href="/lookbook"
                 title="View Wholesale Ethnic Wear Lookbook"
                 aria-label="View SANWARIYAS B2B wholesale lookbook"
-                className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:bg-white/80 bg-white/50 backdrop-blur-sm text-[#7A3D2A] border-2 border-[#BE6E5B]/40 hover:border-[#BE6E5B]/80 font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
+                className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:bg-white/80 bg-white/50 backdrop-blur-sm text-brand-rust border-2 border-brand-terracotta/40 hover:border-brand-terracotta/80 font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
               >
                 View Lookbook <span aria-hidden="true">↗</span>
               </Link>

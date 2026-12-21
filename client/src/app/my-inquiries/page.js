@@ -51,7 +51,7 @@ export default function MyInquiriesPage() {
     return (
       <>
         {/* <Navbar /> */}
-        <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center">
+        <div className="min-h-screen bg-brand-linen flex items-center justify-center">
           <p className="font-sans text-xs tracking-[0.3em] uppercase text-[#70543E]/50">
             Loading...
           </p>
@@ -64,17 +64,17 @@ export default function MyInquiriesPage() {
   return (
     <>
       {/* <Navbar /> */}
-      <main className="min-h-screen bg-[#FAF3E8] pt-8 pb-28 sm:pt-32 sm:pb-20 px-4">
+      <main className="min-h-screen bg-brand-linen pt-8 pb-28 sm:pt-32 sm:pb-20 px-4">
         <div className="max-w-3xl mx-auto">
           {/*  Back to Dashboard button */}
           <button
             onClick={() => router.push("/dashboard")}
-            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-[#70543E] hover:text-[#574325] border-b border-[#70543E] pb-1 transition-colors"
+            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-[#70543E] hover:text-brand-bark border-b border-[#70543E] pb-1 transition-colors"
           >
             ← Back to Dashboard
           </button>
 
-          <h1 className="font-display text-3xl text-[#574325] mb-3">
+          <h1 className="font-display text-3xl text-brand-bark mb-3">
             My Inquiries
           </h1>
 
@@ -83,22 +83,22 @@ export default function MyInquiriesPage() {
             <button
               type="button"
               onClick={() => router.push("/account/security#claim")}
-              className="underline hover:text-[#574325] text-left"
+              className="underline hover:text-brand-bark text-left"
             >
               Add it to this account
             </button>
             <button
               type="button"
               onClick={() => router.push("/account/security")}
-              className="underline hover:text-[#574325] text-left"
+              className="underline hover:text-brand-bark text-left"
             >
               Account security
             </button>
           </div>
 
           {inquiries.length === 0 ? (
-            <div className="text-center py-20 bg-white rounded-xl border border-[#E8D5A3]/40">
-              <p className="font-sans text-sm text-[#a07f61]">
+            <div className="text-center py-20 bg-white rounded-xl border border-brand-sand/40">
+              <p className="font-sans text-sm text-brand-tan">
                 No inquiries yet.
               </p>
             </div>
@@ -118,22 +118,22 @@ export default function MyInquiriesPage() {
                     onClick={() => router.push(`/my-inquiries/${inq._id}`)}
                     className={`cursor-pointer bg-white rounded-xl border p-4 sm:p-5 hover:shadow-md transition-all ${
                       hasUnread
-                        ? "border-[#C9A84C] bg-[#FEF9F0]"
-                        : "border-[#E8D5A3]/40"
+                        ? "border-brand-honey bg-[#FEF9F0]"
+                        : "border-brand-sand/40"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           {hasUnread && (
-                            <span className="w-2 h-2 rounded-full bg-[#C9A84C] flex-shrink-0 animate-pulse" />
+                            <span className="w-2 h-2 rounded-full bg-brand-honey flex-shrink-0 animate-pulse" />
                           )}
-                          <h3 className="font-sans font-semibold text-[#574325] text-sm flex flex-wrap items-center gap-x-2 min-w-0 break-words">
+                          <h3 className="font-sans font-semibold text-brand-bark text-sm flex flex-wrap items-center gap-x-2 min-w-0 break-words">
                             {inq.productCategory ||
                               inq.productName ||
                               "General Inquiry"}
                             {hasUnread && (
-                              <span className="text-[8px] bg-[#C9A84C] text-white px-1.5 py-0.5 rounded-full font-sans font-bold tracking-[0.1em] shadow-sm flex-shrink-0">
+                              <span className="text-[8px] bg-brand-honey text-white px-1.5 py-0.5 rounded-full font-sans font-bold tracking-[0.1em] shadow-sm flex-shrink-0">
                                 NEW
                               </span>
                             )}
@@ -142,7 +142,7 @@ export default function MyInquiriesPage() {
                         <p className="font-sans text-xs text-[#70543E]/70 line-clamp-2 break-words">
                           {inq.message}
                         </p>
-                        <p className="font-sans text-[10px] text-[#a07f61] mt-2">
+                        <p className="font-sans text-[10px] text-brand-tan mt-2">
                           {new Date(inq.createdAt).toLocaleDateString("en-IN", {
                             day: "numeric",
                             month: "short",

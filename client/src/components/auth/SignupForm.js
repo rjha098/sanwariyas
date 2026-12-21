@@ -23,7 +23,7 @@ const inp = "sw-input min-w-0";
 const lbl = "sw-label";
 const btn = "sw-btn sw-btn--primary sw-btn--block";
 const phoneBox =
-  "flex items-stretch w-full min-w-0 border border-[#76543E]/30 rounded-md bg-white text-base sm:text-sm focus-within:border-brand-gold focus-within:ring-2 focus-within:ring-[#C6A56B]/30 transition-all";
+  "flex items-stretch w-full min-w-0 border border-brand-coffee/30 rounded-md bg-white text-base sm:text-sm focus-within:border-brand-gold focus-within:ring-2 focus-within:ring-brand-gold/30 transition-all";
 
 const FIELD_ORDER = [
   "name",

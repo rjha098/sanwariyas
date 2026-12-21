@@ -172,7 +172,8 @@ export default function Navbar() {
         .sw-nav-link:hover .sw-nav-ul,
         .sw-nav-link.active .sw-nav-ul { width: 100%; }
 
-        .sw-cta-btn { transition: all 0.3s ease; }
+        .sw-nav-link { font-weight: 600 !important; }
+.sw-cta-btn { transition: all 0.3s ease; }
         .sw-cta-btn:hover {
           transform: translateY(-2px);
           box-shadow: 0 10px 25px rgba(190,110,91,0.45) !important;
@@ -186,7 +187,7 @@ export default function Navbar() {
           font-weight: 600;
           letter-spacing: 0.14em;
           text-transform: uppercase;
-          color: #a07f61;
+          color: #C07F4A;
           text-decoration: none;
           transition: color 0.3s ease;
           display: flex;
@@ -295,7 +296,7 @@ export default function Navbar() {
                 className="font-display text-2xl tracking-widest"
                 style={{
                   lineHeight: "1",
-                  color: logoHovered ? "#7A3D2A" : "#BE6E5B",
+                  color: logoHovered ? "#AE5C49" : "#C07F4A",
                   transition: "color 0.3s ease",
                 }}
               >
@@ -309,7 +310,7 @@ export default function Navbar() {
                   letterSpacing: "0.28em",
                   textTransform: "uppercase",
                   marginTop: "4px",
-                  color: logoHovered ? "#7A3D2A" : "#BE6E5B",
+                  color: logoHovered ? "#AE5C49" : "#C07F4A",
                   transition: "color 0.3s ease",
                 }}
               >
@@ -357,7 +358,7 @@ export default function Navbar() {
                         background: "none",
                         border: "none",
                         cursor: "pointer",
-                        color: isHovered ? "#BE6E5B" : "#a07f61",
+                        color: isHovered ? "#BE6E5B" : "#C07F4A",
                         transition: "color 0.2s ease",
                         display: "flex",
                         alignItems: "center",
@@ -368,10 +369,10 @@ export default function Navbar() {
                     </button>
 
                     {/* Dropdown Container */}
-                    <div className="absolute top-[40px] left-1/2 -translate-x-1/2 w-max bg-[#FAF3E8] border border-[#E8D5A3] shadow-[0_10px_40px_rgba(87,67,37,0.15)] rounded-xl p-8 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300 transform translate-y-3 group-hover:translate-y-0 z-[100] flex gap-12">
+                    <div className="absolute top-[40px] left-1/2 -translate-x-1/2 w-max bg-brand-linen border border-brand-sand shadow-[0_10px_40px_rgba(87,67,37,0.15)] rounded-xl p-8 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300 transform translate-y-3 group-hover:translate-y-0 z-[100] flex gap-12">
                       {link.columns.map((col, idx) => (
                         <div key={idx} className="flex flex-col min-w-[160px]">
-                          <h3 className="font-sans text-[12px] font-semibold tracking-[0.15em] uppercase text-[#7A3D2A] mb-4 pb-2 border-b border-[#E8D5A3]/50">
+                          <h3 className="font-sans text-[12px] font-semibold tracking-[0.15em] uppercase text-brand-rust mb-4 pb-2 border-b border-brand-sand/50">
                             {col.title}
                           </h3>
                           <ul className="flex flex-col gap-3">
@@ -380,9 +381,9 @@ export default function Navbar() {
                                 <Link
                                   href={sublink.href}
                                   title={sublink.label}
-                                  className="font-sans text-[13px] tracking-[0.08em] text-[#a07f61] hover:text-[#BE6E5B] transition-colors flex items-center gap-2"
+                                  className="font-sans text-[13px] tracking-[0.08em] text-[#C07F4A] hover:text-brand-terracotta transition-colors flex items-center gap-2"
                                 >
-                                  <span className="w-1 h-1 rounded-full bg-[#E8D5A3] block"></span>
+                                  <span className="w-1 h-1 rounded-full bg-brand-sand block"></span>
                                   {sublink.label}
                                 </Link>
                               </li>
@@ -418,7 +419,7 @@ export default function Navbar() {
                       ? "#7A3D2A"
                       : isHovered
                         ? "#BE6E5B"
-                        : "#a07f61",
+                        : "#C07F4A",
                     transition: "color 0.2s ease",
                     display: "flex",
                     alignItems: "center",
@@ -434,7 +435,7 @@ export default function Navbar() {
           {/* AUTH, CTA + HAMBURGER */}
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
             {/* Desktop Auth */}
-            <div className="hidden xl:flex items-center gap-4 mr-2 border-r border-[#BE6E5B]/20 pr-5">
+            <div className="hidden xl:flex items-center gap-4 mr-2 border-r border-brand-terracotta/20 pr-5">
               {isAuthenticated ? (
                 <>
                   <Link
@@ -498,7 +499,7 @@ export default function Navbar() {
                   justifyContent: "center",
                   width: "36px",
                   height: "36px",
-                  color: "#a07f61",
+                  color: "#C07F4A",
                   transition: "color 0.2s ease",
                 }}
               >
@@ -603,7 +604,7 @@ export default function Navbar() {
                   transform: menuOpen
                     ? "rotate(45deg) translateY(8px)"
                     : "none",
-                  background: menuOpen ? "#BE6E5B" : "#a07f61",
+                  background: menuOpen ? "#BE6E5B" : "#C07F4A",
                 }}
               />
               <span
@@ -611,7 +612,7 @@ export default function Navbar() {
                 style={{
                   width: menuOpen ? "0" : "24px",
                   opacity: menuOpen ? 0 : 1,
-                  background: "#a07f61",
+                  background: "#C07F4A",
                 }}
               />
               <span
@@ -621,7 +622,7 @@ export default function Navbar() {
                   transform: menuOpen
                     ? "rotate(-45deg) translateY(-8px)"
                     : "none",
-                  background: menuOpen ? "#BE6E5B" : "#a07f61",
+                  background: menuOpen ? "#BE6E5B" : "#C07F4A",
                 }}
               />
             </button>
@@ -663,7 +664,7 @@ export default function Navbar() {
                         alignItems: "center",
                         justifyContent: "space-between",
                         padding: "16px 0",
-                        color: mobMegaOpen ? "#7A3D2A" : "#a07f61",
+                        color: mobMegaOpen ? "#7A3D2A" : "#C07F4A",
                         fontFamily: "var(--font-jost), sans-serif",
                         fontSize: "14px",
                         fontWeight: mobMegaOpen ? "600" : "500",
@@ -693,9 +694,9 @@ export default function Navbar() {
                       {link.columns.map((col, idx) => (
                         <div
                           key={idx}
-                          className="mb-4 pl-4 border-l border-[#BE6E5B]/20"
+                          className="mb-4 pl-4 border-l border-brand-terracotta/20"
                         >
-                          <h4 className="font-sans text-[#7A3D2A] text-[12px] font-semibold uppercase tracking-[0.16em] mb-2">
+                          <h4 className="font-sans text-brand-rust text-[12px] font-semibold uppercase tracking-[0.16em] mb-2">
                             {col.title}
                           </h4>
                           <div className="flex flex-col gap-3 pl-2">
@@ -705,7 +706,7 @@ export default function Navbar() {
                                 href={sub.href}
                                 title={sub.label}
                                 onClick={() => setMenuOpen(false)}
-                                className="font-sans text-[#a07f61] text-[13px] uppercase tracking-wider hover:text-[#BE6E5B] transition-colors"
+                                className="font-sans text-[#C07F4A] text-[13px] uppercase tracking-wider hover:text-brand-terracotta transition-colors"
                               >
                                 {sub.label}
                               </Link>
@@ -732,7 +733,7 @@ export default function Navbar() {
                     justifyContent: "space-between",
                     padding: "16px 0",
                     borderBottom: "1px solid rgba(190,110,91,0.2)",
-                    color: isActive ? "#7A3D2A" : "#a07f61",
+                    color: isActive ? "#7A3D2A" : "#C07F4A",
                     fontFamily: "var(--font-jost), sans-serif",
                     fontSize: "14px",
                     fontWeight: isActive ? "600" : "500",
@@ -769,7 +770,7 @@ export default function Navbar() {
                   justifyContent: "space-between",
                   padding: "16px 0",
                   borderBottom: "1px solid rgba(190,110,91,0.2)",
-                  color: "#a07f61",
+                  color: "#C07F4A",
                   fontFamily: "var(--font-jost), sans-serif",
                   fontSize: "14px",
                   fontWeight: "500",
@@ -802,7 +803,7 @@ export default function Navbar() {
                     justifyContent: "space-between",
                     padding: "16px 0",
                     borderBottom: "1px solid rgba(190,110,91,0.2)",
-                    color: "#a07f61",
+                    color: "#C07F4A",
                     fontFamily: "var(--font-jost), sans-serif",
                     fontSize: "14px",
                     fontWeight: "500",
@@ -830,7 +831,7 @@ export default function Navbar() {
                       justifyContent: "space-between",
                       padding: "16px 0",
                       borderBottom: "1px solid rgba(190,110,91,0.2)",
-                      color: "#a07f61",
+                      color: "#C07F4A",
                       fontFamily: "var(--font-jost), sans-serif",
                       fontSize: "14px",
                       fontWeight: "500",
@@ -859,7 +860,7 @@ export default function Navbar() {
                     justifyContent: "space-between",
                     padding: "16px 0",
                     borderBottom: "1px solid rgba(190,110,91,0.2)",
-                    color: "#a07f61",
+                    color: "#C07F4A",
                     fontFamily: "var(--font-jost), sans-serif",
                     fontSize: "14px",
                     fontWeight: "500",
@@ -892,7 +893,7 @@ export default function Navbar() {
                     justifyContent: "space-between",
                     padding: "16px 0",
                     borderBottom: "1px solid rgba(190,110,91,0.2)",
-                    color: "#a07f61",
+                    color: "#C07F4A",
                     fontFamily: "var(--font-jost), sans-serif",
                     fontSize: "14px",
                     fontWeight: "500",
@@ -999,7 +1000,7 @@ export default function Navbar() {
               background: "none",
               border: "none",
               cursor: "pointer",
-              color: "#a07f61",
+              color: "#C07F4A",
               fontSize: "18px",
             }}
           >
@@ -1016,7 +1017,7 @@ export default function Navbar() {
             Explore our latest collections
           </p>
           <p
-            style={{ margin: "4px 0 12px", color: "#a07f61", fontSize: "13px" }}
+            style={{ margin: "4px 0 12px", color: "#C07F4A", fontSize: "13px" }}
           >
             Click below to browse our wholesale catalogues.
           </p>

@@ -214,7 +214,7 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
 .admin-wrapper.dark [class~="bg-brand-cream"],
 .admin-wrapper.dark [class~="bg-brand-cream/30"],
 .admin-wrapper.dark [class~="bg-brand-cream/40"],
-.admin-wrapper.dark [class~="bg-[#FDF7F2]"],
+.admin-wrapper.dark [class~="bg-brand-blush"],
 .admin-wrapper.dark [class~="bg-[#f5efe4]"],
 .admin-wrapper.dark [class~="bg-[#FEF9F0]"],
 .admin-wrapper.dark [class~="bg-gray-50"],
@@ -315,11 +315,11 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
 }
 
 .admin-wrapper.dark [class~="text-brand-african"],
-.admin-wrapper.dark [class~="text-[#574325]"],
+.admin-wrapper.dark [class~="text-brand-bark"],
 .admin-wrapper.dark [class~="text-gray-900"],
 .admin-wrapper.dark [class~="text-gray-800"],
 .admin-wrapper.dark [class~="text-gray-700"],
-.admin-wrapper.dark [class~="text-[#5C3120]"] {
+.admin-wrapper.dark [class~="text-brand-espresso"] {
   color: var(--ad-strong);
 }
 
@@ -337,13 +337,13 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
   color: var(--ad-muted);
 }
 
-.admin-wrapper.dark [class~="text-[#a07f61]"] {
+.admin-wrapper.dark [class~="text-brand-tan"] {
   color: var(--ad-warm);
 }
 
-.admin-wrapper.dark [class~="text-[#7A3D2A]"],
-.admin-wrapper.dark [class~="text-[#7A3D2A]/70"],
-.admin-wrapper.dark [class~="text-[#7A3D2A]/80"] {
+.admin-wrapper.dark [class~="text-brand-rust"],
+.admin-wrapper.dark [class~="text-brand-rust/70"],
+.admin-wrapper.dark [class~="text-brand-rust/80"] {
   color: var(--ad-accent);
 }
 
@@ -359,15 +359,15 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
 .admin-wrapper.dark [class~="border-brand-lightgold/40"],
 .admin-wrapper.dark [class~="border-brand-lightgold/50"],
 .admin-wrapper.dark [class~="border-brand-lightgold/60"],
-.admin-wrapper.dark [class~="border-[#E8D5A3]"],
-.admin-wrapper.dark [class~="border-[#E8D5A3]/50"],
-.admin-wrapper.dark [class~="border-[#E8D5A3]/60"],
+.admin-wrapper.dark [class~="border-brand-sand"],
+.admin-wrapper.dark [class~="border-brand-sand/50"],
+.admin-wrapper.dark [class~="border-brand-sand/60"],
 .admin-wrapper.dark [class~="border-gray-100"],
 .admin-wrapper.dark [class~="border-gray-200"],
 .admin-wrapper.dark [class~="border-gray-300"],
-.admin-wrapper.dark [class~="border-[#BE6E5B]/10"],
-.admin-wrapper.dark [class~="border-[#BE6E5B]/15"],
-.admin-wrapper.dark [class~="border-[#BE6E5B]/20"] {
+.admin-wrapper.dark [class~="border-brand-terracotta/10"],
+.admin-wrapper.dark [class~="border-brand-terracotta/15"],
+.admin-wrapper.dark [class~="border-brand-terracotta/20"] {
   border-color: var(--ad-border);
 }
 
@@ -389,7 +389,7 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
   -webkit-box-shadow: 0 0 0 1000px var(--ad-surface-2) inset;
   caret-color: var(--ad-strong);
 }
-.admin-wrapper.dark [class*="focus-within:border-[#BE6E5B]"]:focus-within { border-color: #BE6E5B; }
+.admin-wrapper.dark [class*="focus-within:border-brand-terracotta"]:focus-within { border-color: #BE6E5B; }
 
 /* hover states of elements whose base colours were re-mapped above
    (explicit :hover rules, otherwise the light hover colours would be lost) */
@@ -398,15 +398,15 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
 }
 
 .admin-wrapper.dark [class~="hover:bg-brand-african"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#574325]"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-bark"]:hover {
   background-color: #574325;
 }
 
-.admin-wrapper.dark [class~="hover:bg-[#7A3D2A]"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-rust"]:hover {
   background-color: #7A3D2A;
 }
 
-.admin-wrapper.dark [class~="hover:bg-[#BE6E5B]"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-terracotta"]:hover {
   background-color: #BE6E5B;
 }
 
@@ -423,11 +423,11 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
 .admin-wrapper.dark [class~="hover:bg-brand-parchment"]:hover,
 .admin-wrapper.dark [class~="hover:bg-brand-parchment/20"]:hover,
 .admin-wrapper.dark [class~="hover:bg-[#FAF3E8]"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#E8D5A3]/60"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#E8D5A3]/80"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-sand/60"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-sand/80"]:hover,
 .admin-wrapper.dark [class~="hover:bg-brand-lightgold/50"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#BE6E5B]/10"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#FDF7F2]/50"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-terracotta/10"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-blush/50"]:hover {
   background-color: rgba(255,255,255,0.06);
 }
 
@@ -446,11 +446,11 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
 
 .admin-wrapper.dark [class~="hover:text-white"]:hover,
 .admin-wrapper.dark [class~="hover:text-brand-african"]:hover,
-.admin-wrapper.dark [class~="hover:text-[#574325]"]:hover {
+.admin-wrapper.dark [class~="hover:text-brand-bark"]:hover {
   color: #ffffff;
 }
 
-.admin-wrapper.dark [class~="hover:text-[#FDF7F2]"]:hover {
+.admin-wrapper.dark [class~="hover:text-brand-blush"]:hover {
   color: #FDF7F2;
 }
 
@@ -458,7 +458,7 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
   color: #e6c9ad;
 }
 
-.admin-wrapper.dark [class~="hover:text-[#7A3D2A]"]:hover {
+.admin-wrapper.dark [class~="hover:text-brand-rust"]:hover {
   color: #f0c2b1;
 }
 
@@ -468,7 +468,7 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
   color: #fecaca;
 }
 
-.admin-wrapper.dark [class~="hover:border-[#BE6E5B]"]:hover {
+.admin-wrapper.dark [class~="hover:border-brand-terracotta"]:hover {
   border-color: #BE6E5B;
 }
 
@@ -476,7 +476,7 @@ html:has(.admin-wrapper.dark) ::-webkit-scrollbar-track { background: var(--ad-s
   border-color: #d9b99b;
 }
 
-.admin-wrapper.dark [class~="hover:border-[#E8D5A3]"]:hover {
+.admin-wrapper.dark [class~="hover:border-brand-sand"]:hover {
   border-color: #6b6f7a;
 }
 
@@ -867,4 +867,68 @@ button[aria-label^="Next"]:focus-visible {
   outline: 3px solid #7A3D2A !important;
   outline-offset: 3px !important;
   box-shadow: 0 0 0 3px #ffffff !important;
+}
+
+
+
+
+
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   MIN-ORDER LINE — patli full-width running line (Products + Catalogue)
+   ═══════════════════════════════════════════════════════════════════ */
+.sw-minline {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  z-index: 48; /* navbar (50) ke neeche */
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  color: #7A3D2A;
+  background: linear-gradient(90deg, #FFF3E6 0%, #FBE3C4 50%, #FFF3E6 100%);
+  border-bottom: 1px solid rgba(201, 168, 76, 0.55);
+  box-shadow: 0 3px 10px rgba(122, 61, 42, 0.12);
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.sw-minline__track {
+  display: flex;
+  width: max-content;
+  animation: swMinLine 35s linear infinite; /* kam seconds = tez, zyada = dheere */
+  will-change: transform;
+}
+.sw-minline:hover .sw-minline__track { animation-play-state: paused; }
+
+.sw-minline__group { display: flex; flex: none; }
+
+.sw-minline__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  padding-right: 18px;
+  color: #7A3D2A;
+}
+.sw-minline__dot { color: #C9A84C; font-size: 10px; }
+
+/* 2 barabar groups hain, isliye -50% par loop bilkul seamless hai */
+@keyframes swMinLine {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+@media (max-width: 480px) {
+  .sw-minline { font-size: 11px; letter-spacing: 0.2em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sw-minline__track { animation: none; }
 }

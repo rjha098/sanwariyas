@@ -95,16 +95,16 @@ export default function ProductShowcase() {
       }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 md:pt-20 text-center md:text-left">
-        <p className="font-sans text-[11px] tracking-[0.4em] uppercase text-[#BE6E5B] mb-3">
+        <p className="font-sans text-[11px] tracking-[0.4em] uppercase text-brand-terracotta mb-3">
           The Signature Edit
         </p>
         <h2
           id="signature-edit-heading"
-          className="font-display text-3xl md:text-4xl lg:text-[2.75rem] leading-tight text-[#7A3D2A] font-normal"
+          className="font-display text-3xl md:text-4xl lg:text-[2.75rem] leading-tight text-brand-rust font-normal"
         >
           Six Silhouettes, <span className="italic">Crafted in Jaipur</span>
         </h2>
-        <p className="font-serif italic text-[#7A3D2A]/80 text-base md:text-lg mt-3 max-w-xl mx-auto md:mx-0">
+        <p className="font-serif italic text-brand-rust/80 text-base md:text-lg mt-3 max-w-xl mx-auto md:mx-0">
           Hover over any piece to zoom in and explore the collection.
         </p>
       </div>

@@ -1,5 +1,6 @@
 // FILE: server/controllers/notificationController.js
 
+import { deliverShippingNotices } from "../services/shippingService.js";
 import Notification from "../models/Notification.js";
 
 export const getUnreadCount = async (req, res) => {
@@ -10,6 +11,7 @@ export const getUnreadCount = async (req, res) => {
     if (role === "admin" || role === "staff") {
       query = { isGlobalAdmin: true, isRead: false };
     } else {
+      await deliverShippingNotices(id).catch(() => {});
       query = { recipientId: id, isRead: false };
     }
 
@@ -28,6 +30,7 @@ export const getNotifications = async (req, res) => {
     if (role === "admin" || role === "staff") {
       query = { isGlobalAdmin: true };
     } else {
+      await deliverShippingNotices(id).catch(() => {});
       query = { recipientId: id };
     }
 

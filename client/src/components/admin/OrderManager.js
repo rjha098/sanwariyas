@@ -270,7 +270,7 @@ export default function OrderManager({ token, showToast }) {
                         "bg-gray-100 text-gray-600 border-gray-300"
                       }`}
                     >
-                      {order.status}
+                      {order.status === "pending" && order.paymentStatus === "paid" ? "Awaiting admin confirmation" : order.status}
                     </span>
                   </td>
                   <td className="py-4">

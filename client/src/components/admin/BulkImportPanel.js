@@ -130,7 +130,7 @@ export default function BulkImportPanel({ token, onImported }) {
   return (
     <section
       aria-label="Bulk product import"
-      className="rounded-2xl border border-[#C6A56B]/20 bg-white/70"
+      className="rounded-2xl border border-brand-gold/20 bg-white/70"
     >
       <button
         type="button"
@@ -139,28 +139,28 @@ export default function BulkImportPanel({ token, onImported }) {
         className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
       >
         <span>
-          <span className="block font-display text-xl text-[#392A21]">
+          <span className="block font-display text-xl text-brand-african">
             Bulk Import — CSV + Images ZIP
           </span>
-          <span className="block font-sans text-xs text-[#76543E] mt-0.5">
+          <span className="block font-sans text-xs text-brand-coffee mt-0.5">
             Add or update many products at once. Photos (including iPhone HEIC)
             are compressed to WebP and stored on Cloudflare R2.
           </span>
         </span>
-        <span aria-hidden="true" className="text-[#76543E]">
+        <span aria-hidden="true" className="text-brand-coffee">
           {open ? "−" : "+"}
         </span>
       </button>
 
       {open && (
-        <div className="border-t border-[#C6A56B]/15 px-5 py-5 space-y-5 font-sans text-sm">
-          <ol className="list-decimal pl-5 text-[#76543E] space-y-1">
+        <div className="border-t border-brand-gold/15 px-5 py-5 space-y-5 font-sans text-sm">
+          <ol className="list-decimal pl-5 text-brand-coffee space-y-1">
             <li>
               Download the template and fill one row per product.{" "}
               <button
                 type="button"
                 onClick={downloadTemplate}
-                className="text-[#392A21] underline"
+                className="text-brand-african underline"
               >
                 Download CSV template
               </button>
@@ -177,7 +177,7 @@ export default function BulkImportPanel({ token, onImported }) {
 
           <div className="grid gap-4 md:grid-cols-3">
             <label className="block">
-              <span className="block text-xs uppercase tracking-wider text-[#76543E] mb-1">
+              <span className="block text-xs uppercase tracking-wider text-brand-coffee mb-1">
                 CSV file
               </span>
               <input
@@ -192,7 +192,7 @@ export default function BulkImportPanel({ token, onImported }) {
               />
             </label>
             <label className="block">
-              <span className="block text-xs uppercase tracking-wider text-[#76543E] mb-1">
+              <span className="block text-xs uppercase tracking-wider text-brand-coffee mb-1">
                 Images ZIP
               </span>
               <input
@@ -207,14 +207,14 @@ export default function BulkImportPanel({ token, onImported }) {
               />
             </label>
             <label className="block">
-              <span className="block text-xs uppercase tracking-wider text-[#76543E] mb-1">
+              <span className="block text-xs uppercase tracking-wider text-brand-coffee mb-1">
                 If SKU already exists
               </span>
               <select
                 value={mode}
                 disabled={busy}
                 onChange={(e) => setMode(e.target.value)}
-                className="w-full border border-[#C6A56B]/30 bg-[#FAF7F0] px-3 py-2 text-sm text-[#392A21]"
+                className="w-full border border-brand-gold/30 bg-brand-cream px-3 py-2 text-sm text-brand-african"
               >
                 <option value="upsert">
                   Update it (add new, update existing)
@@ -231,7 +231,7 @@ export default function BulkImportPanel({ token, onImported }) {
               type="button"
               disabled={busy}
               onClick={() => run(true)}
-              className="px-5 py-2.5 border border-[#76543E] text-[#392A21] text-xs uppercase tracking-wider disabled:opacity-50"
+              className="px-5 py-2.5 border border-brand-coffee text-brand-african text-xs uppercase tracking-wider disabled:opacity-50"
             >
               1. Check files (no changes)
             </button>
@@ -239,7 +239,7 @@ export default function BulkImportPanel({ token, onImported }) {
               type="button"
               disabled={!canImport}
               onClick={() => run(false)}
-              className="px-5 py-2.5 bg-[#392A21] text-white text-xs uppercase tracking-wider disabled:opacity-40"
+              className="px-5 py-2.5 bg-brand-african text-white text-xs uppercase tracking-wider disabled:opacity-40"
             >
               2. Import{" "}
               {canImport
@@ -255,20 +255,20 @@ export default function BulkImportPanel({ token, onImported }) {
           )}
 
           {uploadPercent !== null && (
-            <p className="text-xs text-[#76543E]">
+            <p className="text-xs text-brand-coffee">
               Uploading files… {uploadPercent}%
             </p>
           )}
 
           {job && (job.status === "queued" || job.status === "running") && (
             <div aria-live="polite">
-              <div className="h-2 w-full bg-[#76543E]/15 rounded">
+              <div className="h-2 w-full bg-brand-coffee/15 rounded">
                 <div
-                  className="h-2 rounded bg-[#392A21] transition-all"
+                  className="h-2 rounded bg-brand-african transition-all"
                   style={{ width: `${percent}%` }}
                 />
               </div>
-              <p className="text-xs text-[#76543E] mt-1">
+              <p className="text-xs text-brand-coffee mt-1">
                 {job.dryRun ? "Checking" : "Importing"}… {job.progress.done} /{" "}
                 {job.progress.total}
               </p>
@@ -278,7 +278,7 @@ export default function BulkImportPanel({ token, onImported }) {
           {isDone && summary && (
             <div
               aria-live="polite"
-              className="rounded-lg bg-[#FAF7F0] border border-[#C6A56B]/20 p-4 text-xs text-[#392A21] space-y-1"
+              className="rounded-lg bg-brand-cream border border-brand-gold/20 p-4 text-xs text-brand-african space-y-1"
             >
               {job.dryRun ? (
                 <p>
@@ -307,9 +307,9 @@ export default function BulkImportPanel({ token, onImported }) {
           )}
 
           {job?.rows?.length > 0 && (
-            <div className="max-h-80 overflow-auto border border-[#C6A56B]/15 rounded-lg">
+            <div className="max-h-80 overflow-auto border border-brand-gold/15 rounded-lg">
               <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-[#FAF7F0] text-[#76543E] text-left">
+                <thead className="sticky top-0 bg-brand-cream text-brand-coffee text-left">
                   <tr>
                     <th className="px-3 py-2 w-14">Row</th>
                     <th className="px-3 py-2">SKU</th>
@@ -322,7 +322,7 @@ export default function BulkImportPanel({ token, onImported }) {
                   {job.rows.map((row) => (
                     <tr
                       key={row.row}
-                      className="border-t border-[#C6A56B]/10 align-top"
+                      className="border-t border-brand-gold/10 align-top"
                     >
                       <td className="px-3 py-2">{row.row}</td>
                       <td className="px-3 py-2 font-mono">{row.sku}</td>

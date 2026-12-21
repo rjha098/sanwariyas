@@ -107,14 +107,14 @@ const BUILT_IN_FAQS = [
 
 const CATEGORY_COLORS = {
   Ordering: {
-    bg: "bg-[#7A3D2A]/10",
-    text: "text-[#7A3D2A]",
-    border: "border-[#7A3D2A]/20",
+    bg: "bg-brand-rust/10",
+    text: "text-brand-rust",
+    border: "border-brand-rust/20",
   },
   Customization: {
-    bg: "bg-[#BE6E5B]/10",
-    text: "text-[#BE6E5B]",
-    border: "border-[#BE6E5B]/20",
+    bg: "bg-brand-terracotta/10",
+    text: "text-brand-terracotta",
+    border: "border-brand-terracotta/20",
   },
   Products: {
     bg: "bg-[#8B6040]/10",
@@ -127,14 +127,14 @@ const CATEGORY_COLORS = {
     border: "border-[#9A5535]/20",
   },
   Payment: {
-    bg: "bg-[#BE6E5B]/10",
-    text: "text-[#BE6E5B]",
-    border: "border-[#BE6E5B]/20",
+    bg: "bg-brand-terracotta/10",
+    text: "text-brand-terracotta",
+    border: "border-brand-terracotta/20",
   },
   Default: {
-    bg: "bg-[#a07f61]/10",
-    text: "text-[#a07f61]",
-    border: "border-[#a07f61]/20",
+    bg: "bg-brand-tan/10",
+    text: "text-brand-tan",
+    border: "border-brand-tan/20",
   },
 };
 
@@ -259,19 +259,19 @@ export default function FaqSection({ faqs, injectSchema = false }) {
 
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute left-6 md:left-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/18 to-transparent hidden sm:block"
+          className="absolute left-6 md:left-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-brand-terracotta/[0.18] to-transparent hidden sm:block"
         />
         <div
           aria-hidden="true"
-          className="absolute right-6 md:right-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/18 to-transparent hidden sm:block"
+          className="absolute right-6 md:right-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-brand-terracotta/[0.18]  to-transparent hidden sm:block"
         />
 
         {/* Giant Background Watermark */}
@@ -281,7 +281,7 @@ export default function FaqSection({ faqs, injectSchema = false }) {
           className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden"
         >
           <span
-            className="font-serif font-bold text-[#7A3D2A]/5 tracking-tighter leading-none"
+            className="font-serif font-bold text-brand-rust/5 tracking-tighter leading-none"
             style={{ fontSize: "clamp(10rem, 22vw, 24rem)" }}
           >
             FAQ
@@ -292,17 +292,17 @@ export default function FaqSection({ faqs, injectSchema = false }) {
 
         <div
           aria-hidden="true"
-          className="absolute top-1/4 left-[8%] w-2 h-2 rounded-full bg-[#BE6E5B]/40 hidden lg:block"
+          className="absolute top-1/4 left-[8%] w-2 h-2 rounded-full bg-brand-terracotta/40 hidden lg:block"
           style={{ animation: "faqFloat 5s ease-in-out infinite" }}
         />
         <div
           aria-hidden="true"
-          className="absolute top-1/2 right-[10%] w-1.5 h-1.5 rounded-full bg-[#7A3D2A]/30 hidden lg:block"
+          className="absolute top-1/2 right-[10%] w-1.5 h-1.5 rounded-full bg-brand-rust/30 hidden lg:block"
           style={{ animation: "faqFloat 6s ease-in-out 1.2s infinite" }}
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-1/3 left-[14%] w-1 h-1 rounded-full bg-[#a07f61]/40 hidden lg:block"
+          className="absolute bottom-1/3 left-[14%] w-1 h-1 rounded-full bg-brand-tan/40 hidden lg:block"
           style={{ animation: "faqFloat 4.5s ease-in-out 0.6s infinite" }}
         />
 
@@ -346,13 +346,13 @@ export default function FaqSection({ faqs, injectSchema = false }) {
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header Block */}
           <div className="text-center mb-12 md:mb-14">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
               Commercial Sourcing Help
             </p>
 
             <h2
               id="faq-heading"
-              className="font-display text-4xl md:text-5xl lg:text-6xl text-[#7A3D2A] drop-shadow-sm font-bold leading-tight"
+              className="font-display text-4xl md:text-5xl lg:text-6xl text-brand-rust drop-shadow-sm font-bold leading-tight"
             >
               What You Need to Know
               {/* SEO FIX: Injected visually hidden primary priority keyword */}
@@ -366,12 +366,14 @@ export default function FaqSection({ faqs, injectSchema = false }) {
               aria-hidden="true"
               className="flex items-center justify-center gap-4 mt-6"
             >
-              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-lg animate-pulse">✦</span>
-              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-lg animate-pulse">
+                ✦
+              </span>
+              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="font-serif italic text-[#a07f61] mt-6 text-sm md:text-lg max-w-xl mx-auto font-medium">
+            <p className="font-serif italic text-brand-tan mt-6 text-sm md:text-lg max-w-xl mx-auto font-medium">
               Everything you need to verify before placing your international
               wholesale export inquiry.
             </p>
@@ -437,12 +439,12 @@ export default function FaqSection({ faqs, injectSchema = false }) {
           </div>
 
           {/* Bottom CTA Block */}
-          <div className="mt-16 md:mt-24 flex flex-col sm:flex-row items-center justify-between gap-6 px-8 py-8 rounded-2xl border border-[#BE6E5B]/20 bg-white/60 backdrop-blur-md shadow-[0_10px_40px_rgba(122,61,42,0.08)] max-w-6xl mx-auto w-full">
+          <div className="mt-16 md:mt-24 flex flex-col sm:flex-row items-center justify-between gap-6 px-8 py-8 rounded-2xl border border-brand-terracotta/20 bg-white/60 backdrop-blur-md shadow-[0_10px_40px_rgba(122,61,42,0.08)] max-w-6xl mx-auto w-full">
             <div className="text-center sm:text-left">
-              <p className="font-sans text-[10px] uppercase tracking-[0.4em] text-[#BE6E5B] font-bold mb-2">
+              <p className="font-sans text-[10px] uppercase tracking-[0.4em] text-brand-terracotta font-bold mb-2">
                 Have unique trade specifications?
               </p>
-              <p className="font-display text-2xl md:text-3xl font-bold text-[#7A3D2A]">
+              <p className="font-display text-2xl md:text-3xl font-bold text-brand-rust">
                 {/* Let’s Talk About Your Next Collection. */}
                 Your Export Needs, Our Expertise
               </p>
@@ -454,11 +456,11 @@ export default function FaqSection({ faqs, injectSchema = false }) {
               prefetch={false}
               title="Contact Wholesale Ethnic Wear Manufacturer"
               aria-label="Contact SANWARIYAS wholesale export team"
-              className="group relative inline-flex items-center justify-center gap-3 border-2 border-[#7A3D2A] text-[#7A3D2A] font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase font-bold px-8 py-4 rounded-md hover:text-[#FDF7F2] transition-colors duration-500 overflow-hidden flex-shrink-0 w-full sm:w-auto"
+              className="group relative inline-flex items-center justify-center gap-3 border-2 border-brand-rust text-brand-rust font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase font-bold px-8 py-4 rounded-md hover:text-brand-blush transition-colors duration-500 overflow-hidden flex-shrink-0 w-full sm:w-auto"
             >
               <span
                 aria-hidden="true"
-                className="absolute inset-0 bg-[#7A3D2A] -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
+                className="absolute inset-0 bg-brand-rust -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
               />
               <span className="relative z-10">Connect Direct.</span>
               <span
@@ -495,22 +497,22 @@ function FaqItem({ faq, isOpen, onToggle, index }) {
       tabIndex={0}
       aria-expanded={isOpen}
       aria-controls={`faq-answer-${index}`}
-      className={`group relative border rounded-xl backdrop-blur-sm overflow-hidden cursor-pointer transition-all duration-500 outline-none focus-visible:ring-2 focus-visible:ring-[#BE6E5B] focus-visible:ring-offset-2 ${
+      className={`group relative border rounded-xl backdrop-blur-sm overflow-hidden cursor-pointer transition-all duration-500 outline-none focus-visible:ring-2 focus-visible:ring-brand-terracotta focus-visible:ring-offset-2 ${
         isOpen
-          ? "bg-white/95 border-[#BE6E5B]/50 shadow-[0_15px_40px_rgba(122,61,42,0.12)] -translate-y-0.5"
-          : "bg-white/60 border-[#BE6E5B]/20 shadow-sm hover:bg-white/85 hover:border-[#BE6E5B]/40 hover:shadow-md hover:-translate-y-0.5"
+          ? "bg-white/95 border-brand-terracotta/50 shadow-[0_15px_40px_rgba(122,61,42,0.12)] -translate-y-0.5"
+          : "bg-white/60 border-brand-terracotta/20 shadow-sm hover:bg-white/85 hover:border-brand-terracotta/40 hover:shadow-md hover:-translate-y-0.5"
       }`}
     >
       {/* Sliding Active Top Indicator Glow */}
       <div
         aria-hidden="true"
-        className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#7A3D2A] via-[#BE6E5B] to-[#a07f61] transition-opacity duration-500 ${isOpen ? "opacity-100" : "opacity-0"}`}
+        className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-brand-rust via-brand-terracotta to-brand-tan transition-opacity duration-500 ${isOpen ? "opacity-100" : "opacity-0"}`}
       />
 
       {/* Corner glint — extra polish, shows only when open */}
       <div
         aria-hidden="true"
-        className={`absolute -top-8 -right-8 w-16 h-16 rounded-full bg-[#BE6E5B]/10 blur-xl transition-opacity duration-700 ${isOpen ? "opacity-100" : "opacity-0"}`}
+        className={`absolute -top-8 -right-8 w-16 h-16 rounded-full bg-brand-terracotta/10 blur-xl transition-opacity duration-700 ${isOpen ? "opacity-100" : "opacity-0"}`}
       />
 
       <div className="relative flex items-start gap-4 p-6 md:p-7 select-none">
@@ -519,8 +521,8 @@ function FaqItem({ faq, isOpen, onToggle, index }) {
           aria-hidden="true"
           className={`mt-1.5 w-1 rounded-full flex-shrink-0 transition-all duration-500 ${
             isOpen
-              ? "h-full bg-[#BE6E5B]"
-              : "h-5 bg-[#BE6E5B]/30 group-hover:bg-[#BE6E5B]/50"
+              ? "h-full bg-brand-terracotta"
+              : "h-5 bg-brand-terracotta/30 group-hover:bg-brand-terracotta/50"
           }`}
         />
 
@@ -534,7 +536,7 @@ function FaqItem({ faq, isOpen, onToggle, index }) {
           {/*  SEO FIX: Added matching ID to ensure aria-labelledby of the content panel properly maps to this heading for screen readers and Passage Indexing */}
           <h3
             id={`faq-heading-${index}`}
-            className={`font-display text-base md:text-lg font-bold leading-snug transition-colors duration-300 ${isOpen ? "text-[#BE6E5B]" : "text-[#7A3D2A]"}`}
+            className={`font-display text-base md:text-lg font-bold leading-snug transition-colors duration-300 ${isOpen ? "text-brand-terracotta" : "text-brand-rust"}`}
           >
             {faq.name}
           </h3>
@@ -545,8 +547,8 @@ function FaqItem({ faq, isOpen, onToggle, index }) {
           aria-hidden="true"
           className={`w-8 h-8 md:w-9 md:h-9 rounded-full flex-shrink-0 border-2 flex items-center justify-center mt-0.5 transition-all duration-500 ${
             isOpen
-              ? "border-[#BE6E5B] bg-[#BE6E5B] rotate-45 shadow-[0_4px_14px_rgba(190,110,91,0.4)]"
-              : "border-[#BE6E5B]/40 bg-transparent rotate-0 group-hover:border-[#BE6E5B]/80"
+              ? "border-brand-terracotta bg-brand-terracotta rotate-45 shadow-[0_4px_14px_rgba(190,110,91,0.4)]"
+              : "border-brand-terracotta/40 bg-transparent rotate-0 group-hover:border-brand-terracotta/80"
           }`}
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
@@ -573,8 +575,8 @@ function FaqItem({ faq, isOpen, onToggle, index }) {
       >
         <div className="overflow-hidden">
           <div className="px-6 md:px-7 pb-7 pt-0">
-            <div className="ml-[19px] pl-4 border-l-2 border-[#BE6E5B]/25">
-              <p className="font-serif text-sm md:text-[15px] text-[#a07f61] leading-relaxed font-medium">
+            <div className="ml-[19px] pl-4 border-l-2 border-brand-terracotta/25">
+              <p className="font-serif text-sm md:text-[15px] text-brand-tan leading-relaxed font-medium">
                 {faq.acceptedAnswer.text}
               </p>
             </div>

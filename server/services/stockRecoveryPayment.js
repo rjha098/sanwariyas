@@ -507,7 +507,7 @@ async function confirmHeldOnly(row, checkProducts, guard, snapshot, automatic) {
     _id: orderId, paidReturnKey: { $exists: false },
     $expr: { $and: [snapshot(row), { $lt: ["$$NOW", { $literal: until }] }] },
   }, { $addToSet: { pendingAdminNotices: "paid" },
-    $set: { status: "confirmed", stockDeducted: true,
+    $set: { stockDeducted: true,
       ...(source ? { stockRecoveryId: source._id } : {}) },
     $currentDate: { updatedAt: true } }, saleWrite);
   if (result.modifiedCount === 1) return [];
@@ -816,7 +816,11 @@ async function runPaidSale(orderId, checkProducts, currentPass) {
       alerts.push(l.skipReason === "missing" ? 'product for "' + name + '" no longer exists' :
         'insufficient stock for "' + name + '"' + target + " at payment time");
     });
-    const fields = { stockDeducted: true, status: "confirmed", stockShortLines };
+    const fields = { stockDeducted: true, stockShortLines };
+    // Piece skips live in the journal, separate from set shortage IDs.
+    // Keep the review hold even if someone edits the free-text admin notes.
+    if (alerts.length > stockShortLines.length && !row.paymentIssue)
+      fields.paymentIssue = "Stock review required for missing or short pieces.";
     if (alerts.length) fields.adminNotes = (row.adminNotes ? row.adminNotes + " | " : "") +
       "STOCK ALERT: " + alerts.join("; ") + " - please review.";
     const until = await guard();

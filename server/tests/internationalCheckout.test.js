@@ -261,6 +261,10 @@ const place = async ({ userId, addrId }, p, extra = {}, quote = false) => {
   );
   return r;
 };
+const approvedExport = async (u, p) => {
+  const { exportCheckout } = await import("./fixtures/exportCheckout.js");
+  return exportCheckout(u.userId, [{ productId: String(p._id), pieces: 10 }], US_ADDR, u.addrId);
+};
 const IN_ADDR = {
   addressLine1: "1 Road",
   city: "Jaipur",
@@ -302,8 +306,10 @@ describe("order controller: Indian and international checkout", () => {
     const u = await makeUser("us", US_ADDR);
     const quote = await place(u, p, {}, true);
     expect(quote.body.quote.treatment).toBe("export_lut");
-    expect(quote.body.quote.totalAmount).toBe(7490);
-    const r = await place(u, p);
+    expect(quote.body.quote.totalAmount).toBeNull();
+    expect(quote.body.quote.productSubtotal).toBe(7490);
+    expect((await place(u, p)).code).toBe(409);
+    const r = await place(u, p, await approvedExport(u, p));
     expect(r.code).toBe(201);
     expect(r.body.order.tax.customerCountryCode).toBe("US");
     expect(r.body.order.tax.currency).toBe("INR");
@@ -380,11 +386,35 @@ describe("Cashfree order creation: phone and currency", () => {
     expect(cf.created[1].customer_details.customer_phone).toBe("9999999999");
   });
 
+  it("only the bound unexpired international order can initiate Cashfree", async () => {
+    process.env.CASHFREE_INTERNATIONAL_ENABLED = "true";
+    const p = await makeProduct(), u = await makeUser("us", US_ADDR);
+    const binding = await approvedExport(u, p);
+    const placed = await place(u, p, binding);
+    expect(placed.code).toBe(201);
+    const orderId = placed.body.order._id;
+    const pay = async () => {
+      const reply = res();
+      await createSession({ params: { orderId }, authUser: { id: u.userId, role: "customer" } }, reply);
+      return reply;
+    };
+    await Order.updateOne({ _id: orderId }, { $unset: { "shipping.checkoutId": 1 } });
+    expect((await pay()).code).toBe(409);
+    await Order.updateOne({ _id: orderId }, { $set: { "shipping.checkoutId": binding.checkoutId } });
+    expect(cf.created).toHaveLength(0);
+    const result = await pay();
+    expect(result.code, result.body.message).toBe(200);
+    expect(cf.created[0].order_amount).toBe(7530);
+    await mongoose.model("ShippingQuote").updateOne({ _id: binding.shippingQuoteId }, { $set: { validUntil: new Date(0) } });
+    expect((await pay()).code).toBe(409);
+    expect(cf.created).toHaveLength(1);
+  });
+
   it("payment session is refused for an international order while the switch is off", async () => {
     const p = await makeProduct();
     process.env.CASHFREE_INTERNATIONAL_ENABLED = "true";
     const u = await makeUser("us", US_ADDR);
-    const placed = await place(u, p);
+    const placed = await place(u, p, await approvedExport(u, p));
     process.env.CASHFREE_INTERNATIONAL_ENABLED = "false";
     const r = res();
     await createSession(
@@ -447,7 +477,7 @@ describe("webhook: signature, currency, idempotency, stock", () => {
       country === "India" ? "in" : "us",
       country === "India" ? IN_ADDR : US_ADDR,
     );
-    const r = await place(u, p);
+    const r = await place(u, p, country === "India" ? {} : await approvedExport(u, p));
     const order = r.body.order;
     await Order.updateOne(
       { _id: order._id },
@@ -486,7 +516,7 @@ describe("webhook: signature, currency, idempotency, stock", () => {
     expect(o.cfPaymentCurrency).toBe("USD");
     expect(o.cfPaymentAmount).toBe(88.12);
     expect(o.cfInternational).toBe(true);
-    expect(o.totalAmount).toBe(7490);
+    expect(o.totalAmount).toBe(7490 + 40);
     expect((await Product.findById(p._id).lean()).stock).toBe(490);
   });
 

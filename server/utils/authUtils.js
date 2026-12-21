@@ -226,10 +226,10 @@ export async function verifyLiveAccess(token) {
   }
   if (typeof id !== "string" || !/^[a-f0-9]{24}$/i.test(id)) throw revoked();
   const owner = await User.findById(id)
-    .select("currentSessionId role isActive department email name").lean();
+    .select("currentSessionId role isActive department email name company").lean();
   if (!owner || owner.isActive !== true || owner.role !== role ||
       owner.currentSessionId !== sessionId) throw revoked();
-  return { ...payload, email: owner.email, name: owner.name, department: owner.department || "General" };
+  return { ...payload, hasCompany: Boolean(owner.company?.trim()), email: owner.email, name: owner.name, department: owner.department || "General" };
 }
 
 export const requireRole = (allowedRoles) => async (req, res, next) => {
@@ -265,3 +265,10 @@ export const requireRole = (allowedRoles) => async (req, res, next) => {
 export const requireAdmin = requireRole("admin");
 export const requireStaff = requireRole(["admin", "staff"]);
 export const requireAuth = requireRole(["admin", "staff", "customer"]);
+
+// Stay public only when no credentials were sent. Invalid tokens follow normal refresh handling.
+export const optionalAuth = (req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  res.vary("Authorization");
+  return req.headers.authorization ? requireAuth(req, res, next) : next();
+};

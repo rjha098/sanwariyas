@@ -609,7 +609,7 @@ export default function ColourInventoryPanel({ token, refreshKey = 0 }) {
   return (
     <section
       aria-label="Colour-wise inventory"
-      className="rounded-2xl border border-[#C6A56B]/20 bg-white/70"
+      className="rounded-2xl border border-brand-gold/20 bg-white/70"
     >
       <button
         type="button"
@@ -618,21 +618,21 @@ export default function ColourInventoryPanel({ token, refreshKey = 0 }) {
         className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
       >
         <span>
-          <span className="block font-display text-xl text-[#392A21]">
+          <span className="block font-display text-xl text-brand-african">
             Colour-wise Inventory
           </span>
-          <span className="block font-sans text-xs text-[#76543E] mt-0.5">
+          <span className="block font-sans text-xs text-brand-coffee mt-0.5">
             Manage colours, available sets, low-stock levels and photos.
             Download the current inventory as an Excel workbook.
           </span>
         </span>
-        <span aria-hidden="true" className="text-[#76543E]">
+        <span aria-hidden="true" className="text-brand-coffee">
           {open ? "−" : "+"}
         </span>
       </button>
 
       {open && (
-        <div className="ci-root border-t border-[#C6A56B]/15 px-5 py-5">
+        <div className="ci-root border-t border-brand-gold/15 px-5 py-5">
           {message && (
             <p
               className={`ci-msg ${message.isError ? "is-error" : "is-ok"}`}

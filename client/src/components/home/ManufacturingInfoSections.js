@@ -462,7 +462,7 @@ function VideoLightbox({ step, onClose }) {
 function VideoTile({ step, onOpen }) {
   return (
     <article
-      className="group relative overflow-hidden rounded-2xl border border-[#BE6E5B]/25 bg-[#5C3120] shadow-[0_14px_40px_rgba(92,49,32,0.20)] aspect-[3/4] w-full max-w-[200px] md:max-w-[220px] mx-auto"
+      className="group relative overflow-hidden rounded-2xl border border-brand-terracotta/25 bg-brand-espresso shadow-[0_14px_40px_rgba(92,49,32,0.20)] aspect-[3/4] w-full max-w-[200px] md:max-w-[220px] mx-auto"
       style={{ cursor: "pointer" }}
       onClick={() => onOpen(step)}
       onKeyDown={(e) => {
@@ -509,7 +509,7 @@ function VideoTile({ step, onOpen }) {
       />
       <div
         aria-hidden="true"
-        className="absolute inset-[6px] rounded-xl pointer-events-none border border-transparent group-hover:border-[#BE6E5B]/50 transition-all duration-500"
+        className="absolute inset-[6px] rounded-xl pointer-events-none border border-transparent group-hover:border-brand-terracotta/50 transition-all duration-500"
       />
       <div
         aria-hidden="true"
@@ -554,21 +554,21 @@ function VideoTile({ step, onOpen }) {
       </div>
       <div className="absolute bottom-0 left-0 right-0 z-10 p-5 md:p-6 pointer-events-none">
         <div className="flex items-center gap-3 mb-3">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#F2D9C3]/40 bg-[#FDF7F2]/12 font-display text-sm font-bold text-[#FDF7F2] flex-shrink-0">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-brand-peach/40 bg-brand-blush/[0.12] font-display text-sm font-bold text-brand-blush flex-shrink-0">
             {step.label}
           </span>
-          <div className="h-px w-6 bg-[#BE6E5B]/60 group-hover:w-12 transition-all duration-700" />
-          <p className="font-sans text-[9px] font-bold uppercase tracking-[0.38em] text-[#F2D9C3]/65">
+          <div className="h-px w-6 bg-brand-terracotta/60 group-hover:w-12 transition-all duration-700" />
+          <p className="font-sans text-[9px] font-bold uppercase tracking-[0.38em] text-brand-peach/65">
             {step.stage}
           </p>
         </div>
         <h3
-          className="font-display font-semibold leading-tight text-[#FDF7F2] drop-shadow-md mb-1.5"
+          className="font-display font-semibold leading-tight text-brand-blush drop-shadow-md mb-1.5"
           style={{ fontSize: "clamp(1.1rem,2vw,1.5rem)" }}
         >
           {step.title}
         </h3>
-        <p className="font-sans text-[12px] text-[#F2D9C3]/70 leading-relaxed max-w-xs opacity-0 group-hover:opacity-100 transition-opacity duration-500">
+        <p className="font-sans text-[12px] text-brand-peach/70 leading-relaxed max-w-xs opacity-0 group-hover:opacity-100 transition-opacity duration-500">
           {step.desc}
         </p>
       </div>
@@ -594,7 +594,7 @@ function QualityStepCard({ step, index, isVisible }) {
       }}
     >
       <div
-        className="quality-step-card group relative bg-white/45 backdrop-blur-sm border border-[#BE6E5B]/20 p-6 overflow-hidden cursor-default"
+        className="quality-step-card group relative bg-white/45 backdrop-blur-sm border border-brand-terracotta/20 p-6 overflow-hidden cursor-default"
         style={{
           borderRadius: "20px",
           "--tilt": isEven ? "-2.5deg" : "2.5deg",
@@ -605,31 +605,31 @@ function QualityStepCard({ step, index, isVisible }) {
 
         <div
           aria-hidden="true"
-          className="absolute top-0 right-0 w-24 h-24 bg-[#BE6E5B]/5 rounded-bl-[100px] -z-10 group-hover:opacity-0 transition-opacity duration-300"
+          className="absolute top-0 right-0 w-24 h-24 bg-brand-terracotta/5 rounded-bl-[100px] -z-10 group-hover:opacity-0 transition-opacity duration-300"
         />
 
         <div className="relative z-[3] flex items-start justify-between mb-3">
-          <span className="font-display text-5xl font-black text-[#7A3D2A]/10 group-hover:text-[#F2D9C3]/25 transition-colors duration-500">
+          <span className="font-display text-5xl font-black text-brand-rust/10 group-hover:text-brand-peach/25 transition-colors duration-500">
             {step.id}
           </span>
 
-          <div className="quality-icon-badge flex items-center justify-center w-11 h-11 rounded-full border border-[#BE6E5B]/30 bg-[#BE6E5B]/8 text-[#7A3D2A] shadow-[0_4px_14px_rgba(122,61,42,0.10)] group-hover:bg-[#FDF7F2] group-hover:text-[#7A3D2A] group-hover:rotate-[12deg] group-hover:scale-110 transition-all duration-500">
+          <div className="quality-icon-badge flex items-center justify-center w-11 h-11 rounded-full border border-brand-terracotta/30 	bg-brand-terracotta/[0.08] text-brand-rust shadow-[0_4px_14px_rgba(122,61,42,0.10)] group-hover:bg-brand-blush group-hover:text-brand-rust group-hover:rotate-[12deg] group-hover:scale-110 transition-all duration-500">
             <span className="quality-icon-float flex items-center justify-center">
               <Icon className="w-5 h-5" />
             </span>
           </div>
         </div>
 
-        <h4 className="relative z-[3] font-sans font-bold text-[#7A3D2A] text-lg mb-2 group-hover:text-[#FDF7F2] transition-colors duration-300">
+        <h4 className="relative z-[3] font-sans font-bold text-brand-rust text-lg mb-2 group-hover:text-brand-blush transition-colors duration-300">
           {step.title}
         </h4>
-        <p className="relative z-[3] font-sans text-[13px] text-[#5C3120]/80 group-hover:text-[#F2D9C3]/85 leading-relaxed transition-colors duration-300">
+        <p className="relative z-[3] font-sans text-[13px] text-brand-espresso/80 group-hover:text-brand-peach/85 leading-relaxed transition-colors duration-300">
           {step.desc}
         </p>
 
         <div
           aria-hidden="true"
-          className="relative z-[3] mt-4 h-[2px] w-8 bg-gradient-to-r from-[#7A3D2A] to-[#BE6E5B] rounded-full group-hover:w-full group-hover:from-[#F2D9C3] group-hover:to-[#BE6E5B] transition-all duration-700 ease-out"
+          className="relative z-[3] mt-4 h-[2px] w-8 bg-gradient-to-r from-brand-rust to-brand-terracotta rounded-full group-hover:w-full group-hover:from-brand-peach group-hover:to-brand-terracotta transition-all duration-700 ease-out"
         />
       </div>
     </div>
@@ -668,7 +668,7 @@ function QualityProcessSection() {
   return (
     <div
       ref={sectionRef}
-      className="mt-24 pt-16 border-t border-[#BE6E5B]/15 relative"
+      className="mt-24 pt-16 border-t border-brand-terracotta/15 relative"
     >
       <style>{`
         @keyframes qualityShine {
@@ -733,9 +733,9 @@ function QualityProcessSection() {
         }
       `}</style>
 
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#FDF7F2] px-6">
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-brand-blush px-6">
         <span
-          className="text-[#BE6E5B] text-2xl inline-block"
+          className="text-brand-terracotta text-2xl inline-block"
           style={{
             animation: isVisible ? "qualityNodePop 0.6s ease" : "none",
           }}
@@ -745,18 +745,18 @@ function QualityProcessSection() {
       </div>
 
       <div className="text-center mb-10">
-        <p className="font-sans text-[10px] font-bold uppercase tracking-[0.4em] text-[#BE6E5B] mb-3">
+        <p className="font-sans text-[10px] font-bold uppercase tracking-[0.4em] text-brand-terracotta mb-3">
           Zero Compromise
         </p>
-        <h3 className="font-display text-3xl md:text-4xl font-bold text-[#7A3D2A]">
+        <h3 className="font-display text-3xl md:text-4xl font-bold text-brand-rust">
           4-Step Quality Inspection
         </h3>
       </div>
 
       <div className="relative mb-10 hidden lg:grid grid-cols-4 gap-6">
-        <div className="absolute top-1/2 left-[12.5%] right-[12.5%] -translate-y-1/2 h-[2px] bg-[#BE6E5B]/15 rounded-full" />
+        <div className="absolute top-1/2 left-[12.5%] right-[12.5%] -translate-y-1/2 h-[2px] bg-brand-terracotta/15 rounded-full" />
         <div
-          className="absolute top-1/2 left-[12.5%] -translate-y-1/2 h-[2px] bg-gradient-to-r from-[#7A3D2A] to-[#BE6E5B] rounded-full"
+          className="absolute top-1/2 left-[12.5%] -translate-y-1/2 h-[2px] bg-gradient-to-r from-brand-rust to-brand-terracotta rounded-full"
           style={{
             width: isVisible ? "75%" : "0%",
             transition: "width 1.3s cubic-bezier(0.16,1,0.3,1) 0.15s",
@@ -765,7 +765,7 @@ function QualityProcessSection() {
         {QUALITY_STEPS.map((s, i) => (
           <div key={s.id} className="flex items-center justify-center">
             <div
-              className="relative z-10 flex items-center justify-center w-7 h-7 rounded-full border-2 border-[#7A3D2A] bg-[#FDF7F2] font-display text-[10px] font-black text-[#7A3D2A]"
+              className="relative z-10 flex items-center justify-center w-7 h-7 rounded-full border-2 border-brand-rust bg-brand-blush font-display text-[10px] font-black text-brand-rust"
               style={{
                 opacity: isVisible ? 1 : 0,
                 animation: isVisible
@@ -861,11 +861,11 @@ export default function ManufacturingInfoSections() {
       >
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/35 to-transparent"
+          className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/35 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/35 to-transparent"
+          className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/35 to-transparent"
         />
         <div
           aria-hidden="true"
@@ -879,7 +879,7 @@ export default function ManufacturingInfoSections() {
 
         <div
           aria-hidden="true"
-          className="absolute right-8 bottom-8 font-display font-black text-[#7A3D2A]/[0.025] leading-none select-none pointer-events-none hidden xl:block"
+          className="absolute right-8 bottom-8 font-display font-black text-brand-rust/[0.025] leading-none select-none pointer-events-none hidden xl:block"
           style={{ fontSize: "clamp(10rem, 14vw, 14rem)" }}
         >
           01
@@ -889,17 +889,19 @@ export default function ManufacturingInfoSections() {
           {/* Top Video Grid Section */}
           <div className="grid lg:grid-cols-[0.92fr_1fr] items-center gap-12 lg:gap-20">
             <div className="lg:sticky lg:top-24">
-              <p className="mb-4 font-sans text-[10px] font-bold uppercase tracking-[0.62em] text-[#BE6E5B]">
+              <p className="mb-4 font-sans text-[10px] font-bold uppercase tracking-[0.62em] text-brand-terracotta">
                 Custom Production
               </p>
               <h2
                 id="custom-manufacturing-heading"
-                className="font-display text-4xl font-bold leading-[1.1] text-[#7A3D2A] md:text-5xl lg:text-6xl"
+                className="font-display text-4xl font-bold leading-[1.1] text-brand-rust md:text-5xl lg:text-6xl"
               >
                 Journey from{" "}
-                <span className="text-[#BE6E5B] italic">imagination</span>
+                <span className="text-brand-terracotta italic">
+                  imagination
+                </span>
                 <br />
-                <span className="text-[#BE6E5B] italic">to reality</span>
+                <span className="text-brand-terracotta italic">to reality</span>
                 <span className="sr-only">
                   {" "}
                   - Jaipur Ethnic Wear Manufacturer
@@ -907,8 +909,8 @@ export default function ManufacturingInfoSections() {
               </h2>
 
               <div aria-hidden="true" className="flex items-center gap-3 mt-7">
-                <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-[#BE6E5B] to-transparent" />
-                <span className="text-[#BE6E5B] text-base animate-pulse">
+                <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-brand-terracotta to-transparent" />
+                <span className="text-brand-terracotta text-base animate-pulse">
                   ✦
                 </span>
               </div>
@@ -930,13 +932,13 @@ export default function ManufacturingInfoSections() {
                 ].map((s) => (
                   <div
                     key={s.l}
-                    className="flex flex-col items-center py-4 px-3 rounded-xl text-center border border-[#BE6E5B]/20 bg-white/55 backdrop-blur-sm"
+                    className="flex flex-col items-center py-4 px-3 rounded-xl text-center border border-brand-terracotta/20 bg-white/55 backdrop-blur-sm"
                     style={{ boxShadow: "0 3px 12px rgba(122,61,42,0.06)" }}
                   >
-                    <span className="font-display text-xl font-black text-[#7A3D2A] leading-none">
+                    <span className="font-display text-xl font-black text-brand-rust leading-none">
                       {s.v}
                     </span>
-                    <span className="font-sans text-[9px] uppercase tracking-[0.24em] text-[#a07f61] font-bold mt-1">
+                    <span className="font-sans text-[9px] uppercase tracking-[0.24em] text-brand-tan font-bold mt-1">
                       {s.l}
                     </span>
                   </div>
@@ -947,11 +949,11 @@ export default function ManufacturingInfoSections() {
                 href="/contact"
                 title="Contact Indian Ethnic Wear Manufacturer"
                 aria-label="Contact our wholesale ethnic wear manufacturing team"
-                className="group relative mt-8 inline-flex items-center gap-2.5 border-2 border-[#7A3D2A] text-[#7A3D2A] font-sans text-[10px] tracking-[0.3em] uppercase font-bold px-8 py-3.5 rounded-xl hover:text-[#FDF7F2] transition-colors duration-500 overflow-hidden"
+                className="group relative mt-8 inline-flex items-center gap-2.5 border-2 border-brand-rust text-brand-rust font-sans text-[10px] tracking-[0.3em] uppercase font-bold px-8 py-3.5 rounded-xl hover:text-brand-blush transition-colors duration-500 overflow-hidden"
               >
                 <span
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-r from-[#7A3D2A] to-[#BE6E5B] -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
+                  className="absolute inset-0 bg-gradient-to-r from-brand-rust to-brand-terracotta -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
                 />
                 <span className="relative z-10">Shop Wholesale Kurtis</span>
                 <span
@@ -978,7 +980,7 @@ export default function ManufacturingInfoSections() {
                   aesthetic, ties the staggered columns together */}
               <div
                 aria-hidden="true"
-                className="hidden sm:block absolute top-12 bottom-12 left-1/2 -translate-x-1/2 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/30 to-transparent"
+                className="hidden sm:block absolute top-12 bottom-12 left-1/2 -translate-x-1/2 w-px bg-gradient-to-b from-transparent via-brand-terracotta/30 to-transparent"
               />
               <div className="relative grid grid-cols-2 gap-5">
                 {VIDEO_STEPS.map((step, i) => (

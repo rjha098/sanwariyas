@@ -14,7 +14,7 @@ import {
   updateProduct,
 } from "../controllers/productController.js";
 
-import { requireAdmin } from "../utils/authUtils.js";
+import { requireAdmin, optionalAuth } from "../utils/authUtils.js";
 import combinedImportRoutes from "./combinedImportRoutes.js";
 import { upload, verifyUploadedImages } from "../middlewares/upload.js";
 import { handleBulkUpload } from "../middlewares/bulkUpload.js";
@@ -30,7 +30,7 @@ const router = express.Router();
 //  Specific routes FIRST
 router.get("/", getProducts);
 router.get("/categories", getCategories);
-router.post("/check-availability", checkProductsAvailability);
+router.post("/check-availability", optionalAuth, checkProductsAvailability);
 router.use("/combined-import", combinedImportRoutes);
 
 

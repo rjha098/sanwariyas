@@ -52,10 +52,9 @@ function SettingsTab({ token, notify }) {
   return (
     <div className="sa-form">
       <p className="ci-msg is-warn">
-        The rates below start as <strong>demo figures and switched off</strong>.
-        They are not real shipping prices. Check each rate, switch on the ones
-        you want, then turn shipping on here. While shipping is off, checkout
-        works exactly as before.
+        Check and activate each destination before use. This switch controls
+        domestic shipping only. International orders always require a new
+        quote using a live per-kg rate.
       </p>
       <label className="ci-check">
         <input
@@ -64,7 +63,7 @@ function SettingsTab({ token, notify }) {
           onChange={(e) => set({ enabled: e.target.checked })}
         />
         <span>
-          <strong>Charge shipping at checkout</strong> — destinations without a
+          <strong>Charge shipping in India</strong> — destinations without a
           live rate will show “Contact for Shipping Quote” and cannot be paid
           until the quote is approved.
         </span>
@@ -79,7 +78,7 @@ function SettingsTab({ token, notify }) {
           />
         </label>
         <label>
-          Weight slab (kg) — chargeable weight is rounded up to this
+          Domestic weight display increment (kg). Indian charges use pieces.
           <input
             value={form.slabKg}
             inputMode="decimal"
@@ -108,7 +107,15 @@ function SettingsTab({ token, notify }) {
 }
 
 function RateRow({ token, rate, notify, onSaved }) {
+  const intl = rate.scope === "international";
+  const original = {
+    currency: rate.currency || "",
+    perKgCharge: rate.incrementKg ? String(rate.perKgCharge) : "",
+    incrementKg: String(rate.incrementKg ?? ""),
+    volumetricDivisor: String(rate.volumetricDivisor ?? ""),
+  };
   const [v, setV] = useState({
+    ...original,
     mode: rate.mode,
     active: rate.active,
 
@@ -119,6 +126,7 @@ function RateRow({ token, rate, notify, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
   const dirty =
+    (intl && Object.keys(original).some(k => v[k] !== original[k])) ||
     v.mode !== rate.mode ||
     v.active !== rate.active ||
     v.perPieceCharge !== String(rate.perPieceCharge ?? "") ||
@@ -127,11 +135,14 @@ function RateRow({ token, rate, notify, onSaved }) {
     setBusy(true);
     try {
       await saveShippingRate(token, rate._id, {
-        mode: v.mode,
+        mode: intl ? "quote" : v.mode,
         active: v.active,
-
-        perPieceCharge: Number(v.perPieceCharge),
-
+        ...(intl ? {
+          currency: v.currency,
+          perKgCharge: v.perKgCharge,
+          incrementKg: v.incrementKg,
+          volumetricDivisor: v.volumetricDivisor,
+        } : { perPieceCharge: Number(v.perPieceCharge) }),
         estimatedDays: v.estimatedDays,
       });
       notify(`${rate.name} saved.`, false);
@@ -151,14 +162,14 @@ function RateRow({ token, rate, notify, onSaved }) {
         )}
       </td>
       <td data-label="Mode">
-        <select
+        {intl ? "Quote" : <select
           value={v.mode}
           onChange={(e) => set({ mode: e.target.value })}
           aria-label={`Mode for ${rate.name}`}
         >
           <option value="rate">Fixed rate</option>
           <option value="quote">Manual quote</option>
-        </select>
+        </select>}
       </td>
       <td data-label="Live">
         <input
@@ -169,7 +180,24 @@ function RateRow({ token, rate, notify, onSaved }) {
         />
       </td>
 
-      <td data-label="Per Piece ₹">
+      <td data-label={intl ? "Parcel rate" : "Per Piece ₹"}>
+        {intl ? <div style={{display:"grid",gap:"0.5rem",minWidth:"9rem"}}>
+          {Object.entries({
+            currency: "Currency code",
+            perKgCharge: "Rate per kg",
+            incrementKg: "Round up to (kg)",
+            volumetricDivisor: "Divisor (cm³/kg, optional)",
+          }).map(([field, title]) => (
+            <label key={field} style={{display:"grid", gap:3}}>
+              {title}
+              <input aria-label={title + " for " + rate.name}
+                inputMode={field === "currency" ? "text" : "decimal"}
+                maxLength={field === "currency" ? 3 : 16}
+                value={v[field]} disabled={busy} style={{width:"100%"}}
+                onChange={e => set({[field]: e.target.value.toUpperCase()})} />
+            </label>
+          ))}
+        </div> :
         <input
           type="number"
           min="0"
@@ -177,7 +205,7 @@ function RateRow({ token, rate, notify, onSaved }) {
           value={v.perPieceCharge}
           onChange={(e) => set({ perPieceCharge: e.target.value })}
           aria-label="Rate per piece"
-        />
+        />}
       </td>
 
       <td data-label="Delivery">
@@ -246,7 +274,7 @@ function RatesTab({ token, scope, notify }) {
               <th>Mode</th>
               <th>Live</th>
 
-              <th>Per Piece ₹</th>
+              <th>{scope === "international" ? "Parcel rate" : "Per Piece ₹"}</th>
 
               <th>Delivery</th>
               <th />
@@ -292,7 +320,29 @@ function RatesTab({ token, scope, notify }) {
   );
 }
 
+function ParcelSummary({ value: v, label }) {
+  return (
+    <div className="ci-msg" role="status">
+      <strong>{label} · {v.currency} {v.amount.toFixed(2)}</strong>
+      <p>Actual {v.actualKg} kg
+        {v.volumetricDivisor && <> · Volumetric {v.lengthCm} × {v.widthCm} × {v.heightCm} cm
+          {" "}÷ {v.volumetricDivisor} ≈ {Number(v.volumetricKg.toPrecision(6))} kg</>}
+      </p>
+      Higher weight rounded up in {v.incrementKg} kg steps.
+      {" "}{v.chargeableKg} kg × {v.currency} {v.perKgCharge.toFixed(2)}/kg
+    </div>
+  );
+}
+
 function QuoteCard({ token, quote, notify, onSaved }) {
+  const intl = quote.international;
+  const [reviewed, setReviewed] = useState(null);
+  const [parcel, setParcel] = useState(() => ({
+    actualKg: quote.calculation?.actualKg ?? "",
+    lengthCm: quote.calculation?.lengthCm ?? "",
+    widthCm: quote.calculation?.widthCm ?? "",
+    heightCm: quote.calculation?.heightCm ?? "",
+  }));
   const [f, setF] = useState({
     amount: quote.amount ?? "",
     currency: quote.currency || "INR",
@@ -304,13 +354,27 @@ function QuoteCard({ token, quote, notify, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const editable = ["requested", "quoted"].includes(quote.status);
+  const currency = intl ? reviewed?.currency : f.currency.toUpperCase();
+  const preview = async () => {
+    setBusy(true);
+    setReviewed(null);
+    set({ amountInr: "" });
+    try {
+      const result = await respondShippingQuote(token, quote._id, {
+        ...parcel, revision: quote.revision, preview: true,
+      });
+      setReviewed(result.preview);
+    } catch (e) {
+      notify(errorText(e), true);
+    } finally { setBusy(false); }
+  };
   const send = async () => {
     setBusy(true);
     try {
       await respondShippingQuote(token, quote._id, {
-        amount: Number(f.amount),
-        currency: f.currency,
-        ...(f.currency.toUpperCase() !== "INR"
+        revision: quote.revision,
+        ...(intl ? { ...parcel, reviewed } : { amount: Number(f.amount), currency }),
+        ...(currency !== "INR"
           ? { amountInr: Number(f.amountInr) }
           : {}),
         estimatedDays: f.estimatedDays,
@@ -358,9 +422,31 @@ function QuoteCard({ token, quote, notify, onSaved }) {
       {quote.customerNote && (
         <p className="ci-note">Customer note: {quote.customerNote}</p>
       )}
+      {quote.calculation && <ParcelSummary value={quote.calculation} label="Last sent" />}
       {editable ? (
         <div className="sa-form">
+          {intl && <>
+            <p className="ci-note">Weigh the packed parcel. For volumetric pricing, enter all three dimensions in cm.</p>
+            <div className="sa-grid">
+              {Object.entries({
+                actualKg: "Actual weight (kg)", lengthCm: "Length (cm)",
+                widthCm: "Width (cm)", heightCm: "Height (cm)",
+              }).map(([field, label]) => (
+                <label key={field}>{label}
+                  <input value={parcel[field]} disabled={busy} inputMode="decimal"
+                    onChange={e => {
+                      setReviewed(null);
+                      setParcel({ ...parcel, [field]: e.target.value });
+                    }}/>
+                </label>
+              ))}
+            </div>
+            <button type="button" className="ci-btn ci-btn--ghost"
+              disabled={busy || !parcel.actualKg} onClick={preview}>Preview charge</button>
+            {reviewed && <ParcelSummary value={reviewed} label="Review before sending" />}
+          </>}
           <div className="sa-grid">
+            {!intl && <>
             <label>
               Shipping charge
               <input
@@ -379,7 +465,8 @@ function QuoteCard({ token, quote, notify, onSaved }) {
                 }
               />
             </label>
-            {f.currency.toUpperCase() !== "INR" && (
+            </>}
+            {currency && currency !== "INR" && (
               <label>
                 Amount the customer pays in INR
                 <input
@@ -418,11 +505,11 @@ function QuoteCard({ token, quote, notify, onSaved }) {
           <button
             type="button"
             className="ci-btn ci-btn--primary"
-            disabled={busy}
+            disabled={busy || (intl && !reviewed) || (currency !== "INR" && !Number(f.amountInr))}
             onClick={send}
           >
             {busy
-              ? "Sending…"
+              ? "Working…"
               : quote.status === "quoted"
                 ? "Update quote"
                 : "Send quote"}
@@ -479,7 +566,7 @@ function QuotesTab({ token, notify }) {
       <div className="ci-list">
         {data?.quotes.map((q) => (
           <QuoteCard
-            key={`${q._id}-${q.status}`}
+            key={`${q._id}-${q.status}-${q.revision}`}
             token={token}
             quote={q}
             notify={notify}

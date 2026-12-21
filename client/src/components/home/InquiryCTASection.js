@@ -202,7 +202,7 @@ function TrustMarquee({ items }) {
               className="w-1.5 h-1.5 rounded-full flex-shrink-0"
               style={{ background: "#BE6E5B" }}
             />
-            <span className="font-sans text-[10.5px] font-bold tracking-wide text-[#7A3D2A]">
+            <span className="font-sans text-[10.5px] font-bold tracking-wide text-brand-rust">
               {item.label}
             </span>
           </span>
@@ -277,7 +277,7 @@ export default function InquiryCTASection() {
           className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden"
         >
           <span
-            className="font-display font-black text-[#7A3D2A]/[0.028] tracking-[-0.04em] leading-none"
+            className="font-display font-black text-brand-rust/[0.028] tracking-[-0.04em] leading-none"
             style={{ fontSize: "clamp(12rem,28vw,26rem)" }}
           >
             S
@@ -330,13 +330,13 @@ export default function InquiryCTASection() {
         <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header */}
           <header className="text-center mb-14 md:mb-16">
-            <p className="cta-rise cta-d1 font-sans text-[9px] md:text-[10px] uppercase tracking-[0.7em] font-bold mb-5 text-[#BE6E5B]">
+            <p className="cta-rise cta-d1 font-sans text-[9px] md:text-[10px] uppercase tracking-[0.7em] font-bold mb-5 text-brand-terracotta">
               Get in touch.
             </p>
             <h2
               id="inquiry-cta-heading"
               itemProp="name"
-              className="cta-rise cta-d2 font-display text-4xl md:text-6xl lg:text-7xl font-bold leading-[1.06] text-[#7A3D2A] mb-6"
+              className="cta-rise cta-d2 font-display text-4xl md:text-6xl lg:text-7xl font-bold leading-[1.06] text-brand-rust mb-6"
             >
               Looking for Something
               <br aria-hidden="true" />
@@ -360,12 +360,12 @@ export default function InquiryCTASection() {
               className="cta-rise cta-d3 flex items-center justify-center gap-5 mb-7"
             >
               <div className="h-rule w-16 md:w-24" />
-              <span className="o-pulse text-[#BE6E5B] text-lg">✦</span>
+              <span className="o-pulse text-brand-terracotta text-lg">✦</span>
               <div className="h-rule w-16 md:w-24" />
             </div>
             {/* ✅ SEO FIX: Replaced B2C text (weddings/occasions) with targeted B2B Manufacturer & Retailer text */}
             <p
-              className="cta-rise cta-d4 font-serif italic text-base md:text-[17px] leading-[1.9] max-w-lg mx-auto text-[#a07f61]"
+              className="cta-rise cta-d4 font-serif italic text-base md:text-[17px] leading-[1.9] max-w-lg mx-auto text-brand-tan"
               itemProp="description"
             >
               Our expert manufacturing consultants will curate the perfect
@@ -378,10 +378,10 @@ export default function InquiryCTASection() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 items-start">
             {/* LEFT — contact cards */}
             <div className="flex flex-col gap-3">
-              <p className="cta-rise cta-d4 font-sans text-[8.5px] uppercase tracking-[0.26em] font-bold mb-1 text-[#BE6E5B]">
+              <p className="cta-rise cta-d4 font-sans text-[8.5px] uppercase tracking-[0.26em] font-bold mb-1 text-brand-terracotta">
                 Reach us directly
               </p>
-              <h3 className="cta-rise cta-d5 font-display text-2xl md:text-3xl font-bold text-[#7A3D2A] mb-4">
+              <h3 className="cta-rise cta-d5 font-display text-2xl md:text-3xl font-bold text-brand-rust mb-4">
                 We're Always Here
               </h3>
 
@@ -406,19 +406,19 @@ export default function InquiryCTASection() {
                       >
                         <div className="cc-icon">{item.icon}</div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-sans text-[8.5px] uppercase tracking-[0.24em] font-bold mb-1 text-[#BE6E5B]">
+                          <p className="font-sans text-[8.5px] uppercase tracking-[0.24em] font-bold mb-1 text-brand-terracotta">
                             {item.label}
                           </p>
-                          <p className="font-sans text-sm font-semibold truncate text-[#7A3D2A]">
+                          <p className="font-sans text-sm font-semibold truncate text-brand-rust">
                             {item.line1}
                           </p>
-                          <p className="font-sans text-xs mt-0.5 text-[#a07f61]">
+                          <p className="font-sans text-xs mt-0.5 text-brand-tan">
                             {item.line2}
                           </p>
                         </div>
                         <span
                           aria-hidden="true"
-                          className="ml-auto self-center text-[#BE6E5B] opacity-35 flex-shrink-0 text-lg"
+                          className="ml-auto self-center text-brand-terracotta opacity-35 flex-shrink-0 text-lg"
                         >
                           ›
                         </span>
@@ -441,8 +441,8 @@ export default function InquiryCTASection() {
                   className="w-2.5 h-2.5 rounded-full flex-shrink-0 o-pulse"
                   style={{ background: "#BE6E5B" }}
                 />
-                <p className="font-sans text-xs leading-relaxed text-[#a07f61]">
-                  <span className="font-bold text-[#7A3D2A]">
+                <p className="font-sans text-xs leading-relaxed text-brand-tan">
+                  <span className="font-bold text-brand-rust">
                     Fast, Personal Response
                   </span>{" "}
                   — Every inquiry is reviewed and replied to directly by our
@@ -518,14 +518,14 @@ export default function InquiryCTASection() {
                 />
 
                 <div>
-                  <h3 className="font-display text-2xl md:text-3xl font-bold text-[#7A3D2A] mb-3 leading-tight">
+                  <h3 className="font-display text-2xl md:text-3xl font-bold text-brand-rust mb-3 leading-tight">
                     Ready to order?
                     <br />
-                    <em className="italic font-normal text-[#BE6E5B]">
+                    <em className="italic font-normal text-brand-terracotta">
                       Let us Talk
                     </em>
                   </h3>
-                  <p className="font-sans text-sm leading-relaxed max-w-xs mx-auto text-[#a07f61]">
+                  <p className="font-sans text-sm leading-relaxed max-w-xs mx-auto text-brand-tan">
                     Fill our inquiry form and our team will reply with custom
                     pricing, availability, and a curated selection — tailored
                     just for you.
@@ -568,7 +568,7 @@ export default function InquiryCTASection() {
                           />
                         </svg>
                       </span>
-                      <span className="font-sans text-[12px] leading-relaxed text-[#7A3D2A]">
+                      <span className="font-sans text-[12px] leading-relaxed text-brand-rust">
                         {point}
                       </span>
                     </li>
@@ -637,7 +637,7 @@ export default function InquiryCTASection() {
                   Chat on WhatsApp
                 </a>
 
-                <p className="font-sans text-[9.5px] text-[#a07f61] text-center leading-relaxed">
+                <p className="font-sans text-[9.5px] text-brand-tan text-center leading-relaxed">
                   Your information is private and secure. We never share your
                   details.
                 </p>

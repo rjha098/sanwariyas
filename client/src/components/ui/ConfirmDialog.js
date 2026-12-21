@@ -34,7 +34,7 @@ export default function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
-        className="w-full max-w-sm bg-white border border-[#E8D5A3]/60 shadow-xl p-6"
+        className="w-full max-w-sm bg-white border border-brand-sand/60 shadow-xl p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <h2

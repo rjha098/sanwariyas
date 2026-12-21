@@ -13,6 +13,9 @@ const shippingRateSchema = new mongoose.Schema(
     active: { type: Boolean, default: false },
     isDemo: { type: Boolean, default: false },
 
+    currency: { type: String, match: /^[A-Z]{3}$/ },
+    incrementKg: { type: Number, min: 0.001 },
+    volumetricDivisor: { type: Number, min: 1 },
     perPieceCharge: { type: Number, min: 0 },
     baseCharge: { type: Number, default: 0, min: 0 },
 

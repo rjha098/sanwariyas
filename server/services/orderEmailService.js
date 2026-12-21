@@ -22,11 +22,12 @@ export const buildConfirmationEmail = (order, link) => {
     })
     .join("");
   const shipCharge = order.shipping?.charge || 0;
-  const subject = `Your SANWARIYAS order ${order.orderNumber} is confirmed`;
+  const subject = `Payment received for SANWARIYAS order ${order.orderNumber}`;
   const html = `
   <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#392A21">
     <h2 style="color:#7A3D2A;margin-bottom:4px">Thank you for your order</h2>
     <p style="margin-top:0">Hello ${esc(order.buyerName)}, we have received your payment for order <strong>${esc(order.orderNumber)}</strong>.</p>
+    ${order.status === "pending" ? "<p>Your payment is complete. Your order is awaiting admin confirmation.</p>" : ""}
     <table style="width:100%;border-collapse:collapse;font-size:14px">${rows}</table>
     <p style="font-size:14px;line-height:1.7">
       Product total: ${money((order.items || []).reduce((s, i) => s + (i.subtotal || 0), 0))}<br>

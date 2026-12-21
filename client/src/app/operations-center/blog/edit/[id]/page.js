@@ -49,8 +49,8 @@ function RichEditor({ onChange, initialHtml }) {
   ];
 
   return (
-    <div className="border border-[#E8D5A3]/60 rounded-xl overflow-hidden">
-      <div className="flex flex-wrap gap-1 p-2 bg-[#FAF3E8] border-b border-[#E8D5A3]/60">
+    <div className="border border-brand-sand/60 rounded-xl overflow-hidden">
+      <div className="flex flex-wrap gap-1 p-2 bg-brand-linen border-b border-brand-sand/60">
         {toolbarBtns.map(({ label, cmd, val, cls, prompt: pr }) => (
           <button
             key={label}
@@ -62,7 +62,7 @@ function RichEditor({ onChange, initialHtml }) {
                 if (url) exec(cmd, url);
               } else exec(cmd, val || null);
             }}
-            className={`px-2.5 py-1 rounded font-sans text-xs text-[#574325] hover:bg-[#E8D5A3]/60 transition-colors ${cls || ""}`}
+            className={`px-2.5 py-1 rounded font-sans text-xs text-brand-bark hover:bg-brand-sand/60 transition-colors ${cls || ""}`}
           >
             {label}
           </button>
@@ -73,7 +73,7 @@ function RichEditor({ onChange, initialHtml }) {
         contentEditable
         suppressContentEditableWarning
         onInput={() => onChange(editorRef.current?.innerHTML || "")}
-        className="min-h-[300px] p-4 font-sans text-sm text-[#574325] focus:outline-none prose prose-sm max-w-none"
+        className="min-h-[300px] p-4 font-sans text-sm text-brand-bark focus:outline-none prose prose-sm max-w-none"
         style={{ lineHeight: "1.7" }}
       />
       <style>{`
@@ -97,17 +97,17 @@ function TagInput({ tags, setTags }) {
     setInput("");
   };
   return (
-    <div className="border border-[#E8D5A3]/60 rounded-lg p-3 flex flex-wrap gap-2 focus-within:border-[#BE6E5B] transition-colors bg-white">
+    <div className="border border-brand-sand/60 rounded-lg p-3 flex flex-wrap gap-2 focus-within:border-brand-terracotta transition-colors bg-white">
       {tags.map((t) => (
         <span
           key={t}
-          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FAF3E8] border border-[#E8D5A3] rounded-full font-sans text-xs text-[#574325]"
+          className="inline-flex items-center gap-1 px-2.5 py-1 bg-brand-linen border border-brand-sand rounded-full font-sans text-xs text-brand-bark"
         >
           {t}
           <button
             type="button"
             onClick={() => setTags(tags.filter((x) => x !== t))}
-            className="text-[#a07f61] hover:text-red-500 ml-1"
+            className="text-brand-tan hover:text-red-500 ml-1"
           >
             ×
           </button>
@@ -124,7 +124,7 @@ function TagInput({ tags, setTags }) {
         }}
         onBlur={() => input && addTag(input)}
         placeholder="Add tag..."
-        className="flex-1 min-w-[100px] outline-none font-sans text-sm text-[#574325] placeholder-[#a07f61]/50 bg-transparent"
+        className="flex-1 min-w-[100px] outline-none font-sans text-sm text-brand-bark placeholder-brand-tan/50 bg-transparent"
       />
     </div>
   );
@@ -300,7 +300,7 @@ export default function EditBlogPage() {
 
   if (authChecking || fetching) {
     return (
-      <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center">
+      <div className="min-h-screen bg-brand-linen flex items-center justify-center">
         <p className="font-sans text-xs tracking-[0.3em] uppercase text-[#70543E]/50">
           Loading Blog Data...
         </p>
@@ -310,11 +310,11 @@ export default function EditBlogPage() {
 
   if (!blog && !fetching) {
     return (
-      <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center flex-col gap-4">
-        <p className="font-display text-2xl text-[#574325]">Blog not found</p>
+      <div className="min-h-screen bg-brand-linen flex items-center justify-center flex-col gap-4">
+        <p className="font-display text-2xl text-brand-bark">Blog not found</p>
         <button
           onClick={() => router.push("/operations-center/blogs")}
-          className="text-[#BE6E5B] underline"
+          className="text-brand-terracotta underline"
         >
           Go Back
         </button>
@@ -323,7 +323,7 @@ export default function EditBlogPage() {
   }
 
   const inp =
-    "w-full px-4 py-3 border border-[#E8D5A3]/60 rounded-lg font-sans text-sm text-[#574325] placeholder-[#a07f61]/50 focus:outline-none focus:border-[#BE6E5B] transition-colors bg-white";
+    "w-full px-4 py-3 border border-brand-sand/60 rounded-lg font-sans text-sm text-brand-bark placeholder-brand-tan/50 focus:outline-none focus:border-brand-terracotta transition-colors bg-white";
   const lbl =
     "block font-sans text-[11px] tracking-[0.2em] uppercase text-[#70543E] mb-2 font-semibold";
 
@@ -336,13 +336,13 @@ export default function EditBlogPage() {
         onClose={() => setToast((t) => ({ ...t, isVisible: false }))}
       />
 
-      <div className="min-h-screen bg-[#FAF3E8]">
-        <div className="bg-white border-b border-[#E8D5A3]/60 sticky top-0 z-30">
+      <div className="min-h-screen bg-brand-linen">
+        <div className="bg-white border-b border-brand-sand/60 sticky top-0 z-30">
           <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <button
                 onClick={() => router.push("/operations-center/blogs")}
-                className="text-[#70543E] hover:text-[#574325] transition-colors"
+                className="text-[#70543E] hover:text-brand-bark transition-colors"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -355,10 +355,10 @@ export default function EditBlogPage() {
                 </svg>
               </button>
               <div>
-                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#C9A84C]">
+                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-honey">
                   Operations Center
                 </p>
-                <p className="font-display text-sm text-[#574325]">
+                <p className="font-display text-sm text-brand-bark">
                   Edit Blog Post
                 </p>
               </div>
@@ -367,7 +367,7 @@ export default function EditBlogPage() {
               form="edit-form"
               type="submit"
               disabled={loading}
-              className="font-sans text-xs tracking-[0.2em] uppercase bg-[#6F4E37] text-white px-6 py-2.5 rounded-lg hover:bg-[#574325] transition-colors disabled:opacity-50"
+              className="font-sans text-xs tracking-[0.2em] uppercase bg-[#6F4E37] text-white px-6 py-2.5 rounded-lg hover:bg-brand-bark transition-colors disabled:opacity-50"
             >
               {loading ? "Saving..." : "Save Changes"}
             </button>
@@ -393,7 +393,7 @@ export default function EditBlogPage() {
               <div>
                 <label className={lbl}>URL Slug *</label>
                 <div className="flex gap-2">
-                  <span className="flex items-center px-3 bg-[#FAF3E8] border border-[#E8D5A3]/60 border-r-0 rounded-l-lg font-sans text-xs text-[#a07f61]">
+                  <span className="flex items-center px-3 bg-brand-linen border border-brand-sand/60 border-r-0 rounded-l-lg font-sans text-xs text-brand-tan">
                     /blog/
                   </span>
                   <input
@@ -421,7 +421,7 @@ export default function EditBlogPage() {
 
             <div className="space-y-5">
               {/* ✅ SMART FIX: FEATURED IMAGE */}
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Featured Image</label>
                 {imagePreview ? (
                   <div className="relative mb-2">
@@ -438,7 +438,7 @@ export default function EditBlogPage() {
                         setSelectedFile(null);
                         document.getElementById("edit-image-upload").value = "";
                       }}
-                      className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-[#574325] text-xs flex items-center justify-center shadow"
+                      className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-brand-bark text-xs flex items-center justify-center shadow"
                     >
                       ×
                     </button>
@@ -480,7 +480,7 @@ export default function EditBlogPage() {
                       className="hidden"
                       onChange={handleImageChange}
                     />
-                    <span className="font-sans text-xs text-[#BE6E5B] underline">
+                    <span className="font-sans text-xs text-brand-terracotta underline">
                       + Upload Featured Image
                     </span>
                   </label>
@@ -488,7 +488,7 @@ export default function EditBlogPage() {
               </div>
 
               {/* ✅ SMART FIX: BANNER IMAGE */}
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Banner Image</label>
                 {bannerPreview ? (
                   <div className="relative mb-2">
@@ -506,7 +506,7 @@ export default function EditBlogPage() {
                         document.getElementById("edit-banner-upload").value =
                           "";
                       }}
-                      className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-[#574325] text-xs flex items-center justify-center shadow"
+                      className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-brand-bark text-xs flex items-center justify-center shadow"
                     >
                       ×
                     </button>
@@ -548,7 +548,7 @@ export default function EditBlogPage() {
                       className="hidden"
                       onChange={handleBannerChange}
                     />
-                    <span className="font-sans text-xs text-[#BE6E5B] underline">
+                    <span className="font-sans text-xs text-brand-terracotta underline">
                       + Upload Banner Image
                     </span>
                   </label>
@@ -556,7 +556,7 @@ export default function EditBlogPage() {
               </div>
 
               {/* 🔴 NAYA FIX: Category Selection With Delete Button */}
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Category</label>
                 <div className="flex gap-2">
                   <select
@@ -604,25 +604,25 @@ export default function EditBlogPage() {
                       (e.preventDefault(), handleCreateCategory())
                     }
                     placeholder="New category..."
-                    className="flex-1 px-3 py-2 border border-[#E8D5A3]/60 rounded-lg font-sans text-xs text-[#574325] placeholder-[#a07f61]/50 focus:outline-none focus:border-[#BE6E5B]"
+                    className="flex-1 px-3 py-2 border border-brand-sand/60 rounded-lg font-sans text-xs text-brand-bark placeholder-brand-tan/50 focus:outline-none focus:border-brand-terracotta"
                   />
                   <button
                     type="button"
                     onClick={handleCreateCategory}
                     disabled={catLoading || !newCatName.trim()}
-                    className="px-3 py-2 bg-[#FAF3E8] border border-[#E8D5A3] rounded-lg font-sans text-xs text-[#574325] hover:bg-[#E8D5A3]/60 transition-colors disabled:opacity-50"
+                    className="px-3 py-2 bg-brand-linen border border-brand-sand rounded-lg font-sans text-xs text-brand-bark hover:bg-brand-sand/60 transition-colors disabled:opacity-50"
                   >
                     {catLoading ? "..." : "+ Add"}
                   </button>
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Tags</label>
                 <TagInput tags={tags} setTags={setTags} />
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>SEO</label>
                 <div className="space-y-3">
                   <input
@@ -643,7 +643,7 @@ export default function EditBlogPage() {
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Status</label>
                 <select
                   name="status"

@@ -1,4 +1,4 @@
-// File:- client/src/app/privacy/PrivacyContent.js 
+// File:- client/src/app/privacy/PrivacyContent.js
 
 import Footer from "@/components/layout/Footer";
 import Link from "next/link";
@@ -57,7 +57,7 @@ const SECTIONS = [
         text: (
           <>
             We may collect:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-[#a07f61]">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
               <li>Name</li>
               <li>Mobile and WhatsApp number</li>
               <li>Email address</li>
@@ -88,7 +88,7 @@ const SECTIONS = [
         text: (
           <>
             We use your information to:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-[#a07f61]">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
               <li>Respond to your enquiries</li>
               <li>Share catalogues and product information</li>
               <li>Process and manage wholesale orders</li>
@@ -118,7 +118,7 @@ const SECTIONS = [
           <>
             Your information may be shared with trusted service providers when
             necessary, such as:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-[#a07f61]">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
               <li>Payment partners</li>
               <li>Courier and logistics companies</li>
               <li>Website and technology providers</li>
@@ -203,7 +203,7 @@ const SECTIONS = [
         text: (
           <>
             You may contact us to:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-[#a07f61]">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
               <li>Request access to your information</li>
               <li>Correct or update your details</li>
               <li>Request deletion of information, where applicable</li>
@@ -280,21 +280,21 @@ function TableOfContents() {
       aria-label="Privacy Policy sections"
       className="hidden lg:block sticky top-28 self-start w-64 flex-shrink-0"
     >
-      <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-[#BE6E5B] font-bold mb-5 px-1">
+      <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-terracotta font-bold mb-5 px-1">
         On This Page
       </p>
-      <ul className="space-y-1 border-l-2 border-[#BE6E5B]/15 pl-0 list-none">
+      <ul className="space-y-1 border-l-2 border-brand-terracotta/15 pl-0 list-none">
         {SECTIONS.map((s) => (
           <li key={s.id}>
             <a
               href={`#${s.id}`}
-              className="group flex items-start gap-3 py-2 px-4 -ml-px border-l-2 border-transparent hover:border-[#BE6E5B] transition-colors duration-200"
+              className="group flex items-start gap-3 py-2 px-4 -ml-px border-l-2 border-transparent hover:border-brand-terracotta transition-colors duration-200"
             >
               {/* 👇 LEFT SIDE - THODA CHHOTA KIYA HAI (12px aur 13px/14px) */}
-              <span className="font-sans text-[12px] font-bold text-[#BE6E5B]/60 group-hover:text-[#BE6E5B] mt-[2px] flex-shrink-0">
+              <span className="font-sans text-[12px] font-bold text-brand-terracotta/60 group-hover:text-brand-terracotta mt-[2px] flex-shrink-0">
                 {s.num}
               </span>
-              <span className="font-sans text-[13px] md:text-[14px] text-[#a07f61] group-hover:text-[#7A3D2A] leading-snug transition-colors duration-200">
+              <span className="font-sans text-[13px] md:text-[14px] text-brand-tan group-hover:text-brand-rust leading-snug transition-colors duration-200">
                 {s.title}
               </span>
             </a>
@@ -302,17 +302,17 @@ function TableOfContents() {
         ))}
       </ul>
 
-      <div className="mt-8 p-5 rounded-xl bg-[#FAF3E8] border border-[#BE6E5B]/15">
-        <p className="font-sans text-[11px] tracking-[0.2em] uppercase text-[#BE6E5B] font-bold mb-1.5">
+      <div className="mt-8 p-5 rounded-xl bg-brand-linen border border-brand-terracotta/15">
+        <p className="font-sans text-[11px] tracking-[0.2em] uppercase text-brand-terracotta font-bold mb-1.5">
           Data Requests
         </p>
-        <p className="font-sans text-[12.5px] text-[#a07f61] leading-relaxed mb-4">
+        <p className="font-sans text-[12.5px] text-brand-tan leading-relaxed mb-4">
           Reach our administrative desk for data deletion or privacy concerns.
         </p>
         <Link
           href="/contact"
           title="Contact SANWARIYAS Administrative Desk"
-          className="inline-flex items-center gap-1.5 font-sans text-[12px] font-bold text-[#7A3D2A] hover:text-[#BE6E5B] transition-colors"
+          className="inline-flex items-center gap-1.5 font-sans text-[12px] font-bold text-brand-rust hover:text-brand-terracotta transition-colors"
         >
           Contact Us <span aria-hidden="true">→</span>
         </Link>
@@ -323,8 +323,8 @@ function TableOfContents() {
 
 function MobileJumpMenu() {
   return (
-    <div className="lg:hidden mb-8 rounded-xl border border-[#BE6E5B]/20 bg-[#FAF3E8] p-4">
-      <p className="font-sans text-[10px] tracking-[0.3em] uppercase text-[#BE6E5B] font-bold mb-3">
+    <div className="lg:hidden mb-8 rounded-xl border border-brand-terracotta/20 bg-brand-linen p-4">
+      <p className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-terracotta font-bold mb-3">
         Jump to Section
       </p>
       <div className="flex flex-wrap gap-2">
@@ -332,9 +332,9 @@ function MobileJumpMenu() {
           <a
             key={s.id}
             href={`#${s.id}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#BE6E5B]/20 font-sans text-[11.5px] font-semibold text-[#7A3D2A] hover:bg-[#BE6E5B] hover:text-white hover:border-[#BE6E5B] transition-colors duration-200"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-brand-terracotta/20 font-sans text-[11.5px] font-semibold text-brand-rust hover:bg-brand-terracotta hover:text-white hover:border-brand-terracotta transition-colors duration-200"
           >
-            <span className="text-[#BE6E5B]/70">{s.num}.</span> {s.title}
+            <span className="text-brand-terracotta/70">{s.num}.</span> {s.title}
           </a>
         ))}
       </div>
@@ -405,7 +405,7 @@ export default function PrivacyPage() {
 
       <main
         id="main-content"
-        className="flex min-h-screen flex-col bg-[#FDF7F2]"
+        className="flex min-h-screen flex-col bg-brand-blush"
       >
         {/* <Navbar /> */}
 
@@ -426,7 +426,7 @@ export default function PrivacyPage() {
           />
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+            className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
           />
 
           {[
@@ -453,27 +453,29 @@ export default function PrivacyPage() {
           ))}
 
           <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-[#BE6E5B] font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
               Legal & Policies
             </p>
-            <h1 className="font-display text-4xl md:text-5xl lg:text-6xl text-[#7A3D2A] font-bold leading-tight drop-shadow-sm">
+            <h1 className="font-display text-4xl md:text-5xl lg:text-6xl text-brand-rust font-bold leading-tight drop-shadow-sm">
               Privacy Policy
             </h1>
             <div
               aria-hidden="true"
               className="flex items-center justify-center gap-4 mt-6"
             >
-              <div className="h-[2px] w-12 md:w-16 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-sm animate-pulse">✦</span>
-              <div className="h-[2px] w-12 md:w-16 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-12 md:w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-sm animate-pulse">
+                ✦
+              </span>
+              <div className="h-[2px] w-12 md:w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="font-serif italic text-[#a07f61] mt-6 text-sm md:text-base max-w-2xl mx-auto font-medium">
+            <p className="font-serif italic text-brand-tan mt-6 text-sm md:text-base max-w-2xl mx-auto font-medium">
               At SANWARIYAS, we respect your privacy and are committed to
               protecting the information you share with us.
             </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-7 font-sans text-[11px] text-[#a07f61]">
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-7 font-sans text-[11px] text-brand-tan">
               <span className="inline-flex items-center gap-1.5">
                 <svg
                   width="13"
@@ -487,11 +489,11 @@ export default function PrivacyPage() {
                   <path d="M12 6v6l4 2" />
                 </svg>
                 Last Updated:{" "}
-                <strong className="text-[#7A3D2A]">{LAST_UPDATED}</strong>
+                <strong className="text-brand-rust">{LAST_UPDATED}</strong>
               </span>
-              <span className="hidden sm:inline w-1 h-1 rounded-full bg-[#BE6E5B]/40" />
+              <span className="hidden sm:inline w-1 h-1 rounded-full bg-brand-terracotta/40" />
               <span>{SECTIONS.length} Sections</span>
-              <span className="hidden sm:inline w-1 h-1 rounded-full bg-[#BE6E5B]/40" />
+              <span className="hidden sm:inline w-1 h-1 rounded-full bg-brand-terracotta/40" />
               <span>Governing Law: India</span>
             </div>
           </div>
@@ -505,7 +507,7 @@ export default function PrivacyPage() {
               <div className="flex-1 min-w-0 max-w-4xl">
                 <MobileJumpMenu />
 
-                <div className="mb-8 p-5 rounded-xl bg-white/70 backdrop-blur-md border border-[#BE6E5B]/20 flex items-start gap-3.5">
+                <div className="mb-8 p-5 rounded-xl bg-white/70 backdrop-blur-md border border-brand-terracotta/20 flex items-start gap-3.5">
                   <svg
                     width="18"
                     height="18"
@@ -518,7 +520,7 @@ export default function PrivacyPage() {
                     <circle cx="12" cy="12" r="10" />
                     <path d="M12 16v-4M12 8h.01" />
                   </svg>
-                  <p className="font-sans text-[13px] text-[#a07f61] leading-relaxed">
+                  <p className="font-sans text-[13px] text-brand-tan leading-relaxed">
                     SANWARIYAS is a B2B manufacturer and wholesale supplier of
                     women's ethnic wear.
                   </p>
@@ -529,13 +531,13 @@ export default function PrivacyPage() {
                     <article
                       key={section.id}
                       id={section.id}
-                      className="bg-white/60 backdrop-blur-md border border-[#BE6E5B]/20 rounded-2xl p-7 md:p-9 shadow-[0_8px_30px_rgba(122,61,42,0.06)] scroll-mt-28"
+                      className="bg-white/60 backdrop-blur-md border border-brand-terracotta/20 rounded-2xl p-7 md:p-9 shadow-[0_8px_30px_rgba(122,61,42,0.06)] scroll-mt-28"
                     >
-                      <div className="flex items-center gap-4 mb-6 pb-4 border-b border-[#BE6E5B]/15">
-                        <span className="flex-shrink-0 w-10 h-10 rounded-full bg-gradient-to-br from-[#7A3D2A] to-[#BE6E5B] flex items-center justify-center font-display font-bold text-white text-sm">
+                      <div className="flex items-center gap-4 mb-6 pb-4 border-b border-brand-terracotta/15">
+                        <span className="flex-shrink-0 w-10 h-10 rounded-full bg-gradient-to-br from-brand-rust to-brand-terracotta flex items-center justify-center font-display font-bold text-white text-sm">
                           {section.num}
                         </span>
-                        <h2 className="font-display text-xl md:text-2xl text-[#7A3D2A] font-bold leading-snug">
+                        <h2 className="font-display text-xl md:text-2xl text-brand-rust font-bold leading-snug">
                           {section.title}
                         </h2>
                       </div>
@@ -543,10 +545,10 @@ export default function PrivacyPage() {
                       <ol className="space-y-4 list-none">
                         {section.clauses.map((clause) => (
                           <li key={clause.num} className="flex gap-4">
-                            <span className="font-sans text-[12px] font-bold text-[#BE6E5B]/70 flex-shrink-0 mt-0.5 w-10">
+                            <span className="font-sans text-[12px] font-bold text-brand-terracotta/70 flex-shrink-0 mt-0.5 w-10">
                               {clause.num}
                             </span>
-                            <div className="font-sans text-[14px] md:text-[15px] text-[#5C3120] leading-relaxed m-0 w-full">
+                            <div className="font-sans text-[14px] md:text-[15px] text-brand-espresso leading-relaxed m-0 w-full">
                               {clause.text}
                             </div>
                           </li>
@@ -555,9 +557,9 @@ export default function PrivacyPage() {
                     </article>
                   ))}
 
-                  <article className="bg-[#FAF3E8] border border-[#BE6E5B]/25 rounded-2xl p-7 md:p-9">
+                  <article className="bg-brand-linen border border-brand-terracotta/25 rounded-2xl p-7 md:p-9">
                     <div className="flex items-center gap-4 mb-4">
-                      <span className="flex-shrink-0 w-10 h-10 rounded-full bg-[#7A3D2A] flex items-center justify-center text-white">
+                      <span className="flex-shrink-0 w-10 h-10 rounded-full bg-brand-rust flex items-center justify-center text-white">
                         <svg
                           width="16"
                           height="16"
@@ -570,18 +572,18 @@ export default function PrivacyPage() {
                           <path d="M2 7l10 6 10-6" />
                         </svg>
                       </span>
-                      <h2 className="font-display text-xl md:text-2xl text-[#7A3D2A] font-bold">
+                      <h2 className="font-display text-xl md:text-2xl text-brand-rust font-bold">
                         Contact & Administrative Desk
                       </h2>
                     </div>
-                    <p className="font-sans text-[14px] text-[#a07f61] leading-relaxed mb-4">
+                    <p className="font-sans text-[14px] text-brand-tan leading-relaxed mb-4">
                       If you have any questions, concerns, requests, or
                       complaints regarding this Privacy Policy or the handling
                       of your personal information, please contact SANWARIYAS
                       through:
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="flex items-center gap-3 p-3.5 rounded-lg bg-white/70 border border-[#BE6E5B]/15">
+                      <div className="flex items-center gap-3 p-3.5 rounded-lg bg-white/70 border border-brand-terracotta/15">
                         <svg
                           width="16"
                           height="16"
@@ -595,15 +597,15 @@ export default function PrivacyPage() {
                           <path d="M2 7l10 6 10-6" />
                         </svg>
                         <div>
-                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-[#BE6E5B] font-bold m-0">
+                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-brand-terracotta font-bold m-0">
                             Email
                           </p>
-                          <p className="font-sans text-[13px] text-[#7A3D2A] font-semibold m-0">
+                          <p className="font-sans text-[13px] text-brand-rust font-semibold m-0">
                             hrsanwariyas@gmail.com
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 p-3.5 rounded-lg bg-white/70 border border-[#BE6E5B]/15">
+                      <div className="flex items-center gap-3 p-3.5 rounded-lg bg-white/70 border border-brand-terracotta/15">
                         <svg
                           width="16"
                           height="16"
@@ -619,16 +621,16 @@ export default function PrivacyPage() {
                           />
                         </svg>
                         <div>
-                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-[#BE6E5B] font-bold m-0">
+                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-brand-terracotta font-bold m-0">
                             Phone / WhatsApp
                           </p>
-                          <p className="font-sans text-[13px] text-[#7A3D2A] font-semibold m-0">
+                          <p className="font-sans text-[13px] text-brand-rust font-semibold m-0">
                             +91 9680812813
                           </p>
                         </div>
                       </div>
                     </div>
-                    <p className="mt-5 font-sans text-xs text-[#a07f61] italic border-t border-[#BE6E5B]/10 pt-4">
+                    <p className="mt-5 font-sans text-xs text-brand-tan italic border-t border-brand-terracotta/10 pt-4">
                       * For privacy-related requests, please include enough
                       information for us to identify your account or request.
                     </p>
@@ -639,7 +641,7 @@ export default function PrivacyPage() {
                   <Link
                     href="/contact"
                     title="Contact SANWARIYAS Privacy Desk"
-                    className="inline-flex items-center gap-2 border border-[#BE6E5B]/40 bg-[#FAF3E8] text-[#7A3D2A] font-sans text-xs tracking-[0.2em] uppercase font-bold px-8 py-4 rounded-xl hover:bg-[#BE6E5B] hover:text-white transition-all duration-300 shadow-sm"
+                    className="inline-flex items-center gap-2 border border-brand-terracotta/40 bg-brand-linen text-brand-rust font-sans text-xs tracking-[0.2em] uppercase font-bold px-8 py-4 rounded-xl hover:bg-brand-terracotta hover:text-white transition-all duration-300 shadow-sm"
                   >
                     Have Questions? Contact Us
                     <span aria-hidden="true">→</span>

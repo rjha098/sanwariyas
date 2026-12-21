@@ -5,6 +5,7 @@
 //   POST /api/payments/webhook           -> Cashfree -> us (signed, source of truth)
 
 import * as orderService from "../services/orderService.js";
+import { requirePayableShipping } from "../services/shippingService.js";
 import * as paymentService from "../services/paymentService.js";
 import Order, { PAYMENT_FAILURE_RECEIPT_LIMIT } from "../models/Order.js";
 import { checkDeliverable } from "../utils/internationalRules.js";
@@ -78,6 +79,7 @@ export const createSession = async (req, res) => {
       return res.status(400).json({ success: false, message: delivery.error });
     }
 
+    const shippingExpiry = await requirePayableShipping(order);
     const pause = () =>
       res.status(503).json({
         success: false,
@@ -104,6 +106,7 @@ export const createSession = async (req, res) => {
       : undefined;
 
     async function save(fields) {
+      if (shippingExpiry && fields.paymentSessionId) await requirePayableShipping(order);
       const filter = {
         _id: order._id,
         userId: order.userId,
@@ -151,6 +154,11 @@ export const createSession = async (req, res) => {
       filter.$expr = { $and: [
         { $eq: [{ $literal: order.items }, "$items"] },
         { $eq: [{ $literal: order.tax }, "$tax"] },
+        ...(shippingExpiry ? [
+          { $gt: [{ $literal: shippingExpiry }, "$$NOW"] },
+          { $eq: [{ $literal: order.shippingAddress }, "$shippingAddress"] },
+          { $eq: [{ $literal: order.shipping }, "$shipping"] },
+        ] : []),
         ...(needsHold ? [{ $gt: ["$setReservedUntil", "$$NOW"] }] : []),
       ] };
 

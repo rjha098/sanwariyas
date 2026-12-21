@@ -1,5 +1,6 @@
 /* FILE: client/src/components/checkout/checkout-extras.css */
 .cx-quote, .cx-gst { border: 1px solid #e6d3a8; background: #faf3e3; border-radius: 14px; padding: 14px; margin: 12px 0; display: grid; gap: 10px; }
+.cx-quote .sw-btn { white-space: normal; }
 .cx-quote__title { margin: 0; font-weight: 700; color: #7a3d2a; font-size: 15px; }
 .cx-quote__text, .cx-quote__note { margin: 0; font-size: 13px; color: #76543e; line-height: 1.5; }
 .cx-quote__grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; color: #392a21; }

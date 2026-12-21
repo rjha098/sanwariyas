@@ -42,7 +42,7 @@ function StyledInput({
     ? "border-red-400 focus:border-red-500 bg-red-50/30"
     : success
       ? "border-green-400 focus:border-green-500 bg-green-50/20"
-      : "border-[#a07f61]/30 focus:border-[#BE6E5B] bg-[#f8f4ec]";
+      : "border-brand-tan/30 focus:border-brand-terracotta bg-[#f8f4ec]";
 
   return (
     <input
@@ -57,7 +57,7 @@ function StyledInput({
       placeholder={placeholder}
       min={min}
       aria-invalid={error ? "true" : undefined}
-      className={`w-full px-4 py-3 border text-sm text-[#7A3D2A] focus:outline-none transition-all duration-300 ${borderCls} ${readOnly ? "cursor-not-allowed opacity-70" : ""} ${className}`}
+      className={`w-full px-4 py-3 border text-sm text-brand-rust focus:outline-none transition-all duration-300 ${borderCls} ${readOnly ? "cursor-not-allowed opacity-70" : ""} ${className}`}
       {...rest}
     />
   );
@@ -66,10 +66,10 @@ function StyledInput({
 // ── Login prompt banner ──
 function LoginPromptBanner({ router, closeModal }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[#C9A84C]/40 bg-gradient-to-br from-[#FAF3E8] to-[#FDF7F2] p-5 shadow-sm">
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#C9A84C] via-[#BE6E5B] to-[#C9A84C]" />
+    <div className="relative overflow-hidden rounded-xl border border-brand-honey/40 bg-gradient-to-br from-brand-linen to-brand-blush p-5 shadow-sm">
+      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-brand-honey via-brand-terracotta to-brand-honey" />
       <div className="flex items-start gap-4">
-        <div className="flex-shrink-0 w-10 h-10 rounded-full bg-[#C9A84C]/15 border border-[#C9A84C]/30 flex items-center justify-center">
+        <div className="flex-shrink-0 w-10 h-10 rounded-full bg-brand-honey/15 border border-brand-honey/30 flex items-center justify-center">
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -81,11 +81,11 @@ function LoginPromptBanner({ router, closeModal }) {
           </svg>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-[#C9A84C] font-semibold mb-1">
+          <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-honey font-semibold mb-1">
             Track Your Inquiry
           </p>
           {/* ✅ FIX: Clear instruction text — both fields required together */}
-          <p className="font-sans text-sm text-[#574325] leading-relaxed">
+          <p className="font-sans text-sm text-brand-bark leading-relaxed">
             Your inquiry has been submitted! Please log in or create an account
             using the <strong>exact same Email AND Phone Number</strong> you
             entered below, to track its status and view admin responses.
@@ -96,7 +96,7 @@ function LoginPromptBanner({ router, closeModal }) {
                 closeModal();
                 router.push("/login");
               }}
-              className="flex-1 py-2.5 px-4 bg-[#6F4E37] text-white font-sans text-xs tracking-[0.2em] uppercase hover:bg-[#574325] transition-colors rounded-lg"
+              className="flex-1 py-2.5 px-4 bg-[#6F4E37] text-white font-sans text-xs tracking-[0.2em] uppercase hover:bg-brand-bark transition-colors rounded-lg"
             >
               Sign In
             </button>
@@ -105,7 +105,7 @@ function LoginPromptBanner({ router, closeModal }) {
                 closeModal();
                 router.push("/login?mode=signup");
               }}
-              className="flex-1 py-2.5 px-4 border border-[#C9A84C]/50 text-[#574325] font-sans text-xs tracking-[0.2em] uppercase hover:bg-[#C9A84C]/10 transition-colors rounded-lg"
+              className="flex-1 py-2.5 px-4 border border-brand-honey/50 text-brand-bark font-sans text-xs tracking-[0.2em] uppercase hover:bg-brand-honey/10 transition-colors rounded-lg"
             >
               Create Account
             </button>
@@ -119,8 +119,8 @@ function LoginPromptBanner({ router, closeModal }) {
 // ── Logged in info banner ──
 function LoggedInBanner({ user, router, closeModal }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[#6F4E37]/20 bg-[#FAF3E8] p-4 mb-6">
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#6F4E37] to-[#C9A84C]" />
+    <div className="relative overflow-hidden rounded-xl border border-[#6F4E37]/20 bg-brand-linen p-4 mb-6">
+      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#6F4E37] to-brand-honey" />
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-full bg-[#6F4E37] flex items-center justify-center flex-shrink-0">
           <span className="font-sans text-white text-xs font-bold">
@@ -128,7 +128,7 @@ function LoggedInBanner({ user, router, closeModal }) {
           </span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-sans text-xs font-semibold text-[#574325]">
+          <p className="font-sans text-xs font-semibold text-brand-bark">
             Signed in as <span className="text-[#6F4E37]">{user?.name}</span>
           </p>
           <p className="font-sans text-[11px] text-[#70543E]/60">
@@ -138,7 +138,7 @@ function LoggedInBanner({ user, router, closeModal }) {
                 closeModal();
                 router.push("/dashboard");
               }}
-              className="text-[#6F4E37] underline hover:text-[#574325] transition-colors"
+              className="text-[#6F4E37] underline hover:text-brand-bark transition-colors"
             >
               dashboard
             </button>
@@ -496,7 +496,7 @@ export default function InquiryModal() {
       <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl relative flex flex-col max-h-[90vh] overflow-hidden">
         <button
           onClick={handleCloseModal}
-          className="absolute top-4 right-4 z-20 w-8 h-8 flex items-center justify-center rounded-full bg-[#f8f4ec] text-[#7A3D2A] hover:bg-red-100 hover:text-red-600 transition-colors border border-[#BE6E5B]/30 shadow-sm"
+          className="absolute top-4 right-4 z-20 w-8 h-8 flex items-center justify-center rounded-full bg-[#f8f4ec] text-brand-rust hover:bg-red-100 hover:text-red-600 transition-colors border border-brand-terracotta/30 shadow-sm"
           aria-label="Close"
         >
           <svg
@@ -532,34 +532,34 @@ export default function InquiryModal() {
               </svg>
             </div>
 
-            <h2 className="font-display text-3xl text-[#7A3D2A] font-bold mb-2">
+            <h2 className="font-display text-3xl text-brand-rust font-bold mb-2">
               Inquiry Submitted!
             </h2>
 
             {!isAuthenticated ? (
               <>
-                <div className="bg-gradient-to-br from-[#FAF3E8] to-[#FDF7F2] border border-[#C9A84C]/40 rounded-xl p-5 mb-8 w-full max-w-sm shadow-sm mt-4">
-                  <p className="font-sans text-sm text-[#7A3D2A] font-bold tracking-[0.1em] uppercase">
+                <div className="bg-gradient-to-br from-brand-linen to-brand-blush border border-brand-honey/40 rounded-xl p-5 mb-8 w-full max-w-sm shadow-sm mt-4">
+                  <p className="font-sans text-sm text-brand-rust font-bold tracking-[0.1em] uppercase">
                     Sign in to view admin response
                   </p>
                   {/*  FIX: Clear instruction text — shows the exact
                       email + phone the customer just typed, since BOTH
                       must match exactly when they sign up or log in. */}
-                  <p className="font-sans text-xs text-[#a07f61] mt-2 leading-relaxed">
+                  <p className="font-sans text-xs text-brand-tan mt-2 leading-relaxed">
                     To track this inquiry, log in or create an account using{" "}
                     <strong>both</strong> of these — exactly as typed:
                   </p>
-                  <div className="mt-3 bg-white/60 border border-[#C9A84C]/30 rounded-lg px-3 py-2 space-y-1">
-                    <p className="font-sans text-xs text-[#574325]">
-                      <span className="text-[#a07f61]">Email: </span>
+                  <div className="mt-3 bg-white/60 border border-brand-honey/30 rounded-lg px-3 py-2 space-y-1">
+                    <p className="font-sans text-xs text-brand-bark">
+                      <span className="text-brand-tan">Email: </span>
                       <strong>{submittedContact.email}</strong>
                     </p>
-                    <p className="font-sans text-xs text-[#574325]">
-                      <span className="text-[#a07f61]">Phone: </span>
+                    <p className="font-sans text-xs text-brand-bark">
+                      <span className="text-brand-tan">Phone: </span>
                       <strong>{formatPhone(submittedContact.phone)}</strong>
                     </p>
                   </div>
-                  <p className="font-sans text-[11px] text-[#a07f61] mt-2 leading-relaxed">
+                  <p className="font-sans text-[11px] text-brand-tan mt-2 leading-relaxed">
                     Using a different email or phone number will not show this
                     inquiry in your dashboard.
                   </p>
@@ -571,7 +571,7 @@ export default function InquiryModal() {
                       handleCloseModal();
                       router.push("/login");
                     }}
-                    className="flex-1 py-3 px-4 bg-[#7A3D2A] text-white font-sans text-[11px] font-bold tracking-[0.2em] uppercase hover:bg-[#5C2E1F] transition-all rounded-xl shadow-sm"
+                    className="flex-1 py-3 px-4 bg-brand-rust text-white font-sans text-[11px] font-bold tracking-[0.2em] uppercase hover:bg-[#5C2E1F] transition-all rounded-xl shadow-sm"
                   >
                     Sign In
                   </button>
@@ -580,14 +580,14 @@ export default function InquiryModal() {
                       handleCloseModal();
                       router.push("/login?mode=signup");
                     }}
-                    className="flex-1 py-3 px-4 border border-[#C9A84C]/50 text-[#7A3D2A] font-sans text-[11px] font-bold tracking-[0.2em] uppercase hover:bg-[#C9A84C]/10 transition-all rounded-xl"
+                    className="flex-1 py-3 px-4 border border-brand-honey/50 text-brand-rust font-sans text-[11px] font-bold tracking-[0.2em] uppercase hover:bg-brand-honey/10 transition-all rounded-xl"
                   >
                     Create Account
                   </button>
                 </div>
               </>
             ) : (
-              <p className="font-sans text-sm text-[#a07f61] max-w-md leading-relaxed mt-4">
+              <p className="font-sans text-sm text-brand-tan max-w-md leading-relaxed mt-4">
                 Thank you, {user?.name}! We will get back to you shortly.
                 Responses will appear in your dashboard.
               </p>
@@ -603,14 +603,14 @@ export default function InquiryModal() {
         ) : (
           /* ── FORM SCREEN ── */
           <>
-            <div className="p-6 md:p-8 bg-gradient-to-b from-[#FAF3E8] to-white border-b border-[#BE6E5B]/10 shrink-0">
-              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#BE6E5B] font-bold mb-2">
+            <div className="p-6 md:p-8 bg-gradient-to-b from-brand-linen to-white border-b border-brand-terracotta/10 shrink-0">
+              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-terracotta font-bold mb-2">
                 Trade Inquiry
               </p>
-              <h2 className="font-display text-2xl md:text-3xl text-[#7A3D2A] font-bold">
+              <h2 className="font-display text-2xl md:text-3xl text-brand-rust font-bold">
                 Send Your Bulk Inquiry
               </h2>
-              <p className="font-sans text-xs md:text-sm text-[#a07f61] mt-2">
+              <p className="font-sans text-xs md:text-sm text-brand-tan mt-2">
                 Fill in the form below and our export team will get back to you
                 with custom pricing and availability.
               </p>
@@ -643,7 +643,7 @@ export default function InquiryModal() {
                 <div>
                   <label
                     htmlFor="modal-name"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Full Name *
                   </label>
@@ -674,7 +674,7 @@ export default function InquiryModal() {
                 <div>
                   <label
                     htmlFor="modal-email"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Email Address *
                   </label>
@@ -708,7 +708,7 @@ export default function InquiryModal() {
                   <div>
                     <label
                       htmlFor="modal-whatsapp"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       WhatsApp Number
                     </label>
@@ -726,14 +726,14 @@ export default function InquiryModal() {
                       onDetect={handleWhatsappDetect}
                       error={!!fieldErrors.whatsapp}
                       readOnly={phoneLocked}
-                      className="flex items-stretch w-full border text-sm transition-colors duration-200 border-[#a07f61]/30 focus-within:border-[#BE6E5B] bg-[#f8f4ec]"
-                      textClassName="text-[#7A3D2A]"
+                      className="flex items-stretch w-full border text-sm transition-colors duration-200 border-brand-tan/30 focus-within:border-brand-terracotta bg-[#f8f4ec]"
+                      textClassName="text-brand-rust"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="modal-country"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       Country
                     </label>
@@ -751,7 +751,7 @@ export default function InquiryModal() {
                         value={formData.country}
                         onChange={handleCountryPick}
                         error={!!fieldErrors.country}
-                        className="w-full px-4 py-3 border text-sm text-[#7A3D2A] border-[#a07f61]/30 bg-[#f8f4ec] focus:outline-none focus:border-[#BE6E5B] transition-colors duration-200"
+                        className="w-full px-4 py-3 border text-sm text-brand-rust border-brand-tan/30 bg-[#f8f4ec] focus:outline-none focus:border-brand-terracotta transition-colors duration-200"
                         placeholder="Select country"
                       />
                     )}
@@ -775,7 +775,7 @@ export default function InquiryModal() {
                   <div>
                     <label
                       htmlFor="modal-companyName"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       Company Name
                     </label>
@@ -790,7 +790,7 @@ export default function InquiryModal() {
                   <div>
                     <label
                       htmlFor="modal-productCategory"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       Product Category
                     </label>
@@ -808,7 +808,7 @@ export default function InquiryModal() {
                 <div>
                   <label
                     htmlFor="modal-state"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     State
                   </label>
@@ -835,10 +835,10 @@ export default function InquiryModal() {
                 <div>
                   <label
                     htmlFor="modal-quantity"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Estimated Quantity{" "}
-                    <span className="text-[#BE6E5B]">
+                    <span className="text-brand-terracotta">
                       (Min. 10 Pieces / 2 Sets)
                     </span>
                   </label>
@@ -867,7 +867,7 @@ export default function InquiryModal() {
                     message={fieldErrors.quantity}
                   />
                   {!fieldErrors.quantity && (
-                    <p className="font-sans text-[11px] text-[#a07f61] mt-1.5">
+                    <p className="font-sans text-[11px] text-brand-tan mt-1.5">
                       Minimum wholesale order is 10 Pieces (2 Sets).
                     </p>
                   )}
@@ -877,7 +877,7 @@ export default function InquiryModal() {
                 <div>
                   <label
                     htmlFor="modal-message"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Your Message *
                   </label>
@@ -893,7 +893,7 @@ export default function InquiryModal() {
                       fieldErrors.message ? "modal-error-message" : undefined
                     }
                     rows={4}
-                    className={`w-full px-4 py-3 border text-sm text-[#7A3D2A] focus:outline-none transition-colors duration-200 resize-none ${fieldErrors.message ? "border-red-400 bg-red-50/30" : touchedFields.message && formData.message.trim() ? "border-green-400 bg-green-50/20" : "border-[#a07f61]/30 bg-[#f8f4ec] focus:border-[#BE6E5B]"}`}
+                    className={`w-full px-4 py-3 border text-sm text-brand-rust focus:outline-none transition-colors duration-200 resize-none ${fieldErrors.message ? "border-red-400 bg-red-50/30" : touchedFields.message && formData.message.trim() ? "border-green-400 bg-green-50/20" : "border-brand-tan/30 bg-[#f8f4ec] focus:border-brand-terracotta"}`}
                     placeholder="Describe your requirements, preferred fabrics, delivery timeline, etc."
                   />
                   <FieldError
@@ -908,7 +908,7 @@ export default function InquiryModal() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-4 mt-2 bg-[#7A3D2A] text-white text-[11px] font-bold tracking-[0.25em] uppercase hover:bg-[#5C2E1F] transition-all disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-md"
+                  className="w-full py-4 mt-2 bg-brand-rust text-white text-[11px] font-bold tracking-[0.25em] uppercase hover:bg-[#5C2E1F] transition-all disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-md"
                 >
                   {loading ? "Sending..." : "Submit Inquiry"}
                 </button>

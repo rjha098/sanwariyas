@@ -21,8 +21,11 @@ export function WishlistProvider({ children }) {
   const [list, setList] = useState(() => ({ owner, ids: new Set() }));
   const ids = useMemo(() => list.owner === owner ? list.ids : new Set(), [list, owner]);
   const active = useRef(owner);
-  const busy = useMemo(() => new Set(), [owner]);
-  useEffect(() => { active.current = owner; }, [owner]);
+  const busy = useRef(new Set());
+  useEffect(() => {
+    active.current = owner;
+    busy.current = new Set();
+  }, [owner]);
   const setIds = useCallback((value) => {
     setList((prev) => {
       if (active.current !== owner) return prev;
@@ -53,12 +56,15 @@ export function WishlistProvider({ children }) {
   const toggle = useCallback(
     async (productId) => {
       if (!token || !isCustomer) return { ok: false, needsLogin: true };
-      if (busy.has(productId)) return { ok: false };
-      busy.add(productId);
+      // Finish only this account's request, even if another account toggles the same item.
+      const pending = busy.current;
+      if (active.current !== owner || pending.has(productId)) return { ok: false };
+      pending.add(productId);
       try {
         const saved = !ids.has(productId);
         if (saved) await addToWishlist(token, productId);
         else await removeFromWishlist(token, productId);
+        if (pending !== busy.current) return { ok: false };
         setIds((prev) => {
           const next = new Set(prev);
           if (saved) next.add(productId);
@@ -73,10 +79,10 @@ export function WishlistProvider({ children }) {
             err.response?.data?.message || "Could not update your wishlist.",
         };
       } finally {
-        busy.delete(productId);
+        pending.delete(productId);
       }
     },
-    [token, isCustomer, ids, busy, setIds],
+    [token, isCustomer, ids, owner, setIds],
   );
 
   const value = useMemo(

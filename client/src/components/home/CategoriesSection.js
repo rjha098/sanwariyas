@@ -1,4 +1,4 @@
- // FILE: client/src/components/home/CategoriesSection.js
+// FILE: client/src/components/home/CategoriesSection.js
 import ArchMarquee from "./ArchMarquee";
 
 const categories = [
@@ -102,22 +102,22 @@ export default function CategoriesSection() {
         {/* Top / bottom rules */}
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header */}
           <div className="text-center mb-16 md:mb-20">
-            {/* <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+            {/* <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
               Wholesale Collections
             </p> */}
             <h2
               id="categories-heading"
-              className="font-display text-4xl md:text-5xl lg:text-6xl text-[#7A3D2A] leading-tight drop-shadow-sm font-bold"
+              className="font-display text-4xl md:text-5xl lg:text-6xl text-brand-rust leading-tight drop-shadow-sm font-bold"
             >
               Our Signature Collections
               {/*  SEO FIX: Mapped to #1 Priority B2B Keyword */}
@@ -130,11 +130,13 @@ export default function CategoriesSection() {
               aria-hidden="true"
               className="flex items-center justify-center gap-4 mt-6"
             >
-              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-lg animate-pulse">✦</span>
-              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-lg animate-pulse">
+                ✦
+              </span>
+              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
-            <p className="font-serif italic text-[#a07f61] mt-6 text-sm md:text-lg max-w-xl mx-auto font-medium">
+            <p className="font-serif italic text-brand-tan mt-6 text-sm md:text-lg max-w-xl mx-auto font-medium">
               Handpicked styles from Jaipur's finest looms — sourced directly
               for your store.
             </p>

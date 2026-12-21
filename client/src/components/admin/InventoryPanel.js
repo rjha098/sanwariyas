@@ -83,7 +83,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
   useEffect(() => {
     if (open) load();
   }, [open, load, refreshKey]);
-  
+
   const loadZohoStatus = useCallback(async () => {
     try {
       setZoho(await fetchZohoStatus(token));
@@ -208,7 +208,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
   return (
     <section
       aria-label="Inventory"
-      className="rounded-2xl border border-[#C6A56B]/20 bg-white/70"
+      className="rounded-2xl border border-brand-gold/20 bg-white/70"
     >
       <button
         type="button"
@@ -217,23 +217,23 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
         className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
       >
         <span>
-          <span className="block font-display text-xl text-[#392A21]">
+          <span className="block font-display text-xl text-brand-african">
             Inventory &amp; Stock
           </span>
-          <span className="block font-sans text-xs text-[#76543E] mt-0.5">
+          <span className="block font-sans text-xs text-brand-coffee mt-0.5">
             SKU-wise quantities, low-stock alerts, CSV stock updates and stock
             history.
           </span>
         </span>
-        <span aria-hidden="true" className="text-[#76543E]">
+        <span aria-hidden="true" className="text-brand-coffee">
           {open ? "−" : "+"}
         </span>
       </button>
 
       {open && (
-        <div className="border-t border-[#C6A56B]/15 px-5 py-5 space-y-5 font-sans text-sm">
+        <div className="border-t border-brand-gold/15 px-5 py-5 space-y-5 font-sans text-sm">
           {zoho?.enabled && (
-            <div className="rounded-lg border border-[#C6A56B]/25 bg-[#FAF7F0] p-4 space-y-2 text-xs text-[#392A21]">
+            <div className="rounded-lg border border-brand-gold/25 bg-brand-cream p-4 space-y-2 text-xs text-brand-african">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p>
                   <b>Zoho Inventory</b>{" "}
@@ -266,7 +266,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                       type="button"
                       disabled={zohoBusy}
                       onClick={testZoho}
-                      className="px-3 py-1.5 border border-[#76543E] text-[#392A21] uppercase tracking-wider disabled:opacity-50"
+                      className="px-3 py-1.5 border border-brand-coffee text-brand-african uppercase tracking-wider disabled:opacity-50"
                     >
                       Test connection
                     </button>
@@ -274,7 +274,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                       type="button"
                       disabled={zohoBusy}
                       onClick={syncZoho}
-                      className="px-3 py-1.5 bg-[#392A21] text-white uppercase tracking-wider disabled:opacity-50"
+                      className="px-3 py-1.5 bg-brand-african text-white uppercase tracking-wider disabled:opacity-50"
                     >
                       {zohoBusy ? "Working…" : "Sync from Zoho now"}
                     </button>
@@ -282,7 +282,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                 )}
               </div>
               {zoho.lastRun && (
-                <p className="text-[#76543E]">
+                <p className="text-brand-coffee">
                   Last sync:{" "}
                   {new Date(zoho.lastRun.startedAt).toLocaleString("en-IN")} —{" "}
                   {zoho.lastRun.status}
@@ -323,7 +323,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                         </p>
                       )}
                       {zohoResult.zohoOnlyCount > 0 && (
-                        <p className="text-[#76543E]">
+                        <p className="text-brand-coffee">
                           {zohoResult.zohoOnlyCount} Zoho item(s) are not on the
                           website yet (add them with Bulk Import):{" "}
                           {zohoResult.zohoOnly.slice(0, 15).join(", ")}
@@ -352,12 +352,12 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                     setFilter(id);
                     setPage(1);
                   }}
-                  className={`rounded-lg border px-3 py-3 ${filter === id ? "border-[#76543E] bg-[#FAF7F0]" : "border-[#C6A56B]/20 bg-white"}`}
+                  className={`rounded-lg border px-3 py-3 ${filter === id ? "border-brand-coffee bg-brand-cream" : "border-brand-gold/20 bg-white"}`}
                 >
-                  <span className="block text-xl font-display text-[#392A21]">
+                  <span className="block text-xl font-display text-brand-african">
                     {value}
                   </span>
-                  <span className="block text-[11px] uppercase tracking-wider text-[#76543E]">
+                  <span className="block text-[11px] uppercase tracking-wider text-brand-coffee">
                     {label}
                   </span>
                 </button>
@@ -374,7 +374,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, SKU, category…"
-              className="flex-1 min-w-[200px] border border-[#C6A56B]/30 bg-[#FAF7F0] px-3 py-2 text-sm"
+              className="flex-1 min-w-[200px] border border-brand-gold/30 bg-brand-cream px-3 py-2 text-sm"
             />
             <select
               aria-label="Filter"
@@ -383,7 +383,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                 setFilter(e.target.value);
                 setPage(1);
               }}
-              className="border border-[#C6A56B]/30 bg-[#FAF7F0] px-3 py-2 text-sm"
+              className="border border-brand-gold/30 bg-brand-cream px-3 py-2 text-sm"
             >
               {FILTERS.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -393,7 +393,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
             </select>
             {!zohoMaster && (
               <>
-                <label className="cursor-pointer px-4 py-2 border border-[#76543E] text-[#392A21] text-xs uppercase tracking-wider">
+                <label className="cursor-pointer px-4 py-2 border border-brand-coffee text-brand-african text-xs uppercase tracking-wider">
                   Update stock from CSV
                   <input
                     type="file"
@@ -405,7 +405,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                 <button
                   type="button"
                   onClick={downloadTemplate}
-                  className="text-xs text-[#392A21] underline"
+                  className="text-xs text-brand-african underline"
                 >
                   CSV template
                 </button>
@@ -423,7 +423,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
           )}
 
           {csvResult && (
-            <div className="rounded-lg bg-[#FAF7F0] border border-[#C6A56B]/20 p-4 text-xs text-[#392A21]">
+            <div className="rounded-lg bg-brand-cream border border-brand-gold/20 p-4 text-xs text-brand-african">
               <p>
                 CSV applied: <b>{csvResult.updated} updated</b>,{" "}
                 <b>{csvResult.failed} failed</b> of {csvResult.total} rows.
@@ -439,9 +439,9 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
             </div>
           )}
 
-          <div className="overflow-x-auto border border-[#C6A56B]/15 rounded-lg">
+          <div className="overflow-x-auto border border-brand-gold/15 rounded-lg">
             <table className="w-full text-xs">
-              <thead className="bg-[#FAF7F0] text-[#76543E] text-left">
+              <thead className="bg-brand-cream text-brand-coffee text-left">
                 <tr>
                   <th className="px-3 py-2">Product</th>
                   <th className="px-3 py-2">SKU</th>
@@ -455,7 +455,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                   <tr>
                     <td
                       colSpan={5}
-                      className="px-3 py-6 text-center text-[#76543E]"
+                      className="px-3 py-6 text-center text-brand-coffee"
                     >
                       Loading…
                     </td>
@@ -465,7 +465,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                   <tr>
                     <td
                       colSpan={5}
-                      className="px-3 py-6 text-center text-[#76543E]"
+                      className="px-3 py-6 text-center text-brand-coffee"
                     >
                       No products found.
                     </td>
@@ -476,7 +476,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                   const isEditing = editing?.id === p._id;
                   return (
                     <Fragment key={p._id}>
-                      <tr className="border-t border-[#C6A56B]/10 align-middle">
+                      <tr className="border-t border-brand-gold/10 align-middle">
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-3">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -484,13 +484,13 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                               src={getImageUrl(p.image)}
                               alt=""
                               loading="lazy"
-                              className="h-10 w-8 rounded object-cover bg-[#EDE3D3]"
+                              className="h-10 w-8 rounded object-cover bg-brand-beige"
                             />
-                            <span className="text-[#392A21]">{p.name}</span>
+                            <span className="text-brand-african">{p.name}</span>
                           </div>
                         </td>
                         <td className="px-3 py-2 font-mono">{p.sku || "—"}</td>
-                        <td className="px-3 py-2 text-sm text-[#392A21]">
+                        <td className="px-3 py-2 text-sm text-brand-african">
                           {typeof p.stock === "number" ? p.stock : "—"}
                         </td>
                         <td className="px-3 py-2">
@@ -504,7 +504,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                               <>
                                 <button
                                   type="button"
-                                  className="text-[#392A21] underline"
+                                  className="text-brand-african underline"
                                   onClick={() =>
                                     setEditing({
                                       id: p._id,
@@ -521,7 +521,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                                 </button>
                                 <button
                                   type="button"
-                                  className="text-[#392A21] underline disabled:opacity-40 disabled:no-underline"
+                                  className="text-brand-african underline disabled:opacity-40 disabled:no-underline"
                                   disabled={typeof p.stock !== "number"}
                                   onClick={() =>
                                     setEditing({
@@ -538,7 +538,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                             )}
                             <button
                               type="button"
-                              className="text-[#76543E] underline"
+                              className="text-brand-coffee underline"
                               onClick={() => openHistory(p._id)}
                             >
                               History
@@ -547,11 +547,11 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                         </td>
                       </tr>
                       {isEditing && (
-                        <tr className="bg-[#FAF7F0]">
+                        <tr className="bg-brand-cream">
                           <td colSpan={5} className="px-3 py-3">
                             <div className="flex flex-wrap items-end gap-3">
                               <label className="block">
-                                <span className="block text-[11px] text-[#76543E] mb-1">
+                                <span className="block text-[11px] text-brand-coffee mb-1">
                                   {editing.mode === "set"
                                     ? "New stock quantity"
                                     : "Add (+) or remove (−) quantity"}
@@ -567,11 +567,11 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                                       value: e.target.value,
                                     })
                                   }
-                                  className="w-32 border border-[#C6A56B]/30 bg-white px-3 py-2"
+                                  className="w-32 border border-brand-gold/30 bg-white px-3 py-2"
                                 />
                               </label>
                               <label className="block flex-1 min-w-[180px]">
-                                <span className="block text-[11px] text-[#76543E] mb-1">
+                                <span className="block text-[11px] text-brand-coffee mb-1">
                                   Note (optional)
                                 </span>
                                 <input
@@ -583,21 +583,21 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                                       note: e.target.value,
                                     })
                                   }
-                                  className="w-full border border-[#C6A56B]/30 bg-white px-3 py-2"
+                                  className="w-full border border-brand-gold/30 bg-white px-3 py-2"
                                 />
                               </label>
                               <button
                                 type="button"
                                 disabled={saving || editing.value === ""}
                                 onClick={saveEdit}
-                                className="px-4 py-2 bg-[#392A21] text-white text-xs uppercase tracking-wider disabled:opacity-40"
+                                className="px-4 py-2 bg-brand-african text-white text-xs uppercase tracking-wider disabled:opacity-40"
                               >
                                 {saving ? "Saving…" : "Save"}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditing(null)}
-                                className="px-3 py-2 text-xs text-[#76543E] underline"
+                                className="px-3 py-2 text-xs text-brand-coffee underline"
                               >
                                 Cancel
                               </button>
@@ -606,10 +606,10 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                         </tr>
                       )}
                       {historyFor === p._id && (
-                        <tr className="bg-[#FAF7F0]">
+                        <tr className="bg-brand-cream">
                           <td colSpan={5} className="px-3 py-3">
                             {history.length === 0 ? (
-                              <p className="text-[#76543E]">
+                              <p className="text-brand-coffee">
                                 No stock changes recorded yet.
                               </p>
                             ) : (
@@ -617,9 +617,9 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                                 {history.map((m) => (
                                   <li
                                     key={m._id}
-                                    className="flex flex-wrap gap-x-3 text-[#392A21]"
+                                    className="flex flex-wrap gap-x-3 text-brand-african"
                                   >
-                                    <span className="text-[#76543E]">
+                                    <span className="text-brand-coffee">
                                       {new Date(m.createdAt).toLocaleString(
                                         "en-IN",
                                       )}
@@ -630,11 +630,11 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                                       <b>{m.after ?? "—"}</b>
                                     </span>
                                     {m.note && (
-                                      <span className="text-[#76543E]">
+                                      <span className="text-brand-coffee">
                                         {m.note}
                                       </span>
                                     )}
-                                    <span className="text-[#76543E]">
+                                    <span className="text-brand-coffee">
                                       by {m.actor}
                                     </span>
                                   </li>
@@ -652,7 +652,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
           </div>
 
           {data?.pagination?.pages > 1 && (
-            <div className="flex items-center justify-between text-xs text-[#76543E]">
+            <div className="flex items-center justify-between text-xs text-brand-coffee">
               <button
                 type="button"
                 disabled={page <= 1}

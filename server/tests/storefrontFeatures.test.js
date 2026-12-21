@@ -368,7 +368,14 @@ describe("secure order link and confirmation email", () => {
       "L",
       "XL",
     ]);
-    expect(view.order.totals.totalAmount).toBe(order.totalAmount);
+    expect(view.order.totals).toBeNull();
+    expect(view.order.payment.amount).toBeUndefined();
+    expect(view.order.items[0].pricePerPiece).toBeUndefined();
+    expect(view.order.items[0].subtotal).toBeUndefined();
+    expect(view.order.status).toBe("pending");
+    expect(toCustomer[0].html).toContain("awaiting admin confirmation");
+    const ownerView = await viewOrderByToken(token, { id: String(order.userId), role: "customer" });
+    expect(ownerView.totals.totalAmount).toBe(order.totalAmount);
     expect(view.order.payment.reference).toBe("••••3456");
     expect(JSON.stringify(view)).not.toMatch(
       new RegExp(`${order._id}|asha@x.com|9876543210`),

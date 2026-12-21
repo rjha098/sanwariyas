@@ -808,7 +808,7 @@ function CatalogueEditor({ token, id, onClose, onChanged, toast }) {
                       onDragStart={() => {
                         dragId.current = item._id;
                       }}
-                      className="flex min-h-[220px] flex-col items-center justify-center rounded-lg border border-dashed border-[#DCCBB2] bg-[#FAF7F0] p-4 text-center"
+                      className="flex min-h-[220px] flex-col items-center justify-center rounded-lg border border-dashed border-[#DCCBB2] bg-brand-cream p-4 text-center"
                     >
                       <svg
                         width="42"
@@ -825,7 +825,7 @@ function CatalogueEditor({ token, id, onClose, onChanged, toast }) {
                         <path d="M18 22V8a2 2 0 0 0-2-2H2" />
                       </svg>
 
-                      <p className="mt-3 text-sm font-semibold text-[#76543E]">
+                      <p className="mt-3 text-sm font-semibold text-brand-coffee">
                         Crop Approval Pending
                       </p>
 

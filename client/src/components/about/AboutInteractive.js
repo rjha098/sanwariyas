@@ -47,10 +47,10 @@ function AvatarFallback({ initial, size = 120 }) {
   return (
     <div
       aria-hidden="true"
-      className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#F2D9C3] via-[#E7CBAA] to-[#D9AE85]"
+      className="w-full h-full flex items-center justify-center bg-gradient-to-br from-brand-peach via-[#E7CBAA] to-[#D9AE85]"
     >
       <span
-        className={`${cormorant.className} font-bold text-[#7A3D2A]/70`}
+        className={`${cormorant.className} font-bold text-brand-rust/70`}
         style={{ fontSize: `${size * 0.45}px` }}
       >
         {initial}
@@ -61,11 +61,11 @@ function AvatarFallback({ initial, size = 120 }) {
 
 function TeamCard({ member }) {
   return (
-    <article className="group relative rounded-[1.75rem] overflow-hidden transition-all duration-500 hover:-translate-y-2 bg-white/70 backdrop-blur-xl border border-[#BE6E5B]/15 shadow-[0_6px_24px_rgba(122,61,42,0.06)] hover:shadow-[0_28px_60px_rgba(122,61,42,0.16)] h-full">
+    <article className="group relative rounded-[1.75rem] overflow-hidden transition-all duration-500 hover:-translate-y-2 bg-white/70 backdrop-blur-xl border border-brand-terracotta/15 shadow-[0_6px_24px_rgba(122,61,42,0.06)] hover:shadow-[0_28px_60px_rgba(122,61,42,0.16)] h-full">
       {/* Gold hairline that appears on hover */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 rounded-[1.75rem] ring-1 ring-inset ring-[#BE6E5B]/0 group-hover:ring-[#BE6E5B]/40 transition-all duration-500 z-30 pointer-events-none"
+        className="absolute inset-0 rounded-[1.75rem] ring-1 ring-inset ring-brand-terracotta/0 group-hover:ring-brand-terracotta/40 transition-all duration-500 z-30 pointer-events-none"
       />
 
       {/* Stitched swatch-tag corner — a small folded-label detail, evoking
@@ -95,7 +95,7 @@ function TeamCard({ member }) {
         </svg>
       </div>
 
-      <div className="relative w-full overflow-hidden bg-[#F2D9C3] aspect-[4/3]">
+      <div className="relative w-full overflow-hidden bg-brand-peach aspect-[4/3]">
         <div className="absolute inset-0">
           <AvatarFallback initial={member.initial} size={120} />
         </div>
@@ -114,7 +114,7 @@ function TeamCard({ member }) {
 
         <div
           aria-hidden="true"
-          className="absolute inset-0 z-20 bg-gradient-to-t from-[#3E1E13]/70 via-[#7A3D2A]/10 to-transparent opacity-90 group-hover:opacity-100 transition-opacity duration-500"
+          className="absolute inset-0 z-20 bg-gradient-to-t from-[#3E1E13]/70 via-brand-rust/10 to-transparent opacity-90 group-hover:opacity-100 transition-opacity duration-500"
         />
 
         <div
@@ -126,31 +126,31 @@ function TeamCard({ member }) {
 
         <div
           aria-hidden="true"
-          className="absolute bottom-4 right-4 z-30 w-11 h-11 rounded-full flex items-center justify-center shadow-lg bg-gradient-to-br from-[#7A3D2A] to-[#BE6E5B] transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-500"
+          className="absolute bottom-4 right-4 z-30 w-11 h-11 rounded-full flex items-center justify-center shadow-lg bg-gradient-to-br from-brand-rust to-brand-terracotta transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-500"
         >
-          <span className="font-serif font-bold text-[#FDF7F2] text-lg">
+          <span className="font-serif font-bold text-brand-blush text-lg">
             {member.initial}
           </span>
         </div>
       </div>
 
       <div className="p-6 md:p-8 relative">
-        <p className="font-sans text-[9px] md:text-[10px] tracking-[0.32em] uppercase text-[#BE6E5B] font-extrabold mb-2">
+        <p className="font-sans text-[9px] md:text-[10px] tracking-[0.32em] uppercase text-brand-terracotta font-extrabold mb-2">
           {member.role}
         </p>
 
         <h3
-          className={`${cormorant.className} text-2xl md:text-3xl font-bold text-[#7A3D2A] mb-3 leading-tight`}
+          className={`${cormorant.className} text-2xl md:text-3xl font-bold text-brand-rust mb-3 leading-tight`}
         >
           {member.name}
         </h3>
 
         <div
           aria-hidden="true"
-          className="h-[2px] w-8 bg-gradient-to-r from-[#BE6E5B] to-transparent rounded-full mb-4 transition-all duration-500 group-hover:w-16"
+          className="h-[2px] w-8 bg-gradient-to-r from-brand-terracotta to-transparent rounded-full mb-4 transition-all duration-500 group-hover:w-16"
         />
 
-        <p className="font-sans text-sm text-[#a07f61] leading-relaxed font-medium">
+        <p className="font-sans text-sm text-brand-tan leading-relaxed font-medium">
           {member.bio}
         </p>
       </div>
@@ -162,19 +162,19 @@ export default function AboutInteractive() {
   return (
     <>
       {/* ══ LEADERSHIP ("The Visionaries") ══ */}
-      <section className="relative overflow-hidden bg-[#FDF7F2] pt-24 pb-20 md:pt-28 md:pb-24">
+      <section className="relative overflow-hidden bg-brand-blush pt-24 pb-20 md:pt-28 md:pb-24">
         <WeaveTexture opacity={0.025} />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
 
         <div className="relative max-w-6xl mx-auto px-4 text-center mb-14 md:mb-16">
-          <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-[#BE6E5B] font-bold mb-4">
+          <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
             Leadership
           </p>
           <h2
-            className={`${cormorant.className} text-4xl md:text-5xl lg:text-6xl font-bold text-[#7A3D2A] mb-6 leading-tight`}
+            className={`${cormorant.className} text-4xl md:text-5xl lg:text-6xl font-bold text-brand-rust mb-6 leading-tight`}
           >
             The Visionaries
           </h2>
@@ -182,9 +182,9 @@ export default function AboutInteractive() {
             aria-hidden="true"
             className="flex items-center justify-center gap-4"
           >
-            <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-            <span className="text-[#BE6E5B] text-xl">✦</span>
-            <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+            <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
+            <span className="text-brand-terracotta text-xl">✦</span>
+            <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
           </div>
         </div>
 
@@ -200,22 +200,22 @@ export default function AboutInteractive() {
       {/* ══ VALUES ("How Trust Gets Built") - Continuous Prose ══ */}
       <section
         aria-labelledby="values-heading"
-        className="relative overflow-hidden bg-gradient-to-br from-[#FDF7F2] to-[#F2D9C3] py-24 md:py-28"
+        className="relative overflow-hidden bg-gradient-to-br from-brand-blush to-brand-peach py-24 md:py-28"
       >
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <WeaveTexture opacity={0.045} />
 
         <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-10 md:mb-14">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-[#BE6E5B] font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
               How Trust Gets Built
             </p>
             <h2
               id="values-heading"
-              className={`${cormorant.className} text-4xl md:text-5xl lg:text-6xl font-bold text-[#7A3D2A] mb-6 leading-tight`}
+              className={`${cormorant.className} text-4xl md:text-5xl lg:text-6xl font-bold text-brand-rust mb-6 leading-tight`}
             >
               Our Core Principles
             </h2>
@@ -223,14 +223,14 @@ export default function AboutInteractive() {
               aria-hidden="true"
               className="flex items-center justify-center gap-4"
             >
-              <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-xl">✦</span>
-              <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-xl">✦</span>
+              <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
           </div>
 
           <div
-            className={`${cormorant.className} italic text-lg md:text-xl text-[#a07f61] max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center`}
+            className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center`}
           >
             <p>
               Retailers don't reorder because a brand asks nicely. They reorder
@@ -249,14 +249,14 @@ export default function AboutInteractive() {
                 deliberate accent moment in this section: a dashed border
                 evoking a hand-sewn hem rather than a generic pull-quote. */}
             <div className="pt-6 flex justify-center">
-              <div className="relative max-w-2xl w-full rounded-2xl border border-dashed border-[#BE6E5B]/40 bg-white/50 backdrop-blur-sm px-6 py-8 md:px-10 md:py-10">
+              <div className="relative max-w-2xl w-full rounded-2xl border border-dashed border-brand-terracotta/40 bg-white/50 backdrop-blur-sm px-6 py-8 md:px-10 md:py-10">
                 <span
                   aria-hidden="true"
-                  className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#FDF7F2] px-4 text-[#BE6E5B] text-lg"
+                  className="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand-blush px-4 text-brand-terracotta text-lg"
                 >
                   ✦
                 </span>
-                <p className="font-sans text-[15px] md:text-[17px] font-bold text-[#7A3D2A] leading-relaxed text-center">
+                <p className="font-sans text-[15px] md:text-[17px] font-bold text-brand-rust leading-relaxed text-center">
                   "None of this makes headlines. But it's the reason a small
                   workshop kept getting called back, long after the first order
                   was filled, building a foundation of long-term trust."

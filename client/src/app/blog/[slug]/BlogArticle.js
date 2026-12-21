@@ -11,23 +11,43 @@ export function DraftPreview({ slug, imageBase }) {
   useEffect(() => {
     if (!allowed) return;
     const controller = new AbortController();
-    api.get("/blogs/" + encodeURIComponent(slug), {
-      headers: { Authorization: "Bearer " + token },
-      params: { preview: true }, signal: controller.signal,
-    }).then(({ data }) => {
-      if (!controller.signal.aborted) setResult({ token, slug, blog: data.data });
-    }).catch(() => {
-      if (!controller.signal.aborted) setResult({ token, slug, blog: null });
-    });
+    api
+      .get("/blogs/" + encodeURIComponent(slug), {
+        headers: { Authorization: "Bearer " + token },
+        params: { preview: true },
+        signal: controller.signal,
+      })
+      .then(({ data }) => {
+        if (!controller.signal.aborted)
+          setResult({ token, slug, blog: data.data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ token, slug, blog: null });
+      });
     return () => controller.abort();
   }, [token, slug, allowed]);
-  if (authChecking || (allowed && (result?.token !== token || result?.slug !== slug)))
+  if (
+    authChecking ||
+    (allowed && (result?.token !== token || result?.slug !== slug))
+  )
     return <p>Loading preview...</p>;
   if (!allowed || !result?.blog) return <p>Preview unavailable.</p>;
-  return <BlogArticle blog={result.blog} slug={slug} imageBase={imageBase} isPreview />;
+  return (
+    <BlogArticle
+      blog={result.blog}
+      slug={slug}
+      imageBase={imageBase}
+      isPreview
+    />
+  );
 }
 
-export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = false }) {
+export function BlogArticle({
+  blog,
+  slug,
+  imageBase: IMAGE_URL,
+  isPreview = false,
+}) {
   const plainText = (blog.content || "").replace(/<[^>]*>/g, " ");
   const wordCount = plainText.trim().split(/\s+/).filter(Boolean).length;
   const readingTime = Math.max(1, Math.round(wordCount / 200));
@@ -36,9 +56,7 @@ export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = fals
   const displayImage = blog.bannerImage || blog.featuredImage;
 
   return (
-    <article className="min-h-screen bg-[#FAF3E8] pb-24 overflow-x-hidden">
-
-
+    <article className="min-h-screen bg-brand-linen pb-24 overflow-x-hidden">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -101,26 +119,26 @@ export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = fals
           aria-hidden="true"
           className="flex items-center justify-center gap-2 mb-6"
         >
-          <span className="h-px w-8 bg-gradient-to-r from-transparent to-[#BE6E5B]/50" />
-          <span className="w-1.5 h-1.5 rounded-full bg-[#BE6E5B]" />
-          <span className="h-px w-8 bg-gradient-to-l from-transparent to-[#BE6E5B]/50" />
+          <span className="h-px w-8 bg-gradient-to-r from-transparent to-brand-terracotta/50" />
+          <span className="w-1.5 h-1.5 rounded-full bg-brand-terracotta" />
+          <span className="h-px w-8 bg-gradient-to-l from-transparent to-brand-terracotta/50" />
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2.5 mb-6">
           <Link
             href="/blog"
             title="SANWARIYAS Ethnic Wear Manufacturer Blog"
-            className="font-sans text-[10px] tracking-[0.2em] uppercase text-[#a07f61] hover:text-[#BE6E5B] transition-colors"
+            className="font-sans text-[10px] tracking-[0.2em] uppercase text-brand-tan hover:text-brand-terracotta transition-colors"
           >
             Journal
           </Link>
-          <span className="w-1 h-1 rounded-full bg-[#E8D5A3]"></span>
-          <span className="px-2.5 py-1 rounded-full bg-[#BE6E5B]/10 font-sans text-[10px] tracking-[0.2em] uppercase text-[#BE6E5B] font-semibold">
+          <span className="w-1 h-1 rounded-full bg-brand-sand"></span>
+          <span className="px-2.5 py-1 rounded-full bg-brand-terracotta/10 font-sans text-[10px] tracking-[0.2em] uppercase text-brand-terracotta font-semibold">
             {blog.category?.name || "Uncategorized"}
           </span>
           {isPreview && blog.status === "draft" && (
             <>
-              <span className="w-1 h-1 rounded-full bg-[#E8D5A3]"></span>
+              <span className="w-1 h-1 rounded-full bg-brand-sand"></span>
               <span className="inline-flex items-center gap-1.5 font-sans text-[10px] tracking-[0.2em] uppercase text-red-600 font-bold border border-red-200 bg-red-50 px-2.5 py-1 rounded-full">
                 <span className="sw-live-dot w-1.5 h-1.5 rounded-full bg-red-500" />
                 Draft Preview
@@ -129,31 +147,31 @@ export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = fals
           )}
         </div>
 
-        <h1 className="font-display text-3xl sm:text-4xl md:text-5xl lg:text-6xl text-[#574325] leading-[1.12] mb-6">
+        <h1 className="font-display text-3xl sm:text-4xl md:text-5xl lg:text-6xl text-brand-bark leading-[1.12] mb-6">
           {blog.title}
         </h1>
 
-        <p className="font-sans text-xs md:text-sm text-[#a07f61] uppercase tracking-widest">
+        <p className="font-sans text-xs md:text-sm text-brand-tan uppercase tracking-widest">
           Published on{" "}
           {new Date(blog.createdAt).toLocaleDateString("en-US", {
             month: "long",
             day: "numeric",
             year: "numeric",
           })}
-          <span className="mx-2 text-[#E8D5A3]">•</span>
+          <span className="mx-2 text-brand-sand">•</span>
           {readingTime} min read
         </p>
 
         <div
           aria-hidden="true"
-          className="mx-auto mt-7 h-[2px] w-14 rounded-full bg-gradient-to-r from-transparent via-[#BE6E5B] to-transparent"
+          className="mx-auto mt-7 h-[2px] w-14 rounded-full bg-gradient-to-r from-transparent via-brand-terracotta to-transparent"
         />
       </header>
 
       {/* Featured/Banner image — NAYA FIX: Lamba container jisme landscape photo mast lagegi */}
       {displayImage && (
         <div className="sw-anim-image max-w-5xl mx-auto px-5 mb-14 md:mb-20">
-          <div className="relative rounded-[28px] p-3 md:p-5 bg-gradient-to-br from-white via-[#FBF4E7] to-[#F3E4C8] ring-1 ring-[#E8D5A3]/70 shadow-[0_25px_70px_-20px_rgba(87,67,37,0.35)]">
+          <div className="relative rounded-[28px] p-3 md:p-5 bg-gradient-to-br from-white via-[#FBF4E7] to-[#F3E4C8] ring-1 ring-brand-sand/70 shadow-[0_25px_70px_-20px_rgba(87,67,37,0.35)]">
             <span aria-hidden="true" className="sw-corner sw-corner-tl" />
             <span aria-hidden="true" className="sw-corner sw-corner-br" />
             <img
@@ -174,16 +192,16 @@ export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = fals
           dangerouslySetInnerHTML={{ __html: blog.content }}
         />
 
-        <div className="mt-16 pt-8 border-t border-[#E8D5A3]/40 flex flex-col gap-8">
+        <div className="mt-16 pt-8 border-t border-brand-sand/40 flex flex-col gap-8">
           {blog.tags && blog.tags.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-sans text-xs tracking-widest uppercase text-[#a07f61] mr-1">
+              <span className="font-sans text-xs tracking-widest uppercase text-brand-tan mr-1">
                 Tags
               </span>
               {blog.tags.map((tag) => (
                 <span
                   key={tag}
-                  className="px-3 py-1.5 bg-white border border-[#E8D5A3] rounded-full font-sans text-xs text-[#70543E] hover:border-[#BE6E5B] hover:text-[#BE6E5B] transition-colors"
+                  className="px-3 py-1.5 bg-white border border-brand-sand rounded-full font-sans text-xs text-[#70543E] hover:border-brand-terracotta hover:text-brand-terracotta transition-colors"
                 >
                   #{tag}
                 </span>
@@ -194,7 +212,7 @@ export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = fals
           <div className="flex justify-center">
             <Link
               href="/blog"
-              className="inline-flex items-center gap-2 font-sans text-xs tracking-[0.2em] uppercase font-bold text-[#7A3D2A] border border-[#E8D5A3] rounded-full px-6 py-3 hover:bg-[#7A3D2A] hover:text-white hover:border-[#7A3D2A] transition-colors"
+              className="inline-flex items-center gap-2 font-sans text-xs tracking-[0.2em] uppercase font-bold text-brand-rust border border-brand-sand rounded-full px-6 py-3 hover:bg-brand-rust hover:text-white hover:border-brand-rust transition-colors"
             >
               <span aria-hidden="true">←</span> Back to Journal
             </Link>
@@ -204,4 +222,3 @@ export function BlogArticle({ blog, slug, imageBase: IMAGE_URL, isPreview = fals
     </article>
   );
 }
-

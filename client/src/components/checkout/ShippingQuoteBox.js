@@ -11,7 +11,7 @@ const errorText = (e) => e?.response?.data?.message || e?.message || "Something 
 
 // Shown only when the destination has no live shipping rate. Payment stays blocked until the
 // shipping quote has been priced by us AND approved by the customer.
-export default function ShippingQuoteBox({ token, shipping, addressId, orderItems, onChanged }) {
+export default function ShippingQuoteBox({ token, shipping, addressId, orderItems, checkoutId, onChanged }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,8 +22,8 @@ export default function ShippingQuoteBox({ token, shipping, addressId, orderItem
     setBusy(true);
     setError("");
     try {
-      await fn();
-      await onChanged();
+      const result = await fn();
+      await onChanged(result?.quote?.checkoutId);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -35,7 +35,7 @@ export default function ShippingQuoteBox({ token, shipping, addressId, orderItem
     <div className="cx-quote" role="group" aria-label="Shipping quote">
       <p className="cx-quote__title">Contact for Shipping Quote</p>
       <p className="cx-quote__text">
-        We do not have a fixed shipping rate for this destination yet. Request a quote, and once you approve it you can pay.
+        Shipping is quoted for this checkout. Review and approve the charge to continue to payment.
       </p>
 
       {(!quote || ["rejected", "expired"].includes(status)) && (
@@ -58,7 +58,8 @@ export default function ShippingQuoteBox({ token, shipping, addressId, orderItem
             type="button"
             className="sw-btn sw-btn--outline"
             disabled={busy || !addressId}
-            onClick={() => run(() => requestShippingQuote(token, { shippingAddressId: addressId, items: orderItems, note }))}
+            onClick={() => run(() => requestShippingQuote(token, { shippingAddressId: addressId, items: orderItems, note,
+              checkoutId: status === "expired" || status === "rejected" ? crypto.randomUUID() : checkoutId, }))}
           >
             {busy ? "Sending…" : "Request shipping quote"}
           </button>
@@ -84,7 +85,7 @@ export default function ShippingQuoteBox({ token, shipping, addressId, orderItem
             </dd>
             {quote.estimatedDays && (<><dt>Estimated delivery</dt><dd>{quote.estimatedDays}</dd></>)}
             <dt>Valid until</dt>
-            <dd>{new Date(quote.validUntil).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</dd>
+            <dd>{new Date(quote.validUntil).toLocaleString("en-IN")}</dd>
           </dl>
           {quote.adminNote && <p className="cx-quote__note">{quote.adminNote}</p>}
           <div className="cx-quote__actions">

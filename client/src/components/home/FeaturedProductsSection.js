@@ -39,19 +39,19 @@ export default function FeaturedProductsSection({ products }) {
         {/* ── Decorative Borders & Background Patterns ── */}
         <div
           aria-hidden="true"
-          className="absolute left-4 md:left-8 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/20 to-transparent hidden sm:block"
+          className="absolute left-4 md:left-8 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-brand-terracotta/20 to-transparent hidden sm:block"
         />
         <div
           aria-hidden="true"
-          className="absolute right-4 md:right-8 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/20 to-transparent hidden sm:block"
+          className="absolute right-4 md:right-8 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-brand-terracotta/20 to-transparent hidden sm:block"
         />
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/25 to-transparent"
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/25 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/25 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/25 to-transparent"
         />
 
         <div
@@ -70,7 +70,7 @@ export default function FeaturedProductsSection({ products }) {
           className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden"
         >
           <span
-            className="font-display font-bold text-[#7A3D2A]/[0.025] tracking-[-0.04em] leading-none"
+            className="font-display font-bold text-brand-rust/[0.025] tracking-[-0.04em] leading-none"
             style={{ fontSize: "clamp(8rem, 16vw, 16rem)" }}
           >
             FEATURED
@@ -80,12 +80,12 @@ export default function FeaturedProductsSection({ products }) {
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 z-10">
           {/* ── Section Header ── */}
           <div className="text-center mb-12 md:mb-16">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
               Hand-Picked
             </p>
             <h2
               id="featured-heading"
-              className="font-display text-4xl md:text-5xl lg:text-6xl text-[#7A3D2A] leading-tight drop-shadow-sm font-bold"
+              className="font-display text-4xl md:text-5xl lg:text-6xl text-brand-rust leading-tight drop-shadow-sm font-bold"
             >
               Featured Pieces
               {/*  SEO FIX: Upgraded to Priority #2 Keyword for maximum Semantic relevance */}
@@ -99,12 +99,14 @@ export default function FeaturedProductsSection({ products }) {
               aria-hidden="true"
               className="flex items-center justify-center gap-3 md:gap-4 mt-5"
             >
-              <div className="h-[2px] w-12 md:w-20 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-lg animate-pulse">✦</span>
-              <div className="h-[2px] w-12 md:w-20 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-12 md:w-20 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-lg animate-pulse">
+                ✦
+              </span>
+              <div className="h-[2px] w-12 md:w-20 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="font-serif italic text-[#a07f61] mt-6 text-sm md:text-lg max-w-2xl mx-auto font-medium">
+            <p className="font-serif italic text-brand-tan mt-6 text-sm md:text-lg max-w-2xl mx-auto font-medium">
               Curated selections from our finest collection — representing the
               pinnacle of our artisanship.
             </p>
@@ -118,7 +120,7 @@ export default function FeaturedProductsSection({ products }) {
             {products.map((product) => (
               <li
                 key={product._id}
-                className="group hover:-translate-y-2 transition-all duration-500 hover:shadow-[0_24px_52px_rgba(122,61,42,0.18)] rounded-2xl overflow-hidden bg-white/70 backdrop-blur-sm border border-[#BE6E5B]/20 hover:border-[#BE6E5B]/50 hover:bg-white/95"
+                className="group hover:-translate-y-2 transition-all duration-500 hover:shadow-[0_24px_52px_rgba(122,61,42,0.18)] rounded-2xl overflow-hidden bg-white/70 backdrop-blur-sm border border-brand-terracotta/20 hover:border-brand-terracotta/50 hover:bg-white/95"
               >
                 <ProductCard product={product} />
               </li>
@@ -132,11 +134,11 @@ export default function FeaturedProductsSection({ products }) {
               href="/lookbook"
               title="View Wholesale Ethnic Wear Lookbook"
               aria-label="View all wholesale ethnic wear collections and lookbook"
-              className="group relative inline-flex items-center gap-3 border-2 border-[#7A3D2A] text-[#7A3D2A] font-sans text-[10px] md:text-xs tracking-[0.35em] uppercase font-bold px-10 py-4 rounded-xl hover:text-[#FDF7F2] transition-colors duration-500 hover:shadow-[0_14px_40px_rgba(122,61,42,0.25)] overflow-hidden"
+              className="group relative inline-flex items-center gap-3 border-2 border-brand-rust text-brand-rust font-sans text-[10px] md:text-xs tracking-[0.35em] uppercase font-bold px-10 py-4 rounded-xl hover:text-brand-blush transition-colors duration-500 hover:shadow-[0_14px_40px_rgba(122,61,42,0.25)] overflow-hidden"
             >
               <span
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-[#7A3D2A] to-[#BE6E5B] -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
+                className="absolute inset-0 bg-gradient-to-r from-brand-rust to-brand-terracotta -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
               />
               <span className="relative z-10">View All Collections</span>
               <span

@@ -207,71 +207,71 @@
    Generated from the existing .admin-wrapper.dark hex rules in globals.css
    so migrated admin files (BulkImportPanel, InventoryPanel) still invert.
    ═══════════════════════════════════════════════════════════════════ */
-.admin-wrapper.dark [class~="bg-[#FAF7F0]"] {
+.admin-wrapper.dark [class~="bg-brand-cream"] {
   background-color: var(--ad-page);
 }
 
-.admin-wrapper.dark [class~="bg-[#EDE3D3]"] {
+.admin-wrapper.dark [class~="bg-brand-beige"] {
   background-color: var(--ad-surface-2);
 }
 
-.admin-wrapper.dark [class~="text-[#392A21]"] {
+.admin-wrapper.dark [class~="text-brand-african"] {
   color: var(--ad-strong);
 }
 
-.admin-wrapper.dark [class~="text-[#76543E]"] {
+.admin-wrapper.dark [class~="text-brand-coffee"] {
   color: var(--ad-body);
 }
 
-.admin-wrapper.dark [class~="text-[#76543E]/50"] {
+.admin-wrapper.dark [class~="text-brand-coffee/50"] {
   color: var(--ad-muted);
 }
 
-.admin-wrapper.dark [class~="text-[#392A21]/70"],
-.admin-wrapper.dark [class~="text-[#392A21]/80"] {
+.admin-wrapper.dark [class~="text-brand-african/70"],
+.admin-wrapper.dark [class~="text-brand-african/80"] {
   color: var(--ad-accent);
 }
 
-.admin-wrapper.dark [class~="border-[#E3D3B0]"],
-.admin-wrapper.dark [class~="border-[#E3D3B0]/50"],
-.admin-wrapper.dark [class~="border-[#E3D3B0]/60"],
-.admin-wrapper.dark [class~="border-[#C6A56B]/10"],
-.admin-wrapper.dark [class~="border-[#C6A56B]/15"],
-.admin-wrapper.dark [class~="border-[#C6A56B]/20"] {
+.admin-wrapper.dark [class~="border-brand-lightgold"],
+.admin-wrapper.dark [class~="border-brand-lightgold/50"],
+.admin-wrapper.dark [class~="border-brand-lightgold/60"],
+.admin-wrapper.dark [class~="border-brand-gold/10"],
+.admin-wrapper.dark [class~="border-brand-gold/15"],
+.admin-wrapper.dark [class~="border-brand-gold/20"] {
   border-color: var(--ad-border);
 }
 
-.admin-wrapper.dark [class*="focus-within:border-[#C6A56B]"]:focus-within { border-color: #BE6E5B; }
+.admin-wrapper.dark [class*="focus-within:border-brand-gold"]:focus-within { border-color: #BE6E5B; }
 
-.admin-wrapper.dark [class~="hover:bg-[#392A21]"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-african"]:hover {
   background-color: #574325;
 }
 
-.admin-wrapper.dark [class~="hover:bg-[#76543E]"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-coffee"]:hover {
   background-color: #BE6E5B;
 }
 
-.admin-wrapper.dark [class~="hover:bg-[#FAF7F0]"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#E3D3B0]/60"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#E3D3B0]/80"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#76543E]/10"]:hover,
-.admin-wrapper.dark [class~="hover:bg-[#FAF7F0]/50"]:hover {
+.admin-wrapper.dark [class~="hover:bg-brand-cream"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-lightgold/60"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-lightgold/80"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-coffee/10"]:hover,
+.admin-wrapper.dark [class~="hover:bg-brand-cream/50"]:hover {
   background-color: rgba(255,255,255,0.06);
 }
 
-.admin-wrapper.dark [class~="hover:text-[#392A21]"]:hover {
+.admin-wrapper.dark [class~="hover:text-brand-african"]:hover {
   color: #ffffff;
 }
 
-.admin-wrapper.dark [class~="hover:text-[#FAF7F0]"]:hover {
+.admin-wrapper.dark [class~="hover:text-brand-cream"]:hover {
   color: #FDF7F2;
 }
 
-.admin-wrapper.dark [class~="hover:border-[#C6A56B]"]:hover {
+.admin-wrapper.dark [class~="hover:border-brand-gold"]:hover {
   border-color: #BE6E5B;
 }
 
-.admin-wrapper.dark [class~="hover:border-[#E3D3B0]"]:hover {
+.admin-wrapper.dark [class~="hover:border-brand-lightgold"]:hover {
   border-color: #6b6f7a;
 }
 

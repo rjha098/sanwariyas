@@ -292,8 +292,8 @@ export default function InquiryDetailsPage() {
         </button>
 
         {/* ✅ FIX: Admin Visibility Toggle UI */}
-        <div className="flex items-center gap-3 bg-[#FAF3E8] py-2 px-4 rounded-lg border border-[#E8D5A3]/50">
-          <span className="text-[10px] uppercase tracking-widest font-bold text-[#7A3D2A]">
+        <div className="flex items-center gap-3 bg-brand-linen py-2 px-4 rounded-lg border border-brand-sand/50">
+          <span className="text-[10px] uppercase tracking-widest font-bold text-brand-rust">
             Your Status: {adminVisible ? "VISIBLE" : "HIDDEN"}
           </span>
           <button

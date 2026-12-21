@@ -114,7 +114,7 @@ export default function MyInquiryDetailPage() {
     return (
       <>
         {/* <Navbar /> */}
-        <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center">
+        <div className="min-h-screen bg-brand-linen flex items-center justify-center">
           <p className="font-sans text-xs tracking-[0.3em] uppercase text-[#70543E]/50">
             Loading...
           </p>
@@ -128,7 +128,7 @@ export default function MyInquiryDetailPage() {
     return (
       <>
         {/* <Navbar /> */}
-        <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center">
+        <div className="min-h-screen bg-brand-linen flex items-center justify-center">
           <p className="font-sans text-sm text-red-500">Inquiry not found.</p>
         </div>
         <Footer />
@@ -139,17 +139,17 @@ export default function MyInquiryDetailPage() {
   return (
     <>
       {/* <Navbar /> */}
-      <main className="min-h-screen bg-[#FAF3E8] pt-8 pb-28 sm:pt-32 sm:pb-20 px-4">
+      <main className="min-h-screen bg-brand-linen pt-8 pb-28 sm:pt-32 sm:pb-20 px-4">
         <div className="max-w-3xl mx-auto">
           <button
             onClick={() => router.push("/my-inquiries")}
-            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-[#70543E] hover:text-[#574325] border-b border-[#70543E] pb-1 transition-colors"
+            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-[#70543E] hover:text-brand-bark border-b border-[#70543E] pb-1 transition-colors"
           >
             ← Back to My Inquiries
           </button>
 
-          <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-4 sm:p-6 mb-6">
-            <h1 className="font-display text-2xl text-[#574325] mb-1 flex items-center flex-wrap gap-x-4 gap-y-2 break-words min-w-0">
+          <div className="bg-white rounded-xl border border-brand-sand/40 p-4 sm:p-6 mb-6">
+            <h1 className="font-display text-2xl text-brand-bark mb-1 flex items-center flex-wrap gap-x-4 gap-y-2 break-words min-w-0">
               {inquiry.productCategory ||
                 inquiry.productName ||
                 "General Inquiry"}
@@ -162,14 +162,16 @@ export default function MyInquiryDetailPage() {
                 </span>
               )}
             </h1>
-            <p className="font-sans text-xs text-[#a07f61] uppercase tracking-widest">
+            <p className="font-sans text-xs text-brand-tan uppercase tracking-widest">
               Status:{" "}
-              <span className="font-bold text-[#574325]">{inquiry.status}</span>
+              <span className="font-bold text-brand-bark">
+                {inquiry.status}
+              </span>
             </p>
           </div>
 
-          <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-4 sm:p-6 mb-6">
-            <h3 className="font-sans text-[11px] tracking-[0.2em] uppercase text-[#C9A84C] mb-3">
+          <div className="bg-white rounded-xl border border-brand-sand/40 p-4 sm:p-6 mb-6">
+            <h3 className="font-sans text-[11px] tracking-[0.2em] uppercase text-brand-honey mb-3">
               Your Original Message
             </h3>
 
@@ -184,8 +186,8 @@ export default function MyInquiryDetailPage() {
           </div>
 
           {inquiry.replies && inquiry.replies.length > 0 && (
-            <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-4 sm:p-6 mb-6">
-              <h3 className="font-sans text-[11px] tracking-[0.2em] uppercase text-[#C9A84C] mb-6">
+            <div className="bg-white rounded-xl border border-brand-sand/40 p-4 sm:p-6 mb-6">
+              <h3 className="font-sans text-[11px] tracking-[0.2em] uppercase text-brand-honey mb-6">
                 Conversation
               </h3>
               {/* ✅ FIX: chatContainerRef yahan — direct scrollTop control */}
@@ -208,11 +210,11 @@ export default function MyInquiryDetailPage() {
                       <div
                         className={`max-w-[90%] sm:max-w-[80%] min-w-0 p-3 sm:p-4 font-sans text-sm rounded-xl ${
                           isAdmin
-                            ? `bg-[#FAF3E8] text-[#574325] border ${
+                            ? `bg-brand-linen text-brand-bark border ${
                                 isUnreadAdminReply &&
                                 index === inquiry.replies.length - 1
-                                  ? "border-[#C9A84C] border-2 shadow-sm"
-                                  : "border-[#E8D5A3]/40"
+                                  ? "border-brand-honey border-2 shadow-sm"
+                                  : "border-brand-sand/40"
                               }`
                             : "bg-[#6F4E37] text-white"
                         }`}
@@ -224,7 +226,7 @@ export default function MyInquiryDetailPage() {
                           {isAdmin &&
                             isUnreadAdminReply &&
                             index === inquiry.replies.length - 1 && (
-                              <span className="bg-[#C9A84C] text-white text-[8px] font-bold px-1.5 py-0.5 rounded-sm">
+                              <span className="bg-brand-honey text-white text-[8px] font-bold px-1.5 py-0.5 rounded-sm">
                                 NEW
                               </span>
                             )}
@@ -251,8 +253,8 @@ export default function MyInquiryDetailPage() {
             </div>
           )}
 
-          <div className="bg-white rounded-xl border border-[#E8D5A3]/40 p-4 sm:p-6">
-            <h3 className="font-sans text-[11px] tracking-[0.2em] uppercase text-[#C9A84C] mb-4">
+          <div className="bg-white rounded-xl border border-brand-sand/40 p-4 sm:p-6">
+            <h3 className="font-sans text-[11px] tracking-[0.2em] uppercase text-brand-honey mb-4">
               Send a Reply
             </h3>
 
@@ -273,13 +275,13 @@ export default function MyInquiryDetailPage() {
               onChange={(e) => setReplyText(e.target.value)}
               placeholder="Type your message here..."
               rows={4}
-              className="w-full min-w-0 p-3 sm:p-4 border border-[#E8D5A3]/60 rounded-lg focus:outline-none focus:border-[#6F4E37] font-sans text-base sm:text-sm resize-none mb-4"
+              className="w-full min-w-0 p-3 sm:p-4 border border-brand-sand/60 rounded-lg focus:outline-none focus:border-[#6F4E37] font-sans text-base sm:text-sm resize-none mb-4"
             />
 
             <button
               onClick={handleSendReply}
               disabled={sending || !replyText.trim()}
-              className="w-full sm:w-auto px-6 py-3 bg-[#6F4E37] text-white font-sans text-[10px] tracking-[0.2em] uppercase rounded-lg hover:bg-[#574325] disabled:opacity-50 transition-colors"
+              className="w-full sm:w-auto px-6 py-3 bg-[#6F4E37] text-white font-sans text-[10px] tracking-[0.2em] uppercase rounded-lg hover:bg-brand-bark disabled:opacity-50 transition-colors"
             >
               {sending ? "Sending..." : "Send Reply"}
             </button>

@@ -96,10 +96,10 @@ function Card({ product, rank }) {
       <Link
         href={`/products/${product.slug}`}
         aria-label={`View wholesale details for ${product.name}`}
-        className="block rounded-2xl overflow-hidden border border-[#BE6E5B]/20 bg-white/80 backdrop-blur-sm shadow-md transition-all duration-500 hover:-translate-y-3 hover:shadow-[0_28px_60px_rgba(122,61,42,0.22)] hover:border-[#BE6E5B]/60 hover:bg-white"
+        className="block rounded-2xl overflow-hidden border border-brand-terracotta/20 bg-white/80 backdrop-blur-sm shadow-md transition-all duration-500 hover:-translate-y-3 hover:shadow-[0_28px_60px_rgba(122,61,42,0.22)] hover:border-brand-terracotta/60 hover:bg-white"
       >
         {/* Image */}
-        <div className="relative w-full aspect-[3/4] overflow-hidden bg-[#F2D9C3]">
+        <div className="relative w-full aspect-[3/4] overflow-hidden bg-brand-peach">
           {/*  SEO FIX: Enriched Alt Text with Commercial/Manufacturer Intent */}
           <Image
             src={product.image}
@@ -139,7 +139,7 @@ function Card({ product, rank }) {
           {/* Hover overlay */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#5C3120]/45 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+            className="absolute inset-0 bg-gradient-to-t from-brand-espresso/45 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"
           />
 
           {/* Quick view pill */}
@@ -158,26 +158,26 @@ function Card({ product, rank }) {
         {/* Info */}
         <div className="px-4 py-4">
           {product.category && (
-            <p className="font-sans text-[9px] uppercase tracking-[0.3em] text-[#BE6E5B] font-bold mb-1">
+            <p className="font-sans text-[9px] uppercase tracking-[0.3em] text-brand-terracotta font-bold mb-1">
               {product.category}
             </p>
           )}
-          <h3 className="font-display text-[15px] md:text-base text-[#5C3120] font-bold leading-snug line-clamp-2 mb-2">
+          <h3 className="font-display text-[15px] md:text-base text-brand-espresso font-bold leading-snug line-clamp-2 mb-2">
             {product.name}
           </h3>
           <div className="flex items-center gap-2">
-            <span className="font-sans text-base font-black text-[#7A3D2A]">
+            <span className="font-sans text-base font-black text-brand-rust">
               ₹{product.price.toLocaleString("en-IN")}
             </span>
             {product.originalPrice && product.originalPrice > product.price && (
-              <span className="font-sans text-xs text-[#a07f61] line-through">
+              <span className="font-sans text-xs text-brand-tan line-through">
                 <span className="sr-only">Original Price: </span>₹
                 {product.originalPrice.toLocaleString("en-IN")}
               </span>
             )}
           </div>
           {product.fabric && (
-            <p className="font-sans text-[10px] text-[#a07f61] mt-1">
+            <p className="font-sans text-[10px] text-brand-tan mt-1">
               {product.fabric}
             </p>
           )}
@@ -241,23 +241,23 @@ export default function BestsellingKurtis() {
         />
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12 md:mb-14">
             <div>
-              <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+              <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
                 Most Ordered
               </p>
               <h2
                 id="bestselling-heading"
-                className="font-display text-4xl md:text-5xl lg:text-6xl text-[#7A3D2A] leading-tight drop-shadow-sm font-bold"
+                className="font-display text-4xl md:text-5xl lg:text-6xl text-brand-rust leading-tight drop-shadow-sm font-bold"
               >
                 Bestselling Kurtis
                 {/* ✅ SEO FIX: Appended visually hidden B2B keyword to H2 */}
@@ -267,8 +267,8 @@ export default function BestsellingKurtis() {
                 </span>
               </h2>
               <div aria-hidden="true" className="flex items-center gap-3 mt-5">
-                <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-[#BE6E5B] to-transparent" />
-                <span className="text-[#BE6E5B] text-base animate-pulse">
+                <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-brand-terracotta to-transparent" />
+                <span className="text-brand-terracotta text-base animate-pulse">
                   ✦
                 </span>
               </div>
@@ -280,11 +280,11 @@ export default function BestsellingKurtis() {
               href="/products"
               title="View All Wholesale Ethnic Wear"
               aria-label="View all wholesale kurti and suit collections"
-              className="group relative self-start md:self-auto inline-flex items-center gap-2.5 border-2 border-[#7A3D2A] text-[#7A3D2A] font-sans text-[10px] tracking-[0.3em] uppercase font-bold px-8 py-3.5 rounded-xl hover:text-[#FDF7F2] transition-colors duration-500 overflow-hidden"
+              className="group relative self-start md:self-auto inline-flex items-center gap-2.5 border-2 border-brand-rust text-brand-rust font-sans text-[10px] tracking-[0.3em] uppercase font-bold px-8 py-3.5 rounded-xl hover:text-brand-blush transition-colors duration-500 overflow-hidden"
             >
               <span
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-[#7A3D2A] to-[#BE6E5B] -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
+                className="absolute inset-0 bg-gradient-to-r from-brand-rust to-brand-terracotta -translate-x-[105%] group-hover:translate-x-0 transition-transform duration-500 ease-out -z-10"
               />
               <span className="relative z-10">View All</span>
               <span
@@ -300,11 +300,11 @@ export default function BestsellingKurtis() {
           <div className="relative">
             <div
               aria-hidden="true"
-              className="absolute left-0 top-0 bottom-0 w-12 z-10 pointer-events-none bg-gradient-to-r from-[#FDF7F2]/90 to-transparent"
+              className="absolute left-0 top-0 bottom-0 w-12 z-10 pointer-events-none bg-gradient-to-r from-brand-blush/90 to-transparent"
             />
             <div
               aria-hidden="true"
-              className="absolute right-0 top-0 bottom-0 w-12 z-10 pointer-events-none bg-gradient-to-l from-[#F2D9C3]/90 to-transparent"
+              className="absolute right-0 top-0 bottom-0 w-12 z-10 pointer-events-none bg-gradient-to-l from-brand-peach/90 to-transparent"
             />
 
             <ul
@@ -324,7 +324,7 @@ export default function BestsellingKurtis() {
 
           <p
             aria-hidden="true"
-            className="text-center mt-5 text-[9px] uppercase tracking-[0.4em] text-[#a07f61]/55 font-bold md:hidden"
+            className="text-center mt-5 text-[9px] uppercase tracking-[0.4em] text-brand-tan/55 font-bold md:hidden"
           >
             ← Swipe to explore →
           </p>

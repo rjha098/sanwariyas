@@ -166,7 +166,7 @@ export default function InquiriesPage() {
   return (
     <Suspense
       fallback={
-        <p className="py-16 text-center font-sans text-sm text-[#7A3D2A] font-bold animate-pulse">
+        <p className="py-16 text-center font-sans text-sm text-brand-rust font-bold animate-pulse">
           Loading Inquiries...
         </p>
       }

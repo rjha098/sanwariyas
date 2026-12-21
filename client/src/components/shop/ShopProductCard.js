@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getImageUrl } from "@/lib/imageUrl";
+import { useProductPrice } from "@/hooks/useProductPrices";
 import { useAuth } from "@/hooks/useAuth";
 import WishlistButton from "@/components/wishlist/WishlistButton";
 import DispatchBadge from "@/components/product/DispatchBadge";
@@ -18,10 +19,11 @@ export default function ShopProductCard({ product }) {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
 
+  const { price: pricing, message } = useProductPrice(product);
   const discount =
-    product.originalPrice && product.originalPrice > product.price
+    pricing?.originalPrice && pricing?.originalPrice > pricing.price
       ? Math.round(
-          ((product.originalPrice - product.price) / product.originalPrice) *
+          ((pricing?.originalPrice - pricing.price) / pricing?.originalPrice) *
             100,
         )
       : null;
@@ -54,20 +56,6 @@ export default function ShopProductCard({ product }) {
               ? safeImageUrl
               : `https://sanwariyas.com${safeImageUrl}`,
             brand: { "@type": "Brand", name: "SANWARIYAS" },
-            offers: {
-              "@type": "Offer",
-              priceCurrency: "INR",
-              price: Number(product.price),
-              availability: "https://schema.org/InStock",
-              itemCondition: "https://schema.org/NewCondition",
-              url: product.slug
-                ? `https://sanwariyas.com/products/${product.slug}`
-                : undefined,
-              seller: {
-                "@type": "Organization",
-                name: "SANWARIYAS",
-              },
-            },
           }).replace(/</g, "\\u003c"),
         }}
       />
@@ -159,35 +147,23 @@ export default function ShopProductCard({ product }) {
             <div className="sw-pcard__foot">
               <p className="sw-pcard__label">Wholesale Price</p>
               <div className="sw-pcard__row">
-                <div
-                  itemProp="offers"
-                  itemScope
-                  itemType="https://schema.org/Offer"
+                {pricing ? <div
                   className="sw-pcard__price"
                 >
                   <strong>
                     <span className="sr-only">Current Price: </span>
-                    <span itemProp="price" content={String(product.price)}>
-                      ₹{(product.price || 0).toLocaleString("en-IN")}
-                    </span>
-                    <span
-                      itemProp="priceCurrency"
-                      content="INR"
-                      className="sr-only"
-                    >
-                      INR
-                    </span>
+                    <span>₹{pricing.price.toLocaleString("en-IN")}</span>
                   </strong>
                   <span className="sw-pcard__per">/ piece</span>
 
-                  {product.originalPrice &&
-                    product.originalPrice > product.price && (
+                  {pricing?.originalPrice &&
+                    pricing?.originalPrice > pricing.price && (
                       <span className="sw-pcard__was">
                         <span className="sr-only">Original Price: </span>₹
-                        {product.originalPrice.toLocaleString("en-IN")}
+                        {pricing?.originalPrice.toLocaleString("en-IN")}
                       </span>
                     )}
-                </div>
+                </div> : <span className="text-sm font-semibold text-brand-rust">{message}</span>}
 
                 <button
                   type="button"

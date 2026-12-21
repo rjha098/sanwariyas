@@ -171,19 +171,19 @@ export default function WhyUsSection() {
         />
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent "
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent "
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute left-6 md:left-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/18 to-transparent hidden lg:block"
+          className="absolute left-6 md:left-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-brand-terracotta/[0.18] to-transparent hidden lg:block"
         />
         <div
           aria-hidden="true"
-          className="absolute right-6 md:right-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#BE6E5B]/18 to-transparent hidden lg:block"
+          className="absolute right-6 md:right-10 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-brand-terracotta/[0.18] to-transparent hidden lg:block"
         />
 
         {/* watermark */}
@@ -192,7 +192,7 @@ export default function WhyUsSection() {
           className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden"
         >
           <span
-            className="font-display font-bold text-[#7A3D2A]/[0.025] tracking-[-0.04em] leading-none"
+            className="font-display font-bold text-brand-rust/[0.025] tracking-[-0.04em] leading-none"
             style={{ fontSize: "clamp(8rem,18vw,18rem)" }}
           >
             WHY US
@@ -201,7 +201,7 @@ export default function WhyUsSection() {
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16 md:mb-20">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
               Why Choose SANWARIYAS?{" "}
             </p>
 
@@ -209,12 +209,12 @@ export default function WhyUsSection() {
               id="why-us-heading"
               className="font-display text-4xl md:text-5xl lg:text-6xl leading-tight drop-shadow-sm font-bold"
             >
-              <span className="text-[#7A3D2A]">
+              <span className="text-brand-rust">
                 Why Choose SANWARIYAS as Your Wholesale
               </span>
               <br />
               <span
-                className="inline-block pr-[0.2em] -mr-[0.2em] italic bg-gradient-to-r from-[#7A3D2A] via-[#D8956B] via-[#BE6E5B] to-[#7A3D2A] bg-clip-text text-transparent bg-[length:200%_auto]"
+                className="inline-block pr-[0.2em] -mr-[0.2em] italic bg-gradient-to-r from-brand-rust via-[#D8956B] via-brand-terracotta to-brand-rust bg-clip-text text-transparent bg-[length:200%_auto]"
                 style={{ animation: "wuGradientShift 6s ease-in-out infinite" }}
               >
                 Ethnic Wear Manufacturer?
@@ -234,11 +234,13 @@ export default function WhyUsSection() {
               aria-hidden="true"
               className="flex items-center justify-center gap-4 mt-6"
             >
-              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-lg animate-pulse">✦</span>
-              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-lg animate-pulse">
+                ✦
+              </span>
+              <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
-            <p className="font-serif italic text-[#a07f61] mt-6 md:mt-8 text-sm md:text-lg max-w-2xl mx-auto font-medium">
+            <p className="font-serif italic text-brand-tan mt-6 md:mt-8 text-sm md:text-lg max-w-2xl mx-auto font-medium">
               Six reasons boutiques, retailers and fashion brands choose
               SANWARIYAS as their trusted wholesale ethnic wear manufacturer in
               Jaipur.
@@ -408,7 +410,7 @@ export default function WhyUsSection() {
                   <div className="wu-icon">{item.icon}</div>
 
                   <div>
-                    <h3 className="font-display text-xl md:text-2xl text-[#7A3D2A] font-semibold mb-3 leading-snug transition-colors duration-500 group-hover:text-[#BE6E5B]">
+                    <h3 className="font-display text-xl md:text-2xl text-brand-rust font-semibold mb-3 leading-snug transition-colors duration-500 group-hover:text-brand-terracotta">
                       {item.title}
                     </h3>
                     <p className="font-sans text-sm md:text-[14.5px] text-[#8a6a50] leading-relaxed">

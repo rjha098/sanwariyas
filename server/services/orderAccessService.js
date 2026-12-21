@@ -1,6 +1,7 @@
 // FILE: server/services/orderAccessService.js
 import crypto from "crypto";
 import OrderAccessToken from "../models/OrderAccessToken.js";
+import { removePrintedPrice } from "../utils/pageLabel.js";
 import Order from "../models/Order.js";
 
 const LINK_DAYS =
@@ -33,7 +34,7 @@ const maskPhone = (phone) => {
 
 // What a link holder may see. Payment status always comes from the database (set only by the
 // server-verified payment flow); opening this link never marks anything as paid.
-export const viewOrderByToken = async (token) => {
+export const viewOrderByToken = async (token, viewer) => {
   if (typeof token !== "string" || token.length < 20 || token.length > 100)
     return null;
   const record = await OrderAccessToken.findOne({
@@ -43,6 +44,8 @@ export const viewOrderByToken = async (token) => {
   if (!record) return null;
   const order = await Order.findById(record.order).lean();
   if (!order) return null;
+  const monetary = viewer?.role === "admin" ||
+    Boolean(viewer?.id && order.userId && String(order.userId) === String(viewer.id));
   const tax = order.tax || {};
   const productSubtotal = (order.items || []).reduce(
     (sum, i) => sum + (i.subtotal || 0),
@@ -56,17 +59,16 @@ export const viewOrderByToken = async (token) => {
     paidAt: order.paidAt || null,
     linkExpiresAt: record.expiresAt,
     items: (order.items || []).map((i) => ({
-      name: i.name,
+      name: monetary ? i.name : removePrintedPrice(i.name),
       colour: i.colour || "",
       setId: i.setId || "",
       sets: i.sets,
       piecesPerSet: i.piecesPerSet || null,
       pieces: i.pieces,
       setSizes: i.setSizes || [],
-      pricePerPiece: i.pricePerPiece,
-      subtotal: i.subtotal,
+      ...(monetary ? { pricePerPiece: i.pricePerPiece, subtotal: i.subtotal } : {}),
     })),
-    totals: {
+    totals: monetary ? {
       totalSets: order.totalSets,
       totalPieces: order.totalPieces,
       productSubtotal: Math.round(productSubtotal * 100) / 100,
@@ -74,7 +76,7 @@ export const viewOrderByToken = async (token) => {
       gst: tax.totalTax || 0,
       roundOff: tax.roundOff || 0,
       totalAmount: order.totalAmount,
-    },
+    } : null,
     shipping: {
       method: order.shipping?.method || "none",
       estimatedDays: order.shipping?.estimatedDays || "",
@@ -91,7 +93,7 @@ export const viewOrderByToken = async (token) => {
     },
     payment: {
       status: order.paymentStatus,
-      amount: order.totalAmount,
+      ...(monetary ? { amount: order.totalAmount } : {}),
       reference: order.cfPaymentId
         ? `••••${String(order.cfPaymentId).slice(-4)}`
         : "",

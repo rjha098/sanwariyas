@@ -136,7 +136,7 @@ function StyledInput({
     ? "border-red-400 focus:border-red-500 bg-red-50/30"
     : success
       ? "border-green-400 focus:border-green-500 bg-green-50/20"
-      : "border-[#a07f61]/30 focus:border-[#BE6E5B] bg-[#f8f4ec]";
+      : "border-brand-tan/30 focus:border-brand-terracotta bg-[#f8f4ec]";
 
   return (
     <input
@@ -151,7 +151,7 @@ function StyledInput({
       placeholder={placeholder}
       min={min}
       aria-invalid={error ? "true" : undefined}
-      className={`w-full px-4 py-3 border text-sm text-[#7A3D2A] focus:outline-none transition-colors duration-200 ${borderCls} ${readOnly ? "cursor-not-allowed opacity-70" : ""} ${className}`}
+      className={`w-full px-4 py-3 border text-sm text-brand-rust focus:outline-none transition-colors duration-200 ${borderCls} ${readOnly ? "cursor-not-allowed opacity-70" : ""} ${className}`}
       {...rest}
     />
   );
@@ -160,10 +160,10 @@ function StyledInput({
 // ── Login prompt banner (shown to guest after submission) ─────────────────────
 function LoginPromptBanner({ router, email, phone }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[#C9A84C]/40 bg-gradient-to-br from-[#FAF3E8] to-[#FDF7F2] p-5 shadow-sm">
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#C9A84C] via-[#BE6E5B] to-[#C9A84C]" />
+    <div className="relative overflow-hidden rounded-xl border border-brand-honey/40 bg-gradient-to-br from-brand-linen to-brand-blush p-5 shadow-sm">
+      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-brand-honey via-brand-terracotta to-brand-honey" />
       <div className="flex items-start gap-4">
-        <div className="flex-shrink-0 w-10 h-10 rounded-full bg-[#C9A84C]/15 border border-[#C9A84C]/30 flex items-center justify-center">
+        <div className="flex-shrink-0 w-10 h-10 rounded-full bg-brand-honey/15 border border-brand-honey/30 flex items-center justify-center">
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -175,26 +175,26 @@ function LoginPromptBanner({ router, email, phone }) {
           </svg>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-[#C9A84C] font-semibold mb-1">
+          <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-honey font-semibold mb-1">
             Track Your Inquiry
           </p>
 
-          <p className="font-sans text-sm text-[#574325] leading-relaxed">
+          <p className="font-sans text-sm text-brand-bark leading-relaxed">
             Your inquiry has been submitted! To see replies and track it in your
             dashboard, sign in or create an account, then open{" "}
             <strong>Account Security → Add earlier inquiries</strong>.
           </p>
 
           {email && (
-            <div className="mt-3 bg-white/60 border border-[#C9A84C]/30 rounded-lg px-3 py-2">
-              <p className="font-sans text-xs text-[#574325]">
-                <span className="text-[#a07f61]">Inquiry email: </span>
+            <div className="mt-3 bg-white/60 border border-brand-honey/30 rounded-lg px-3 py-2">
+              <p className="font-sans text-xs text-brand-bark">
+                <span className="text-brand-tan">Inquiry email: </span>
                 <strong>{email}</strong>
               </p>
             </div>
           )}
 
-          <p className="font-sans text-[11px] text-[#a07f61] mt-2 leading-relaxed">
+          <p className="font-sans text-[11px] text-brand-tan mt-2 leading-relaxed">
             We will send a one-time code to this email to confirm it is yours.
             Inquiries are never linked automatically, and your account email
             does not have to match.
@@ -209,7 +209,7 @@ function LoginPromptBanner({ router, email, phone }) {
                 )
               }
               title="Sign In to B2B Dashboard"
-              className="flex-1 py-2.5 px-4 bg-[#6F4E37] text-white font-sans text-xs tracking-[0.2em] uppercase hover:bg-[#574325] transition-colors rounded-lg"
+              className="flex-1 py-2.5 px-4 bg-[#6F4E37] text-white font-sans text-xs tracking-[0.2em] uppercase hover:bg-brand-bark transition-colors rounded-lg"
             >
               Sign In
             </button>
@@ -221,7 +221,7 @@ function LoginPromptBanner({ router, email, phone }) {
                 )
               }
               title="Create Wholesale Account"
-              className="flex-1 py-2.5 px-4 border border-[#C9A84C]/50 text-[#574325] font-sans text-xs tracking-[0.2em] uppercase hover:bg-[#C9A84C]/10 transition-colors rounded-lg"
+              className="flex-1 py-2.5 px-4 border border-brand-honey/50 text-brand-bark font-sans text-xs tracking-[0.2em] uppercase hover:bg-brand-honey/10 transition-colors rounded-lg"
             >
               Create Account
             </button>
@@ -236,8 +236,8 @@ function LoginPromptBanner({ router, email, phone }) {
 
 function LoggedInBanner({ user, router }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[#6F4E37]/20 bg-[#FAF3E8] p-4 mb-6">
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#6F4E37] to-[#C9A84C]" />
+    <div className="relative overflow-hidden rounded-xl border border-[#6F4E37]/20 bg-brand-linen p-4 mb-6">
+      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#6F4E37] to-brand-honey" />
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-full bg-[#6F4E37] flex items-center justify-center flex-shrink-0">
           <span className="font-sans text-white text-xs font-bold">
@@ -245,7 +245,7 @@ function LoggedInBanner({ user, router }) {
           </span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-sans text-xs font-semibold text-[#574325]">
+          <p className="font-sans text-xs font-semibold text-brand-bark">
             Signed in as <span className="text-[#6F4E37]">{user?.name}</span>
           </p>
           <p className="font-sans text-[11px] text-[#70543E]/60">
@@ -253,7 +253,7 @@ function LoggedInBanner({ user, router }) {
             <button
               onClick={() => router.push("/dashboard")}
               title="Go to Wholesale Dashboard"
-              className="text-[#6F4E37] underline hover:text-[#574325] transition-colors"
+              className="text-[#6F4E37] underline hover:text-brand-bark transition-colors"
             >
               dashboard
             </button>
@@ -275,12 +275,12 @@ function LoggedInBanner({ user, router }) {
 function ProductInquiryBanner({ productName }) {
   if (!productName) return null;
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[#BE6E5B]/30 bg-[#FDF1EA] p-4 mb-6">
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#BE6E5B] to-[#7A3D2A]" />
-      <p className="font-sans text-[10px] tracking-[0.3em] uppercase text-[#BE6E5B] font-bold mb-1">
+    <div className="relative overflow-hidden rounded-xl border border-brand-terracotta/30 bg-[#FDF1EA] p-4 mb-6">
+      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-brand-terracotta to-brand-rust" />
+      <p className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-terracotta font-bold mb-1">
         Inquiring About
       </p>
-      <p className="font-display text-lg text-[#7A3D2A] font-bold">
+      <p className="font-display text-lg text-brand-rust font-bold">
         {productName}
       </p>
     </div>
@@ -708,13 +708,13 @@ function ContactPageContent() {
             }}
           />
           <div className="relative z-10 pt-8">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
               Reach Out
             </p>
-            <h1 className="font-display text-4xl md:text-6xl text-[#7A3D2A] font-bold drop-shadow-sm">
+            <h1 className="font-display text-4xl md:text-6xl text-brand-rust font-bold drop-shadow-sm">
               Get In Touch
             </h1>
-            <p className="font-serif italic text-[#7A3D2A] mt-4 text-base md:text-lg max-w-lg mx-auto leading-relaxed">
+            <p className="font-serif italic text-brand-rust mt-4 text-base md:text-lg max-w-lg mx-auto leading-relaxed">
               Our export desk is here to help you finalize bulk requirements,
               custom manufacturing, and global logistics.
             </p>
@@ -722,9 +722,9 @@ function ContactPageContent() {
               aria-hidden="true"
               className="flex items-center justify-center gap-4 mt-8"
             >
-              <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] animate-pulse">✦</span>
-              <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta animate-pulse">✦</span>
+              <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
           </div>
         </header>
@@ -733,23 +733,23 @@ function ContactPageContent() {
           <div className="cg-grid">
             {/* ── Left: Contact info ── */}
             <section aria-labelledby="contact-info-heading">
-              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#BE6E5B] font-bold mb-3">
+              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-terracotta font-bold mb-3">
                 Our Details
               </p>
               <h2
                 id="contact-info-heading"
-                className="font-display text-3xl md:text-4xl text-[#7A3D2A] font-bold mb-4"
+                className="font-display text-3xl md:text-4xl text-brand-rust font-bold mb-4"
               >
                 Let us Connect
               </h2>
-              <p className="font-sans text-sm text-[#a07f61] leading-relaxed">
+              <p className="font-sans text-sm text-brand-tan leading-relaxed">
                 Whether you are looking for wholesale sourcing, a custom
                 manufacturing partner, or international dispatch details — we
                 are ready to assist.
               </p>
               <div
                 aria-hidden="true"
-                className="w-12 h-[2px] bg-[#BE6E5B] mt-6 mb-8"
+                className="w-12 h-[2px] bg-brand-terracotta mt-6 mb-8"
               />
 
               <ul className="flex flex-col gap-3 list-none p-0 m-0">
@@ -765,24 +765,24 @@ function ContactPageContent() {
                     >
                       <div className="cc-icon">{item.icon}</div>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <p className="font-sans text-[9px] tracking-[0.3em] uppercase text-[#BE6E5B] font-bold mb-1">
+                        <p className="font-sans text-[9px] tracking-[0.3em] uppercase text-brand-terracotta font-bold mb-1">
                           {item.label}
                         </p>
                         {item.isAddress ? (
                           <address className="not-italic">
-                            <p className="font-sans text-sm text-[#7A3D2A] font-semibold break-words">
+                            <p className="font-sans text-sm text-brand-rust font-semibold break-words">
                               {item.line1}
                             </p>
-                            <p className="font-sans text-xs text-[#a07f61] mt-0.5">
+                            <p className="font-sans text-xs text-brand-tan mt-0.5">
                               {item.line2}
                             </p>
                           </address>
                         ) : (
                           <>
-                            <p className="font-sans text-sm text-[#7A3D2A] font-semibold break-words">
+                            <p className="font-sans text-sm text-brand-rust font-semibold break-words">
                               {item.line1}
                             </p>
-                            <p className="font-sans text-xs text-[#a07f61] mt-0.5">
+                            <p className="font-sans text-xs text-brand-tan mt-0.5">
                               {item.line2}
                             </p>
                           </>
@@ -790,7 +790,7 @@ function ContactPageContent() {
                       </div>
                       <span
                         aria-hidden="true"
-                        className="text-[#BE6E5B] opacity-40 flex-shrink-0 self-center pl-2 text-lg"
+                        className="text-brand-terracotta opacity-40 flex-shrink-0 self-center pl-2 text-lg"
                       >
                         ›
                       </span>
@@ -801,7 +801,7 @@ function ContactPageContent() {
 
               {/* Map */}
               <div
-                className="mt-6 rounded-xl overflow-hidden border border-[#BE6E5B]/20 shadow-sm"
+                className="mt-6 rounded-xl overflow-hidden border border-brand-terracotta/20 shadow-sm"
                 style={{ height: "220px" }}
               >
                 <iframe
@@ -819,7 +819,7 @@ function ContactPageContent() {
               {/* 24hr guarantee */}
               <aside
                 aria-label="Service Guarantee"
-                className="mt-6 relative overflow-hidden rounded-xl border border-[#BE6E5B]/20 bg-white/50 backdrop-blur-md p-6 text-center shadow-sm"
+                className="mt-6 relative overflow-hidden rounded-xl border border-brand-terracotta/20 bg-white/50 backdrop-blur-md p-6 text-center shadow-sm"
               >
                 <div
                   aria-hidden="true"
@@ -829,14 +829,14 @@ function ContactPageContent() {
                   aria-hidden="true"
                   className="flex items-center justify-center gap-3 mb-3 relative z-10"
                 >
-                  <div className="w-8 h-px bg-[#BE6E5B]" />
-                  <div className="w-1.5 h-1.5 rounded-full bg-[#BE6E5B]" />
-                  <div className="w-8 h-px bg-[#BE6E5B]" />
+                  <div className="w-8 h-px bg-brand-terracotta" />
+                  <div className="w-1.5 h-1.5 rounded-full bg-brand-terracotta" />
+                  <div className="w-8 h-px bg-brand-terracotta" />
                 </div>
-                <p className="font-display text-lg text-[#7A3D2A] font-bold mb-1 relative z-10">
+                <p className="font-display text-lg text-brand-rust font-bold mb-1 relative z-10">
                   24-48 Hour Response Guarantee
                 </p>
-                <p className="font-sans text-xs text-[#a07f61] leading-relaxed relative z-10">
+                <p className="font-sans text-xs text-brand-tan leading-relaxed relative z-10">
                   We respond to every wholesale inquiry within 24-48 business
                   hours.
                 </p>
@@ -846,24 +846,24 @@ function ContactPageContent() {
             {/* ── Right: Inquiry form ── */}
             <section
               aria-labelledby="inquiry-form-heading"
-              className="bg-white/70 backdrop-blur-md border border-[#BE6E5B]/20 rounded-xl shadow-sm p-8 md:p-10"
+              className="bg-white/70 backdrop-blur-md border border-brand-terracotta/20 rounded-xl shadow-sm p-8 md:p-10"
             >
-              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#BE6E5B] font-bold mb-3">
+              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-terracotta font-bold mb-3">
                 Trade Inquiry
               </p>
               <h2
                 id="inquiry-form-heading"
-                className="font-display text-3xl md:text-4xl text-[#7A3D2A] font-bold mb-4"
+                className="font-display text-3xl md:text-4xl text-brand-rust font-bold mb-4"
               >
                 Send Your Bulk Inquiry
               </h2>
-              <p className="font-sans text-sm text-[#a07f61] leading-relaxed">
+              <p className="font-sans text-sm text-brand-tan leading-relaxed">
                 Fill in the form below and our export team will get back to you
                 with custom pricing and availability.
               </p>
               <div
                 aria-hidden="true"
-                className="w-12 h-[2px] bg-[#BE6E5B] mt-6 mb-6"
+                className="w-12 h-[2px] bg-brand-terracotta mt-6 mb-6"
               />
 
               {/*  NEW: Product context banner — only shows when arriving via ?inquiry= */}
@@ -897,7 +897,7 @@ function ContactPageContent() {
                 <div>
                   <label
                     htmlFor="name"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Full Name *
                   </label>
@@ -926,7 +926,7 @@ function ContactPageContent() {
                 <div>
                   <label
                     htmlFor="email"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Email Address *
                   </label>
@@ -950,7 +950,7 @@ function ContactPageContent() {
                     }
                   />
                   {isAuthenticated && (
-                    <p className="text-[10px] tracking-wider text-[#a07f61] mt-1">
+                    <p className="text-[10px] tracking-wider text-brand-tan mt-1">
                       Using your registered account email. Replies will appear
                       in your dashboard.
                     </p>
@@ -963,7 +963,7 @@ function ContactPageContent() {
                   <div>
                     <label
                       htmlFor="whatsapp"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       WhatsApp Number
                     </label>
@@ -982,14 +982,14 @@ function ContactPageContent() {
                       onDetect={handleWhatsappDetect}
                       error={!!fieldErrors.whatsapp}
                       readOnly={phoneLocked}
-                      className="flex items-stretch w-full border text-sm transition-colors duration-200 border-[#a07f61]/30 focus-within:border-[#BE6E5B] bg-[#f8f4ec]"
-                      textClassName="text-[#7A3D2A]"
+                      className="flex items-stretch w-full border text-sm transition-colors duration-200 border-brand-tan/30 focus-within:border-brand-terracotta bg-[#f8f4ec]"
+                      textClassName="text-brand-rust"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="country"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       Country
                     </label>
@@ -1008,7 +1008,7 @@ function ContactPageContent() {
                         value={formData.country}
                         onChange={handleCountryPick}
                         error={!!fieldErrors.country}
-                        className="w-full px-4 py-3 border text-sm text-[#7A3D2A] border-[#a07f61]/30 bg-[#f8f4ec] focus:outline-none focus:border-[#BE6E5B] transition-colors duration-200"
+                        className="w-full px-4 py-3 border text-sm text-brand-rust border-brand-tan/30 bg-[#f8f4ec] focus:outline-none focus:border-brand-terracotta transition-colors duration-200"
                         placeholder="Select country"
                       />
                     )}
@@ -1033,7 +1033,7 @@ function ContactPageContent() {
                   <div>
                     <label
                       htmlFor="companyName"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       Company Name
                     </label>
@@ -1048,7 +1048,7 @@ function ContactPageContent() {
                   <div>
                     <label
                       htmlFor="productCategory"
-                      className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                      className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                     >
                       Product Category
                     </label>
@@ -1066,7 +1066,7 @@ function ContactPageContent() {
                 <div>
                   <label
                     htmlFor="state"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     State
                   </label>
@@ -1089,10 +1089,10 @@ function ContactPageContent() {
                 <div>
                   <label
                     htmlFor="quantity"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Estimated Quantity{" "}
-                    <span className="text-[#BE6E5B]">
+                    <span className="text-brand-terracotta">
                       (Min. 10 Pieces / 2 Sets)
                     </span>
                   </label>
@@ -1121,7 +1121,7 @@ function ContactPageContent() {
                     message={fieldErrors.quantity}
                   />
                   {!fieldErrors.quantity && (
-                    <p className="font-sans text-[11px] text-[#a07f61] mt-1.5">
+                    <p className="font-sans text-[11px] text-brand-tan mt-1.5">
                       Minimum wholesale order is 10 Pieces (2 Sets).{" "}
                     </p>
                   )}
@@ -1131,7 +1131,7 @@ function ContactPageContent() {
                 <div>
                   <label
                     htmlFor="message"
-                    className="block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2"
+                    className="block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2"
                   >
                     Your Message *
                   </label>
@@ -1147,12 +1147,12 @@ function ContactPageContent() {
                       fieldErrors.message ? "error-message" : undefined
                     }
                     rows={5}
-                    className={`w-full px-4 py-3 border text-sm text-[#7A3D2A] focus:outline-none transition-colors duration-200 resize-none ${
+                    className={`w-full px-4 py-3 border text-sm text-brand-rust focus:outline-none transition-colors duration-200 resize-none ${
                       fieldErrors.message
                         ? "border-red-400 bg-red-50/30"
                         : touchedFields.message && formData.message.trim()
                           ? "border-green-400 bg-green-50/20"
-                          : "border-[#a07f61]/30 bg-[#f8f4ec] focus:border-[#BE6E5B]"
+                          : "border-brand-tan/30 bg-[#f8f4ec] focus:border-brand-terracotta"
                     }`}
                     placeholder="Describe your requirements, preferred fabrics, delivery timeline, etc."
                   />
@@ -1168,7 +1168,7 @@ function ContactPageContent() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-4 mt-4 bg-[#7A3D2A] text-white text-[11px] font-bold tracking-[0.25em] uppercase hover:bg-[#5C2E1F] hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full py-4 mt-4 bg-brand-rust text-white text-[11px] font-bold tracking-[0.25em] uppercase hover:bg-[#5C2E1F] hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {loading ? "Sending..." : "Submit Inquiry"}
                 </button>

@@ -276,8 +276,8 @@ export const fetchProductBySlug = (slug) =>
   api.get(`/products/${slug}`).then((r) => r.data);
 export const fetchProductCategories = () =>
   api.get("/products/categories").then((r) => r.data);
-export const checkProductsAvailability = (ids) =>
-  api.post("/products/check-availability", { ids }).then((r) => r.data);
+export const checkProductsAvailability = (ids, token) =>
+  api.post("/products/check-availability", { ids }, token ? withAuth(token) : {}).then((r) => r.data);
 
 export const fetchAdminProducts = (token, params = {}) =>
   api
@@ -373,8 +373,8 @@ export const removeFromWishlist = (token, productId) =>
   api.delete(`/wishlist/${productId}`, withAuth(token)).then((r) => r.data);
 export const syncCartLines = (token, items) =>
   api.post("/cart/sync", { items }, withAuth(token)).then((r) => r.data);
-export const fetchOrderByLink = (linkToken) =>
-  api.get(`/orders/view/${encodeURIComponent(linkToken)}`).then((r) => r.data);
+export const fetchOrderByLink = (linkToken, token) =>
+  api.get(`/orders/view/${encodeURIComponent(linkToken)}`, token ? withAuth(token) : {}).then((r) => r.data);
 export const downloadInventoryExport = (token) =>
   api
     .get("/inventory/export", {

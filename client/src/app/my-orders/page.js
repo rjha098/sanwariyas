@@ -131,6 +131,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
   const items = order.items || [];
   const shown = items.slice(0, 4);
   const extra = items.length - shown.length;
+  const waiting = order.status === "pending" && order.paymentStatus === "paid";
   const stepIndex = STEPS.indexOf(order.status);
   const cancelled = order.status === "cancelled";
   const unpaid = !cancelled && order.paymentStatus !== "paid";
@@ -146,7 +147,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
         </div>
         <div className="mo-card__badges">
           <span className={`mo-badge mo-badge--${order.status}`}>
-            {STATUS_LABELS[order.status] || order.status}
+            {waiting ? "Awaiting admin confirmation" : STATUS_LABELS[order.status] || order.status}
           </span>
           <span className={`mo-badge mo-badge--pay-${pay.tone}`}>
             {pay.label}
@@ -362,6 +363,7 @@ export default function MyOrdersPage() {
   const [status, setStatus] = useState("all");
   const [payment, setPayment] = useState("all");
   const [range, setRange] = useState("all");
+const [now] = useState(() => Date.now());
   const [sort, setSort] = useState("newest");
   const [visible, setVisible] = useState(PAGE_SIZE);
 
@@ -403,7 +405,7 @@ export default function MyOrdersPage() {
         (o) => o.status !== "cancelled" && o.paymentStatus !== "paid",
       ).length,
       inProgress: orders.filter((o) =>
-        ["confirmed", "processing", "shipped"].includes(o.status),
+        (["confirmed", "processing", "shipped"].includes(o.status) || (o.status === "pending" && o.paymentStatus === "paid")),
       ).length,
       delivered: orders.filter((o) => o.status === "delivered").length,
     }),
@@ -415,12 +417,12 @@ export default function MyOrdersPage() {
     orders.forEach((o) => {
       counts[o.status] = (counts[o.status] || 0) + 1;
     });
-    return counts;
+    return counts;  
   }, [orders]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const cutoff = range === "all" ? 0 : Date.now() - Number(range) * 86400000;
+    const cutoff = range === "all" ? 0 : now - Number(range) * 86400000;
     const list = orders.filter((o) => {
       if (status !== "all" && o.status !== status) return false;
       if (payment !== "all" && (o.paymentStatus || "pending") !== payment)
@@ -447,7 +449,7 @@ export default function MyOrdersPage() {
       return new Date(b.createdAt) - new Date(a.createdAt);
     });
     return list;
-  }, [orders, query, status, payment, range, sort]);
+  }, [orders, query, status, payment, range, sort, now]);
 
   const hasFilters =
     query.trim() !== "" ||

@@ -314,7 +314,22 @@ describe("overselling and duplicate deductions", () => {
       },
     );
     expect(await sets(p)).toBe(7);
-    expect(await expireStaleUnpaidOrders(48)).toBe(1);
+    // Exercise the legacy hold under the same isolated gate as the recovery suite.
+    expect(process.env.NODE_ENV).toBe("test");
+    expect(mongoose.connection.host).toBe("127.0.0.1");
+    expect(mongoose.connection.name).toBe("test");
+    const previous = process.env.STOCK_RECOVERY_TEST_ENABLED;
+    try {
+      process.env.STOCK_RECOVERY_TEST_ENABLED = "0";
+      expect(await expireStaleUnpaidOrders(48)).toBe(0);
+      expect(await sets(p)).toBe(7);
+      process.env.STOCK_RECOVERY_TEST_ENABLED = "1";
+      expect(await expireStaleUnpaidOrders(48)).toBe(1);
+      expect(await expireStaleUnpaidOrders(48)).toBe(0);
+    } finally {
+      if (previous === undefined) delete process.env.STOCK_RECOVERY_TEST_ENABLED;
+      else process.env.STOCK_RECOVERY_TEST_ENABLED = previous;
+    }
     expect(await sets(p)).toBe(10);
     expect((await Order.findById(o._id)).status).toBe("cancelled");
     await assertConsistent(p);

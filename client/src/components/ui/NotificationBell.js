@@ -4,7 +4,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import api, {
+import {
   fetchUnreadCount,
   fetchNotifications,
   markNotificationsRead,
@@ -66,14 +66,6 @@ export default function NotificationBell({ showMuteToggle = false }) {
   const loadNotifications = async () => {
     if (!token) return;
     try {
-      api
-        .post(
-          "/auth/heartbeat",
-          {},
-          { headers: { Authorization: `Bearer ${token}` } },
-        )
-        .catch(() => {});
-
       const countRes = await fetchUnreadCount(token);
       const newCount = countRes.count || 0;
       //  Play Sound ONLY if new notification comes and NOT muted
@@ -126,14 +118,6 @@ export default function NotificationBell({ showMuteToggle = false }) {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         handleSetOffline();
-      } else {
-        api
-          .post(
-            "/auth/heartbeat",
-            {},
-            { headers: { Authorization: `Bearer ${token}` } },
-          )
-          .catch(() => {});
       }
     };
 
@@ -207,9 +191,34 @@ export default function NotificationBell({ showMuteToggle = false }) {
         <button
           onClick={toggleMute}
           title={isMuted ? "Unmute Notifications" : "Mute Notifications"}
-          className="text-[#A67C52] hover:text-[#7A3D2A] transition-colors p-1"
+          className="text-[#A67C52] hover:text-brand-rust transition-colors p-1"
         >
-          {isMuted ? "🔇" : "🔊"}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+            {isMuted ? (
+              <>
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </>
+            ) : (
+              <>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </>
+            )}
+          </svg>
         </button>
       )}
 
@@ -247,8 +256,8 @@ export default function NotificationBell({ showMuteToggle = false }) {
 
       {open && (
         <div className="absolute right-0 top-10 mt-3 w-80 bg-white border shadow-xl rounded-lg z-50 max-h-96 overflow-y-auto">
-          <div className="p-3 border-b flex justify-between items-center bg-[#FAF3E8]/30">
-            <span className="font-semibold text-sm text-[#574325]">
+          <div className="p-3 border-b flex justify-between items-center bg-brand-linen/30">
+            <span className="font-semibold text-sm text-brand-bark">
               Notifications
             </span>
             {notifications.length > 0 && (
@@ -278,9 +287,9 @@ export default function NotificationBell({ showMuteToggle = false }) {
                   onClick={() => handleNotificationClick(n)}
                   className={`p-3 border-b transition-colors ${
                     n.link
-                      ? "cursor-pointer hover:bg-[#FAF3E8]"
+                      ? "cursor-pointer hover:bg-brand-linen"
                       : "hover:bg-gray-50"
-                  } ${!n.isRead ? "bg-[#FEF9F0] border-l-4 border-l-[#C9A84C]" : ""}`}
+                  } ${!n.isRead ? "bg-[#FEF9F0] border-l-4 border-l-brand-honey" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1">
@@ -298,7 +307,7 @@ export default function NotificationBell({ showMuteToggle = false }) {
                       </p>
                     </div>
                     {n.link && (
-                      <span className="text-[#C9A84C] text-xs mt-1">→</span>
+                      <span className="text-brand-honey text-xs mt-1">→</span>
                     )}
                   </div>
                 </li>

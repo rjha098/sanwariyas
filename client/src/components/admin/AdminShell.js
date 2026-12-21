@@ -131,7 +131,7 @@ export default function AdminShell({ children }) {
 
   return (
     <AdminDashboardContext.Provider value={contextValue}>
-      <div className="flex min-h-screen bg-[#FAF7F0] font-sans">
+      <div className="flex min-h-screen bg-brand-cream font-sans">
         <ConfirmDialog
           open={showLogoutConfirm}
           title="Log out?"
@@ -160,7 +160,7 @@ export default function AdminShell({ children }) {
         {/* ── LEFT SIDEBAR ── */}
         <aside
           className={`
-            bg-[#EBDCCB] border-r border-[#C6A56B]/20 text-[#392A21] flex flex-col transform transition-all duration-300 ease-in-out shadow-2xl lg:shadow-none z-40
+            bg-[#EBDCCB] border-r border-brand-gold/20 text-brand-african flex flex-col transform transition-all duration-300 ease-in-out shadow-2xl lg:shadow-none z-40
             fixed inset-y-0 left-0
             lg:sticky lg:self-start lg:top-0 lg:h-screen
             ${sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64 lg:translate-x-0"}
@@ -168,13 +168,13 @@ export default function AdminShell({ children }) {
           `}
         >
           <div className="w-64 flex flex-col h-full overflow-hidden">
-            <div className="shrink-0 flex items-center justify-between p-6 border-b border-[#C6A56B]/15">
-              <h1 className="text-xl font-display font-bold tracking-widest text-[#392A21]">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-brand-gold/15">
+              <h1 className="text-xl font-display font-bold tracking-widest text-brand-african">
                 SANWARIYAS
               </h1>
               <button
                 onClick={() => setSidebarOpen(false)}
-                className="lg:hidden text-[#392A21]/70 hover:text-[#392A21]"
+                className="lg:hidden text-brand-african/70 hover:text-brand-african"
               >
                 <svg
                   className="w-6 h-6"
@@ -192,11 +192,11 @@ export default function AdminShell({ children }) {
               </button>
             </div>
 
-            <div className="shrink-0 px-6 py-6 border-b border-[#C6A56B]/15">
-              <p className="text-[15px] font-bold tracking-wide text-[#392A21]">
+            <div className="shrink-0 px-6 py-6 border-b border-brand-gold/15">
+              <p className="text-[15px] font-bold tracking-wide text-brand-african">
                 {user?.name || "Admin User"}
               </p>
-              <p className="text-xs text-[#76543E] mt-1 font-bold tracking-wider uppercase">
+              <p className="text-xs text-brand-coffee mt-1 font-bold tracking-wider uppercase">
                 Role: {user?.role || "admin"}
               </p>
             </div>
@@ -215,8 +215,8 @@ export default function AdminShell({ children }) {
                     aria-current={isActive ? "page" : undefined}
                     className={`flex items-center gap-3 w-full text-left px-6 py-3.5 text-sm font-bold transition-all duration-200 border-l-4 ${
                       isActive
-                        ? "bg-[#FAF7F0] border-[#C6A56B] text-[#392A21] shadow-sm"
-                        : "border-transparent text-[#392A21]/80 hover:bg-[#FAF7F0]/50 hover:text-[#392A21]"
+                        ? "bg-brand-cream border-brand-gold text-brand-african shadow-sm"
+                        : "border-transparent text-brand-african/80 hover:bg-brand-cream/50 hover:text-brand-african"
                     }`}
                   >
                     <svg
@@ -238,10 +238,10 @@ export default function AdminShell({ children }) {
               })}
             </nav>
 
-            <div className="shrink-0 p-6 pb-8 border-t border-[#C6A56B]/10">
+            <div className="shrink-0 p-6 pb-8 border-t border-brand-gold/10">
               <button
                 onClick={handleLogout}
-                className="w-full px-6 py-2.5 text-sm font-bold text-[#392A21] border border-[#76543E]/30 rounded-lg hover:bg-[#392A21] hover:text-[#FAF7F0] transition-colors shadow-sm"
+                className="w-full px-6 py-2.5 text-sm font-bold text-brand-african border border-brand-coffee/30 rounded-lg hover:bg-brand-african hover:text-brand-cream transition-colors shadow-sm"
               >
                 Sign Out
               </button>
@@ -250,12 +250,12 @@ export default function AdminShell({ children }) {
         </aside>
 
         {/* ── RIGHT MAIN CONTENT AREA ── */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[#FAF7F0]">
-          <header className="bg-white border-b border-[#C6A56B]/15 flex items-center justify-between px-4 sm:px-8 py-4 shrink-0 shadow-sm z-30 sticky top-0">
+        <div className="flex-1 flex flex-col min-w-0 bg-brand-cream">
+          <header className="bg-white border-b border-brand-gold/15 flex items-center justify-between px-4 sm:px-8 py-4 shrink-0 shadow-sm z-30 sticky top-0">
             <div className="flex items-center gap-4">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="lg:hidden text-[#392A21] hover:bg-[#76543E]/10 p-1.5 rounded-lg focus:outline-none transition-colors"
+                className="lg:hidden text-brand-african hover:bg-brand-coffee/10 p-1.5 rounded-lg focus:outline-none transition-colors"
               >
                 <svg
                   className="w-6 h-6"
@@ -274,7 +274,7 @@ export default function AdminShell({ children }) {
 
               <button
                 onClick={() => setDesktopSidebar(!desktopSidebar)}
-                className="hidden lg:block text-[#392A21] hover:bg-[#76543E]/10 p-1.5 rounded-lg focus:outline-none transition-colors"
+                className="hidden lg:block text-brand-african hover:bg-brand-coffee/10 p-1.5 rounded-lg focus:outline-none transition-colors"
               >
                 <svg
                   className="w-6 h-6"
@@ -293,7 +293,7 @@ export default function AdminShell({ children }) {
             </div>
 
             <div className="flex items-center gap-4">
-              <span className="text-xs font-bold text-[#76543E] hidden sm:block tracking-widest uppercase">
+              <span className="text-xs font-bold text-brand-coffee hidden sm:block tracking-widest uppercase">
                 Live Sync: {countdown}s
               </span>
               <NotificationBell showMuteToggle={true} />
@@ -302,7 +302,7 @@ export default function AdminShell({ children }) {
 
           <main className="flex-1 p-4 sm:p-8" id="main-content">
             <div className="mb-6 sm:mb-8">
-              <h2 className="text-3xl font-display font-bold text-[#392A21] tracking-wide">
+              <h2 className="text-3xl font-display font-bold text-brand-african tracking-wide">
                 {activeItem.title}
               </h2>
             </div>

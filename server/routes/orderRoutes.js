@@ -12,7 +12,7 @@ import {
   viewOrderByLink,
 } from "../controllers/orderController.js";
 import rateLimit from "express-rate-limit";
-import { requireAuth, requireStaff } from "../utils/authUtils.js";
+import { requireAuth, requireStaff, optionalAuth } from "../utils/authUtils.js";
 
 const router = express.Router();
 
@@ -35,7 +35,7 @@ const viewLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
-router.get("/view/:token", viewLimiter, viewOrderByLink);
+router.get("/view/:token", viewLimiter, optionalAuth, viewOrderByLink);
 router.get("/my-orders", requireAuth, getMyOrders);
 
 // Admin routes (must come before /:id to avoid path collision)

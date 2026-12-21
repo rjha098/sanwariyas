@@ -31,8 +31,8 @@ const priority = {
 };
 
 const actionStyle =
-  "min-h-10 rounded-lg border border-[#C6A56B]/30 px-3 text-xs font-medium disabled:opacity-40";
-const box = "min-w-0 rounded-xl border border-[#C6A56B]/20 bg-[#FAF7F0] p-4";
+  "min-h-10 rounded-lg border border-brand-gold/30 px-3 text-xs font-medium disabled:opacity-40";
+const box = "min-w-0 rounded-xl border border-brand-gold/20 bg-brand-cream p-4";
 const number = (n) => n.toLocaleString("en-IN");
 
 function Results({ rows, caption }) {
@@ -62,7 +62,7 @@ function Results({ rows, caption }) {
           type="search"
           aria-label={`Search ${caption}`}
           placeholder="Search SKU, row or message"
-          className="min-h-10 w-full rounded-lg border border-[#C6A56B]/30 bg-white px-3 text-sm sm:w-64"
+          className="min-h-10 w-full rounded-lg border border-brand-gold/30 bg-white px-3 text-sm sm:w-64"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -70,10 +70,10 @@ function Results({ rows, caption }) {
           }}
         />
       </div>
-      <div className="max-h-96 overflow-auto rounded-lg border border-[#C6A56B]/20">
+      <div className="max-h-96 overflow-auto rounded-lg border border-brand-gold/20">
         <table className="w-full text-left text-xs leading-5">
           <caption className="sr-only">{caption}</caption>
-          <thead className="sticky top-0 bg-[#FAF7F0] text-[#76543E]">
+          <thead className="sticky top-0 bg-brand-cream text-brand-coffee">
             <tr>
               <th scope="col" className="p-3">
                 Row / SKU
@@ -90,7 +90,7 @@ function Results({ rows, caption }) {
             {filtered.slice(start, start + pageSize).map((r) => (
               <tr
                 key={r.key}
-                className="border-t border-[#C6A56B]/15 align-top [overflow-wrap:anywhere]"
+                className="border-t border-brand-gold/15 align-top [overflow-wrap:anywhere]"
               >
                 <td className="p-3">
                   {r.row}
@@ -249,7 +249,7 @@ export function ImportPreview({ plan, summary }) {
           unchanged · {summary.rejected} rejected · {summary.conflicts}{" "}
           conflicts · {summary.warnings} warnings
         </p>
-        <p className="text-xs leading-5 text-[#76543E]">
+        <p className="text-xs leading-5 text-brand-coffee">
           Projected totals for {number(totals.products)} eligible and unchanged
           products · {number(totals.sets)} sets · {number(totals.pieces)} pieces
           · {number(totals.colourRows)} colour rows ·{" "}
@@ -276,7 +276,7 @@ export function ImportPreview({ plan, summary }) {
             {stock.add} new · {stock.update} updated · {stock.preserve}{" "}
             preserved
           </p>
-          <p className="mt-1 text-xs leading-5 text-[#76543E]">
+          <p className="mt-1 text-xs leading-5 text-brand-coffee">
             {summary.omitted} colour/set entries outside the file stay
             unchanged. {summary.conflicts} SKUs skipped for conflicts.
           </p>
@@ -287,7 +287,7 @@ export function ImportPreview({ plan, summary }) {
             {images.add} added · {images.replace} replaced · {images.preserve}{" "}
             preserved
           </p>
-          <p className="mt-1 text-xs leading-5 text-[#76543E]">
+          <p className="mt-1 text-xs leading-5 text-brand-coffee">
             Counts refer to colour galleries. Blank image cells keep existing
             photos.
           </p>
@@ -307,7 +307,7 @@ export function ImportPreview({ plan, summary }) {
             key={id}
             type="button"
             aria-pressed={view === id}
-            className={`${actionStyle} ${view === id ? "bg-[#392A21] text-white" : ""}`}
+            className={`${actionStyle} ${view === id ? "bg-brand-african text-white" : ""}`}
             onClick={() => setView(id)}
           >
             {name}
@@ -380,13 +380,13 @@ export function ImportProgress({ job }) {
           aria-label="SKUs processed"
           max={total || 1}
           value={done}
-          className="block h-2 w-full accent-[#76543E]"
+          className="block h-2 w-full accent-brand-coffee"
         />
         <p>
           {counts.completed} completed · {counts.failed} failed ·{" "}
           {counts.skipped} skipped · {counts.remaining} remaining
         </p>
-        <p className="text-xs text-[#76543E]">
+        <p className="text-xs text-brand-coffee">
           {undo ? "Original import" : "Images"} · {job.processed} processed ·{" "}
           {job.uploaded} uploaded
         </p>

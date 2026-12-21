@@ -19,13 +19,13 @@ import {
 } from "./CombinedImportReport";
 
 const button =
-  "min-h-11 rounded-lg border border-[#76543E] px-4 py-2 text-sm font-medium disabled:opacity-50";
-const primary = button + " bg-[#392A21] text-white";
+  "min-h-11 rounded-lg border border-brand-coffee px-4 py-2 text-sm font-medium disabled:opacity-50";
+const primary = button + " bg-brand-african text-white";
 const link =
   "text-sm font-medium underline underline-offset-4 disabled:opacity-50";
 const input =
-  "block min-h-11 w-full min-w-0 rounded-lg border border-[#C6A56B]/30 bg-[#FAF7F0] px-3 py-2 text-sm";
-const text = "text-xs leading-5 text-[#76543E]";
+  "block min-h-11 w-full min-w-0 rounded-lg border border-brand-gold/30 bg-brand-cream px-3 py-2 text-sm";
+const text = "text-xs leading-5 text-brand-coffee";
 
 function message(error) {
   if (error.response?.status === 413)
@@ -245,14 +245,14 @@ function FileCheck({ token, track }) {
           ].map(([field, label, hint]) => (
             <label
               key={field}
-              className="flex items-start gap-3 rounded-xl border border-[#C6A56B]/30 p-3"
+              className="flex items-start gap-3 rounded-xl border border-brand-gold/30 p-3"
             >
               <input
                 type="checkbox"
                 aria-label={label}
                 checked={options[field]}
                 disabled={options.mode !== "update"}
-                className="mt-1 h-4 w-4 shrink-0 accent-[#76543E]"
+                className="mt-1 h-4 w-4 shrink-0 accent-brand-coffee"
                 onChange={(e) => changeOption(field, e.target.checked)}
               />
               <span>
@@ -318,7 +318,7 @@ function FileCheck({ token, track }) {
         </p>
       )}
       {note && <p role="status">{note}</p>}
-      <details className="border-t border-[#C6A56B]/20 pt-3">
+      <details className="border-t border-brand-gold/20 pt-3">
         <summary className="cursor-pointer font-medium">
           Find a job or clear expired files
         </summary>
@@ -466,7 +466,7 @@ export default function CombinedImportPanel({ token, onImported }) {
   return (
     <section
       aria-label="Combined import"
-      className="min-w-0 rounded-2xl border border-[#C6A56B]/20 bg-white/70"
+      className="min-w-0 rounded-2xl border border-brand-gold/20 bg-white/70"
     >
       <button
         type="button"
@@ -476,22 +476,22 @@ export default function CombinedImportPanel({ token, onImported }) {
         className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
       >
         <span>
-          <span className="block font-display text-xl text-[#392A21]">
+          <span className="block font-display text-xl text-brand-african">
             Combined Import
           </span>
-          <span className="mt-0.5 block font-sans text-xs text-[#76543E]">
+          <span className="mt-0.5 block font-sans text-xs text-brand-coffee">
             Products, colour stock and images · Excel + ZIP
             {tracker.job?.status === "running" && " · Job in progress"}
           </span>
         </span>
-        <span aria-hidden="true" className="text-[#76543E]">
+        <span aria-hidden="true" className="text-brand-coffee">
           {open ? "−" : "+"}
         </span>
       </button>
       <div
         id="combined-import-body"
         hidden={!open}
-        className="min-w-0 border-t border-[#C6A56B]/15 p-4 font-sans text-sm leading-6 text-[#392A21] sm:p-5"
+        className="min-w-0 border-t border-brand-gold/15 p-4 font-sans text-sm leading-6 text-brand-african sm:p-5"
       >
         {tracker.jobId ? (
           <JobView

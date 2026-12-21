@@ -201,9 +201,8 @@ describe("admin shipping management", () => {
         .status,
     ).toBe(400);
     const ok = await call("PUT", `/admin/rates/${de._id}`, admin(), {
-      mode: "rate",
-      active: true,
-      perPieceCharge: 245.75,
+      mode: "quote", active: true, currency: "EUR", incrementKg: 0.5,
+      perKgCharge: 245.75, volumetricDivisor: 5000,
     });
     expect(ok.status).toBe(200);
     expect((await ok.json()).rate).toMatchObject({
@@ -219,7 +218,7 @@ describe("admin shipping management", () => {
     });
     expect(log.before.active).toBe(false);
     expect(log.after.active).toBe(true);
-    expect(log.after.perPieceCharge).toBe(245.75);
+    expect(log.after.perKgCharge).toBe(245.75);
     expect(
       await AuditLog.countDocuments({ action: "shipping.settings_changed" }),
     ).toBe(1);
@@ -234,8 +233,12 @@ describe("manual quote through the HTTP API", () => {
     const p = await mkProduct();
     const items = [{ productId: String(p._id), pieces: 10 }];
 
+    const checkoutId = crypto.randomUUID();
+    const binding = { checkoutId, shippingAddressId: c.addrId };
+    await ShippingRate.create({ scope: "international", name: "Germany", key: "germany",
+      mode: "quote", active: true, currency: "EUR", perKgCharge: 10, incrementKg: 0.5, volumetricDivisor: 5000 });
     const r1 = await call("POST", "/quotes", c.headers, {
-      shippingAddressId: c.addrId,
+      ...binding,
       items,
       note: "DHL please",
     });
@@ -244,7 +247,7 @@ describe("manual quote through the HTTP API", () => {
     expect(q).toMatchObject({ status: "requested", totalPieces: 10 });
     expect(q.created).toBeUndefined();
     const r2 = await call("POST", "/quotes", c.headers, {
-      shippingAddressId: c.addrId,
+      ...binding,
       items,
     });
     expect((await r2.json()).quote._id).toBe(q._id);
@@ -273,10 +276,14 @@ describe("manual quote through the HTTP API", () => {
       ).status,
     ).toBe(400);
 
+    const parcel = { revision: q.revision, actualKg: 4, lengthCm: 35, widthCm: 50, heightCm: 20 };
+    const { preview: reviewed } = await (await call("POST", "/admin/quotes/" + q._id + "/respond",
+      admin(), { ...parcel, preview: true })).json();
+    expect(reviewed).toMatchObject({ volumetricKg: 7, chargeableKg: 7, amount: 70 });
     expect(
       (
         await call("POST", `/admin/quotes/${q._id}/respond`, admin(), {
-          amount: 70,
+          ...parcel, reviewed, amount: 70,
           currency: "EUR",
         })
       ).status,
@@ -286,17 +293,19 @@ describe("manual quote through the HTTP API", () => {
       `/admin/quotes/${q._id}/respond`,
       admin(),
       {
-        amount: 70,
+        ...parcel, reviewed, amount: 70,
         currency: "EUR",
         amountInr: 6500,
         estimatedDays: "8-10 days",
       },
     );
     expect(priced.status).toBe(200);
+    expect((await call("POST", "/admin/quotes/" + q._id + "/respond", admin(),
+      { ...parcel, reviewed, amountInr: 6500 })).status).toBe(409);
     expect(
       await Notification.countDocuments({
         recipientId: new mongoose.Types.ObjectId(c.id),
-        title: "Your shipping quote is ready",
+        title: "Your shipping quote is ready.", link: "/checkout?shippingQuote=" + q._id,
       }),
     ).toBe(1);
     expect(
@@ -317,7 +326,7 @@ describe("manual quote through the HTTP API", () => {
     const user = new mongoose.Types.ObjectId(c.id);
     const preview = await quoteOrder(items, address, {
       userId: user,
-      shippingQuoteId: q._id,
+      ...binding, shippingQuoteId: q._id,
     });
     expect(preview.shipping).toMatchObject({
       method: "quote",
@@ -329,7 +338,7 @@ describe("manual quote through the HTTP API", () => {
       { name: "C", email: "c@x.com", phone: "", company: "" },
       items,
       address,
-      { shippingQuoteId: q._id },
+      { ...binding, shippingQuoteId: q._id },
     );
     expect(order.totalAmount).toBe(preview.totalAmount);
     expect(order.shipping).toMatchObject({

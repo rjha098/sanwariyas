@@ -417,7 +417,7 @@ for (const replica of [false, true]) {
       } finally { await worker.stop(); }
       await pay(f);
       const row = await f.read(), p = await f.product();
-      assert.deepEqual([row.status, row.stockDeducted, row.setStockReserved], ["confirmed", true, false]);
+      assert.deepEqual([row.status, row.stockDeducted, row.setStockReserved], ["pending", true, false]);
       assert.deepEqual([p.stock, p.stockReceipt, (await f.product(f.b)).stock], [16, undefined, 7]);
       assert.equal((await f.sold()).length, 3);
       assert.equal((await f.moves()).length, 2);
@@ -439,7 +439,7 @@ for (const replica of [false, true]) {
       const second = (await f.moves(f.b))[0];
       await Move.collection.updateOne({ _id: second._id }, { $inc: { before: 1, after: 1 } });
       await assert.rejects(cancelPaid(f), { statusCode: 503 });
-      assert.equal((await f.read()).status, "confirmed");
+      assert.equal((await f.read()).status, "pending");
       assert.equal((await paidMoves(f)).length, 0);
       assert.deepEqual([(await f.product()).stock, (await f.product(f.b)).stock], [20, 20]);
     });
@@ -473,7 +473,7 @@ for (const replica of [false, true]) {
       } finally { await worker.stop(); }
       const o = await f.read();
       assert.ok(o.stockDeducted && o.stockRecoveryId.equals(f.hold._id));
-      assert.equal(o.status, "confirmed");
+      assert.equal(o.status, "pending");
       assert.equal((await pay(f)).stockRecoveryId, undefined);
       assert.deepEqual(await f.product(), a);
       assert.deepEqual(await f.product(f.b), b);
@@ -518,7 +518,7 @@ for (const replica of [false, true]) {
         assert.equal((await worker.run()).done, 1);
       } finally { await worker.stop(); }
       await pay(f);
-      assert.equal((await f.read()).status, "confirmed");
+      assert.equal((await f.read()).status, "pending");
       assert.deepEqual(await f.product(), a);
       assert.equal((await sale()).lines[1].skipReason, "untracked");
       assert.equal(await Move.collection.countDocuments({ product: f.b, type: "order_sale" }), 1);
@@ -547,7 +547,7 @@ for (const replica of [false, true]) {
       await assert.rejects(cancelPaid(f), { statusCode: 503 });
       await Order.collection.updateOne(f.key, { $unset: { setReservation: 1 } });
       await assert.rejects(cancelPaid(f), { statusCode: 503 });
-      assert.equal((await f.read()).status, "confirmed");
+      assert.equal((await f.read()).status, "pending");
       assert.equal((await paidMoves(f)).length, 0);
       assert.deepEqual(await f.product(), a);
     });
@@ -584,7 +584,7 @@ for (const replica of [false, true]) {
       } finally { await worker.stop(); }
       const o = await f.read();
       assert.ok(pending.stockRecoveryId?.equals(o.stockRecoveryId));
-      assert.deepEqual([o.status, o.stockDeducted, o.setStockReserved], ["confirmed", true, true]);
+      assert.deepEqual([o.status, o.stockDeducted, o.setStockReserved], ["pending", true, true]);
       assert.deepEqual(o.setReservation, pending.setReservation);
       assert.equal((await pay(f)).stockRecoveryId, undefined);
       assert.deepEqual(await f.product(), a);
@@ -595,7 +595,7 @@ for (const replica of [false, true]) {
       const key = { product: f.b, type: "order_reserve" };
       await Move.collection.updateOne(key, { $inc: { before: 1, after: 1 } });
       await assert.rejects(cancelPaid(f), { statusCode: 503 });
-      assert.equal((await f.read()).status, "confirmed");
+      assert.equal((await f.read()).status, "pending");
       assert.equal((await paidMoves(f)).length, 0);
       await Move.collection.updateOne(key, { $inc: { before: -1, after: -1 } });
       await cancelPaid(f);
@@ -627,7 +627,7 @@ for (const replica of [false, true]) {
         assert.equal((await worker.run()).done, 1);
       } finally { await worker.stop(); }
       assert.deepEqual(await f.product(), stock);
-      assert.equal((await f.read()).status, "confirmed");
+      assert.equal((await f.read()).status, "pending");
     });
 
     it("sets only - a missing pin after selection cannot authorize an automatic close", async () => {
@@ -672,7 +672,7 @@ for (const replica of [false, true]) {
         assert.deepEqual(await f.product(), stock);
         await locks.deleteOne(key);
         assert.equal((await worker.run()).done, 1);
-        assert.equal((await f.read()).status, "confirmed");
+        assert.equal((await f.read()).status, "pending");
         assert.deepEqual(await f.product(), stock);
       } finally { await worker.stop(); await locks.deleteOne(key); }
     });
@@ -709,7 +709,7 @@ for (const replica of [false, true]) {
         assert.equal((await worker.run()).done, 0);
       } finally { await worker.stop(); }
       const saved = await f.read();
-      assert.deepEqual([saved.status, saved.stockDeducted, saved.setStockReserved], ["confirmed", true, true]);
+      assert.deepEqual([saved.status, saved.stockDeducted, saved.setStockReserved], ["pending", true, true]);
       await pay(f);
       const b = await f.product(f.b);
       assert.deepEqual([b.stock, b.stockVersion, b.stockReceipt], [7, 1, undefined]);
@@ -835,7 +835,7 @@ for (const replica of [false, true]) {
         '};',
         'try {',
         '  const o = await markOrderPaid(TARGET, { cfPaymentId: "paid-" + NUMBER });',
-        '  assert.deepEqual([o.orderNumber, o.status, o.stockDeducted], [NUMBER, "confirmed", true]);',
+        '  assert.deepEqual([o.orderNumber, o.status, o.stockDeducted], [NUMBER, "pending", true]);',
         '  assert.equal(o.stockRecoveryId, undefined);',
         '} finally { proto.insertOne = insert; await mongoose.disconnect(); }',
       ].join("\n");
@@ -861,7 +861,7 @@ for (const replica of [false, true]) {
       const error = await waiter;
       if (error) throw Error(error.stderr || error.message);
       const saved = await f.read();
-      assert.equal(saved.status, "confirmed");
+      assert.equal(saved.status, "pending");
       assert.deepEqual(saved.duplicatePaymentIds, []);
       assert.equal((await f.sold()).length, 3);
       assert.deepEqual([(await f.product()).stock, (await f.product(f.b)).stock], [16, 7]);
@@ -890,6 +890,9 @@ for (const replica of [false, true]) {
       assert.equal((await f.sold()).length, 3);
       assert.match(o.adminNotes, /STOCK ALERT/);
       assert.deepEqual([(await f.product()).stock, (await f.product(f.b)).stock], [16, 7]);
+      assert.match(o.paymentIssue, /Stock review/);
+      await assert.rejects(orders.updateOrderStatus(o._id, { status: "confirmed" },
+        { role: "admin", email: "admin@example.test" }), { statusCode: 409 });
       await cancelPaid(f);
       await cancelPaid(f);
       assert.equal((await f.read()).stockRestored, true);
@@ -925,7 +928,7 @@ for (const replica of [false, true]) {
       await pay(f);
       const done = await f.read(), b = await f.product(f.b);
       assert.equal(done.stockDeducted, true);
-      assert.equal(done.status, "confirmed");
+      assert.equal(done.status, "pending");
       assert.deepEqual([b.stock, b.stockVersion, b.stockReceipt], [7, 1, undefined]);
       assert.equal((await f.sale()).status, "done");
       assert.equal((await f.sold()).length, 3);
@@ -1235,7 +1238,7 @@ for (const replica of [false, true]) {
         { $set: { stockReceipt: { recoveryId: id(), movementId: id() } } });
       await assert.rejects(cancelPaid(f), { statusCode: 503 });
       const row = await f.read();
-      assert.equal(row.status, "confirmed");
+      assert.equal(row.status, "pending");
       assert.equal(row.paidReturnKey, undefined);
       assert.equal((await f.product()).stock, 16);
       assert.equal((await f.product(f.b)).stock, 7);
@@ -1620,8 +1623,12 @@ for (const replica of [false, true]) {
       const { changeColourStock, addColour, removeColour } =
         await import("../services/setInventoryService.js");
       const f = await fixture(), c = Product.collection;
+      // The journal already debited one line before these two admin writes.
+      const reserved = (await f.product()).stockVersion;
+      assert.equal(reserved, 1);
       const target = { productId: f.a, setId: "A", colour: "Green" };
       await addColour({ ...target, availableSets: 2 });
+      assert.equal((await f.product()).stockVersion, reserved + 1);
       await c.updateOne({ _id: f.a }, { $set: { colourImages: [
         { colour: "Green", images: ["https://example.invalid/g"] },
         { colour: "Red", images: [] },
@@ -1636,7 +1643,7 @@ for (const replica of [false, true]) {
         return write();
       }, () => assert.rejects(removeColour({ ...target, confirm: true }), { statusCode: 409 }));
       const p = await f.product();
-      assert.deepEqual([p.stock, p.stockVersion, p.colourImages.length], [32, 2, 2]);
+      assert.deepEqual([p.stock, p.stockVersion, p.colourImages.length], [32, reserved + 2, 2]);
       assert.equal(p.setConfigs[0].colours[2].availableSets, 3);
       assert.equal(await Move.countDocuments({ product: f.a, colour: "Green" }), 2);
       assert.equal(await Move.countDocuments({
@@ -1645,7 +1652,7 @@ for (const replica of [false, true]) {
       await removeColour({ ...target, confirm: true });
       const final = await f.product();
       assert.deepEqual([final.stock, final.stockVersion, final.colourImages.map(x => x.colour)],
-        [20, 3, ["Red"]]);
+        [20, reserved + 3, ["Red"]]);
       assert.equal(final.setConfigs[0].colours.length, 2);
     });
 
@@ -1692,6 +1699,10 @@ for (const replica of [false, true]) {
       const { clearTokenCache } = await import("../services/zohoService.js");
       const { changeStock } = await import("../services/inventoryService.js");
       const f = await fixture("mixed"), c = Product.collection, extra = id(), held = id(), invalid = id();
+      // The mixed checkout has two reserved colours and one untouched piece product.
+      const originalSets = await f.product();
+      assert.equal(originalSets.stockVersion, 2);
+      assert.equal((await f.product(f.b)).stockVersion, undefined);
       const sku = key => String(key).toUpperCase();
       for (const key of [f.a, f.b])
         await c.updateOne({ _id: key }, { $set: { sku: sku(key) } });
@@ -1729,7 +1740,9 @@ for (const replica of [false, true]) {
       }
       const values = await Promise.all([f.a, f.b, extra, held, invalid].map(key => f.product(key)));
       assert.deepEqual(values.map(p => p.stock), [16, 12, 19, 7, 7]);
-      assert.deepEqual(values.map(p => p.stockVersion), [undefined, 1, 1, undefined, undefined]);
+      assert.deepEqual(values.map(p => p.stockVersion),
+        [originalSets.stockVersion, 1, 1, undefined, undefined]);
+      assert.deepEqual(values[0].setConfigs, originalSets.setConfigs);
       assert.equal(values[3].stockReceipt, null);
       assert.equal(await Move.countDocuments({
         product: { $in: [f.a, f.b, extra, held, invalid] }, type: "zoho_sync",

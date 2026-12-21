@@ -41,10 +41,13 @@ const friendlyError = (err) => {
         return "Our server did not answer in time. Please try again in a moment.";
     }
   }
-  if (status === 429) return "Too many attempts right now. Please try again in a few minutes.";
+  if (status === 429)
+    return "Too many attempts right now. Please try again in a few minutes.";
   if (status === 401) return "Please log in again, then turn on notifications.";
-  if (status === 503) return "Notifications are not available right now. Please try later.";
-  if (!err?.response) return "Please check your internet connection and try again.";
+  if (status === 503)
+    return "Notifications are not available right now. Please try later.";
+  if (!err?.response)
+    return "Please check your internet connection and try again.";
   return "Could not turn on notifications. Please try again.";
 };
 
@@ -64,7 +67,8 @@ export default function PushNotificationPrompt() {
   useEffect(() => {
     if (!isAuthenticated || !token || typeof window === "undefined") return;
 
-    const debug = new URLSearchParams(window.location.search).get("pushdebug") === "1";
+    const debug =
+      new URLSearchParams(window.location.search).get("pushdebug") === "1";
     const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || 0);
     const recentlyDismissed = !debug && Date.now() - dismissedAt < SEVEN_DAYS;
 
@@ -83,7 +87,11 @@ export default function PushNotificationPrompt() {
       // logged in now. This is a background step, so a failure is only logged — the person
       // can't do anything about it, and an error popup would just be noise.
       subscribeThisDevice(token).catch((err) => {
-        console.warn("[push] background device link failed:", err?.pushStep, err?.message);
+        console.warn(
+          "[push] background device link failed:",
+          err?.pushStep,
+          err?.message,
+        );
       });
       return;
     }
@@ -110,7 +118,9 @@ export default function PushNotificationPrompt() {
     try {
       const permission = await askPermission(); // needs this tap (has a time limit)
       if (permission !== "granted") {
-        setMsg("Notifications were blocked. You can allow them from the browser's site settings.");
+        setMsg(
+          "Notifications were blocked. You can allow them from the browser's site settings.",
+        );
         return;
       }
       await subscribeThisDevice(token);
@@ -135,33 +145,40 @@ export default function PushNotificationPrompt() {
     <div
       role="dialog"
       aria-label="Phone notifications"
-      className="fixed z-[90] left-3 right-3 bottom-24 md:left-auto md:right-6 md:bottom-28 md:w-[360px] rounded-2xl border border-[#BE6E5B]/25 bg-[#FDF7F2] shadow-[0_20px_50px_rgba(0,0,0,0.2)] p-5 text-[#5C3120]"
+      className="fixed z-[90] left-3 right-3 bottom-24 md:left-auto md:right-6 md:bottom-28 md:w-[360px] rounded-2xl border border-brand-terracotta/25 bg-brand-blush shadow-[0_20px_50px_rgba(0,0,0,0.2)] p-5 text-brand-espresso"
     >
       <button
         type="button"
         onClick={dismiss}
         aria-label="Close"
-        className="absolute top-2 right-3 text-xl text-[#a07f61] hover:text-[#7A3D2A]"
+        className="absolute top-2 right-3 text-xl text-brand-tan hover:text-brand-rust"
       >
         &times;
       </button>
 
       {mode === "ask" && (
         <>
-          <p className="font-display text-lg font-bold mb-1">Get instant alerts 🔔</p>
+          <p className="font-display text-lg font-bold mb-1">
+            Get instant alerts 🔔
+          </p>
           <p className="font-sans text-sm text-[#7a5a45] mb-4">
-            Turn on notifications to know the moment there is a reply, an order update or a new inquiry.
+            Turn on notifications to know the moment there is a reply, an order
+            update or a new inquiry.
           </p>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={enable}
               disabled={busy}
-              className="px-5 py-2.5 rounded-full bg-[#7A3D2A] text-white font-sans text-[11px] tracking-[0.18em] uppercase font-bold hover:bg-[#5f2e1f] disabled:opacity-60"
+              className="px-5 py-2.5 rounded-full bg-brand-rust text-white font-sans text-[11px] tracking-[0.18em] uppercase font-bold hover:bg-[#5f2e1f] disabled:opacity-60"
             >
               {busy ? "Please wait…" : "Turn on"}
             </button>
-            <button type="button" onClick={dismiss} className="font-sans text-[11px] tracking-[0.18em] uppercase text-[#a07f61] hover:text-[#7A3D2A]">
+            <button
+              type="button"
+              onClick={dismiss}
+              className="font-sans text-[11px] tracking-[0.18em] uppercase text-brand-tan hover:text-brand-rust"
+            >
               Not now
             </button>
           </div>
@@ -170,34 +187,56 @@ export default function PushNotificationPrompt() {
 
       {mode === "ios-install" && (
         <>
-          <p className="font-display text-lg font-bold mb-1">Notifications on iPhone</p>
+          <p className="font-display text-lg font-bold mb-1">
+            Notifications on iPhone
+          </p>
           <ol className="font-sans text-sm text-[#7a5a45] list-decimal pl-5 space-y-1 mb-3">
-            <li>Tap the <strong>Share</strong> button in Safari.</li>
-            <li>Choose <strong>Add to Home Screen</strong>.</li>
-            <li>Open SANWARIYAS from the new home-screen icon, log in, then tap <strong>Turn on</strong>.</li>
+            <li>
+              Tap the <strong>Share</strong> button in Safari.
+            </li>
+            <li>
+              Choose <strong>Add to Home Screen</strong>.
+            </li>
+            <li>
+              Open SANWARIYAS from the new home-screen icon, log in, then tap{" "}
+              <strong>Turn on</strong>.
+            </li>
           </ol>
-          <p className="font-sans text-xs text-[#a07f61]">Needs iOS 16.4 or newer.</p>
+          <p className="font-sans text-xs text-brand-tan">
+            Needs iOS 16.4 or newer.
+          </p>
         </>
       )}
 
       {mode === "blocked" && (
         <>
-          <p className="font-display text-lg font-bold mb-1">Notifications are blocked</p>
+          <p className="font-display text-lg font-bold mb-1">
+            Notifications are blocked
+          </p>
           <p className="font-sans text-sm text-[#7a5a45]">
-            Open the browser menu (⋮) → <strong>Settings</strong> → <strong>Site settings</strong> →{" "}
-            <strong>Notifications</strong>, allow this site, then reload.
+            Open the browser menu (⋮) → <strong>Settings</strong> →{" "}
+            <strong>Site settings</strong> → <strong>Notifications</strong>,
+            allow this site, then reload.
           </p>
         </>
       )}
 
       {mode === "done" && (
         <>
-          <p className="font-display text-lg font-bold mb-1">Notifications are on ✅</p>
-          <p className="font-sans text-sm text-[#7a5a45]">You will now get alerts on this device.</p>
+          <p className="font-display text-lg font-bold mb-1">
+            Notifications are on ✅
+          </p>
+          <p className="font-sans text-sm text-[#7a5a45]">
+            You will now get alerts on this device.
+          </p>
         </>
       )}
 
-      {msg && <p role="status" className="mt-3 font-sans text-xs text-[#8C3B3B]">{msg}</p>}
+      {msg && (
+        <p role="status" className="mt-3 font-sans text-xs text-[#8C3B3B]">
+          {msg}
+        </p>
+      )}
     </div>
   );
 }

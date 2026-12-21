@@ -37,7 +37,11 @@ function StarRating() {
   return (
     <div className="flex gap-1" aria-label="5 star rating">
       {[1, 2, 3, 4, 5].map((s) => (
-        <span key={s} aria-hidden="true" className="text-[#BE6E5B] text-xs">
+        <span
+          key={s}
+          aria-hidden="true"
+          className="text-brand-terracotta text-xs"
+        >
           ★
         </span>
       ))}
@@ -47,7 +51,7 @@ function StarRating() {
 
 function ReviewCard({ review }) {
   return (
-    <article className="group relative flex w-[300px] h-[220px] shrink-0 flex-col justify-between rounded-2xl border border-[#BE6E5B]/20 bg-gradient-to-br from-[#F2D9C3]/40 to-[#F2D9C3]/10 backdrop-blur-sm px-6 py-6 text-left shadow-[0_4px_16px_rgba(122,61,42,0.06)] transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_34px_rgba(122,61,42,0.12)] hover:border-[#BE6E5B]/50 hover:bg-[#F2D9C3]/50 cursor-pointer">
+    <article className="group relative flex w-[300px] h-[220px] shrink-0 flex-col justify-between rounded-2xl border border-brand-terracotta/20 bg-gradient-to-br from-brand-peach/40 to-brand-peach/10 backdrop-blur-sm px-6 py-6 text-left shadow-[0_4px_16px_rgba(122,61,42,0.06)] transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_34px_rgba(122,61,42,0.12)] hover:border-brand-terracotta/50 hover:bg-brand-peach/50 cursor-pointer">
       <a
         href={review.link || "#"}
         target="_blank"
@@ -56,22 +60,22 @@ function ReviewCard({ review }) {
         aria-label="View Review"
       ></a>
 
-      <div className="absolute top-2 right-4 font-serif text-[4.5rem] leading-none text-[#BE6E5B]/10 group-hover:text-[#BE6E5B]/20 transition-colors duration-500 select-none">
+      <div className="absolute top-2 right-4 font-serif text-[4.5rem] leading-none text-brand-terracotta/10 group-hover:text-brand-terracotta/20 transition-colors duration-500 select-none">
         &ldquo;
       </div>
 
       <div className="relative z-10">
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-8 h-8 rounded-full bg-[#BE6E5B]/15 border border-[#BE6E5B]/30 flex items-center justify-center text-[#7A3D2A] font-bold text-xs font-sans uppercase">
+          <div className="w-8 h-8 rounded-full bg-brand-terracotta/15 border border-brand-terracotta/30 flex items-center justify-center text-brand-rust font-bold text-xs font-sans uppercase">
             {review.name.charAt(0)}
           </div>
-          <p className="font-sans text-[15px] font-bold text-[#7A3D2A]">
+          <p className="font-sans text-[15px] font-bold text-brand-rust">
             {review.name}
           </p>
         </div>
 
         <p
-          className="font-sans text-[13px] leading-[1.65] text-[#5C3120] italic"
+          className="font-sans text-[13px] leading-[1.65] text-brand-espresso italic"
           style={{
             display: "-webkit-box",
             WebkitLineClamp: 4,
@@ -83,9 +87,9 @@ function ReviewCard({ review }) {
         </p>
       </div>
 
-      <div className="mt-auto pt-4 border-t border-[#BE6E5B]/15 flex items-center justify-between z-10">
+      <div className="mt-auto pt-4 border-t border-brand-terracotta/15 flex items-center justify-between z-10">
         <StarRating />
-        <p className="font-sans text-[9px] tracking-[0.08em] text-[#a07f61] font-bold uppercase">
+        <p className="font-sans text-[9px] tracking-[0.08em] text-brand-tan font-bold uppercase">
           Google Review
         </p>
       </div>
@@ -104,11 +108,11 @@ export default function CustomerReviewsSection() {
     >
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+        className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+        className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
       />
       <div
         aria-hidden="true"
@@ -122,12 +126,12 @@ export default function CustomerReviewsSection() {
 
       <div className="relative w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <header className="mb-12 text-center md:mb-16">
-          <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+          <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
             What Buyers Say ?
           </p>
           <h2
             id="customer-reviews-heading"
-            className="font-display text-4xl md:text-5xl lg:text-6xl font-bold text-[#7A3D2A] leading-tight drop-shadow-sm"
+            className="font-display text-4xl md:text-5xl lg:text-6xl font-bold text-brand-rust leading-tight drop-shadow-sm"
           >
             Customer Reviews
             <span className="sr-only">
@@ -139,11 +143,13 @@ export default function CustomerReviewsSection() {
             aria-hidden="true"
             className="flex items-center justify-center gap-4 mt-6"
           >
-            <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-            <span className="text-[#BE6E5B] text-lg animate-pulse">✦</span>
-            <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+            <div className="h-[2px] w-16 md:w-20 bg-gradient-to-r from-transparent to-brand-terracotta" />
+            <span className="text-brand-terracotta text-lg animate-pulse">
+              ✦
+            </span>
+            <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-brand-terracotta" />
           </div>
-          <p className="font-serif italic text-[#a07f61] mt-5 text-sm md:text-base max-w-lg mx-auto font-medium">
+          <p className="font-serif italic text-brand-tan mt-5 text-sm md:text-base max-w-lg mx-auto font-medium">
             Trusted by wholesale buyers, boutiques and retailers across 50+
             countries worldwide.
           </p>

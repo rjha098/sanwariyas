@@ -35,8 +35,8 @@ const checkProductsAvailability = async (req, res) => {
         .status(400)
         .json({ success: false, message: "ids must be an array." });
     }
-    const availableIds = await productService.checkProductsAvailability(ids);
-    res.json({ success: true, availableIds });
+    const result = await productService.checkProductsAvailability(ids, Boolean(req.authUser));
+    res.json({ success: true, ...result });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

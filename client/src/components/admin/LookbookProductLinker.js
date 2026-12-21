@@ -1,4 +1,4 @@
-//File :- client\src\components\admin\LookbookProductLinker.js 
+//File :- client\src\components\admin\LookbookProductLinker.js
 
 "use client";
 
@@ -13,9 +13,9 @@ import {
 } from "@/lib/lookbookProductApi";
 
 const FIELD =
-  "w-full rounded-lg border border-[#DCCBB2] bg-white px-3 py-2 text-sm text-[#76543E] outline-none focus:border-[#B89B65] disabled:opacity-60";
+  "w-full rounded-lg border border-[#DCCBB2] bg-white px-3 py-2 text-sm text-brand-coffee outline-none focus:border-[#B89B65] disabled:opacity-60";
 
-const PANEL = "rounded-xl border border-[#DCCBB2] bg-[#FAF7F0] p-4";
+const PANEL = "rounded-xl border border-[#DCCBB2] bg-brand-cream p-4";
 
 const errorMessage = (error) =>
   error?.response?.data?.message || error?.message || "Something went wrong.";
@@ -145,8 +145,11 @@ export default function LookbookProductLinker({ token }) {
         if (!active) return;
 
         const approved = (response.items || []).filter(
-          (item) => item.cropRequired && item.pageType === "product" &&
-            item.cropStatus === "approved" && Boolean(item.full),
+          (item) =>
+            item.cropRequired &&
+            item.pageType === "product" &&
+            item.cropStatus === "approved" &&
+            Boolean(item.full),
         );
 
         setItems(approved);
@@ -370,7 +373,7 @@ export default function LookbookProductLinker({ token }) {
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-[#76543E]">
+          <h3 className="text-lg font-semibold text-brand-coffee">
             Add Lookbook Image to Product
           </h3>
 
@@ -452,7 +455,7 @@ export default function LookbookProductLinker({ token }) {
       {selectedItem && (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <div className={PANEL}>
-            <h4 className="mb-3 font-semibold text-[#76543E]">
+            <h4 className="mb-3 font-semibold text-brand-coffee">
               Approved Lookbook Image
             </h4>
 
@@ -469,7 +472,7 @@ export default function LookbookProductLinker({ token }) {
           </div>
 
           <div className={PANEL}>
-            <h4 className="mb-3 font-semibold text-[#76543E]">
+            <h4 className="mb-3 font-semibold text-brand-coffee">
               Find Existing Product
             </h4>
 
@@ -533,7 +536,7 @@ export default function LookbookProductLinker({ token }) {
             </div>
 
             {selectedProduct && (
-              <p className="mt-3 text-sm font-medium text-[#76543E]">
+              <p className="mt-3 text-sm font-medium text-brand-coffee">
                 Selected: {selectedProduct.name}
               </p>
             )}
@@ -547,7 +550,7 @@ export default function LookbookProductLinker({ token }) {
 
       {previewMatches && (
         <div className={`${PANEL} mt-5`}>
-          <h4 className="mb-4 font-semibold text-[#76543E]">
+          <h4 className="mb-4 font-semibold text-brand-coffee">
             Review Product Gallery
           </h4>
 
@@ -588,7 +591,9 @@ export default function LookbookProductLinker({ token }) {
           </div>
 
           <div className="mt-4 rounded-lg border border-[#DCCBB2] bg-white p-3">
-            <p className="font-medium text-[#76543E]">{preview.product.name}</p>
+            <p className="font-medium text-brand-coffee">
+              {preview.product.name}
+            </p>
 
             <p className="mt-1 text-sm">
               SKU: {preview.product.sku || "Not assigned"}

@@ -2,6 +2,8 @@
 "use client";
 
 import { createContext, useState, useEffect, useCallback, useRef } from "react";
+import { withoutPrices } from "@/lib/buyNow";
+import { useProductPrices } from "@/hooks/useProductPrices";
 import { getImageUrl } from "@/lib/imageUrl";
 import {
   SET_SIZE,
@@ -49,6 +51,7 @@ export function getItemError(item) {
 
 export function CartProvider({ children }) {
   const [items, setItems] = useState([]);
+  const [revision, setRevision] = useState(0);
   const [hydrated, setHydrated] = useState(false);
 
   // Always holds the latest cart so back-to-back actions (rapid clicks) merge
@@ -65,7 +68,7 @@ export function CartProvider({ children }) {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          commit(parsed.map((i) => ({ ...i, lineKey: lineKeyOf(i) })));
+          commit(parsed.map((i) => ({ ...withoutPrices(i), lineKey: lineKeyOf(i) })));
         }
       }
     } catch {
@@ -77,7 +80,7 @@ export function CartProvider({ children }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items.map(withoutPrices)));
     } catch {
       // storage full
     }
@@ -266,6 +269,7 @@ export function CartProvider({ children }) {
         }
         next.push(line);
       }
+      setRevision((n) => n + 1);
       commit(next);
     },
     [commit],
@@ -312,7 +316,11 @@ export function CartProvider({ children }) {
     (sum, i) => sum + (parseInt(i.pieces, 10) || 0),
     0,
   );
-  const { lines: pricedItems, subtotal: totalAmount } = cartPrices(items);
+  const { prices, pending, failed } = useProductPrices(items.map(i => i.productId), revision);
+  const fresh = items.map(i => ({ ...withoutPrices(i), ...prices?.get(i.productId) }));
+  const priced = fresh.every(i => Number.isFinite(i.price));
+  const { lines: pricedItems, subtotal: totalAmount } = priced ?
+    cartPrices(fresh) : { lines: fresh, subtotal: null };
   const totalSets = totalSetsOf(items);
   const cartError = items.length > 0 ? cartMinError(totalSets) : "";
   // Minimum 2 sets IN TOTAL across the cart, and every line valid — enables checkout.
@@ -324,6 +332,8 @@ export function CartProvider({ children }) {
     <CartContext.Provider
       value={{
         items: pricedItems,
+        pricesLoading: pending,
+        priceError: failed || !priced,
         hydrated,
         addItem,
         addSetItem,

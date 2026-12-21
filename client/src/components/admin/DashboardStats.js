@@ -12,7 +12,7 @@ export default function DashboardStats({
     {
       label: "Products",
       value: productsTotal,
-      tone: "bg-gradient-to-br from-[#76543E] to-[#A65646] shadow-md shadow-[#76543E]/20",
+      tone: "bg-gradient-to-br from-brand-coffee to-[#A65646] shadow-md shadow-brand-coffee/20",
     },
     {
       label: "Featured",
@@ -32,7 +32,7 @@ export default function DashboardStats({
     {
       label: "Next Sync",
       value: `${countdown}s`,
-      tone: "bg-gradient-to-br from-[#8B5A2B] to-[#6F4518] shadow-lg shadow-[#8B5A2B]/40 ring-2 ring-offset-2 ring-offset-[#FAF7F0] ring-[#8B5A2B] animate-pulse relative overflow-hidden",
+      tone: "bg-gradient-to-br from-[#8B5A2B] to-[#6F4518] shadow-lg shadow-[#8B5A2B]/40 ring-2 ring-offset-2 ring-offset-brand-cream ring-[#8B5A2B] animate-pulse relative overflow-hidden",
       isHighlight: true,
     },
   ];

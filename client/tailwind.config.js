@@ -34,6 +34,18 @@ module.exports = {
           lightgold: "#E3D3B0", // Soft Gold tint — dividers, placeholders
           beige: "#EDE3D3", // Beige        — panels, table stripes, chips
           white: "#FFFFFF", // White        — cards, inputs
+                    // Terracotta family
+          terracotta: "#BE6E5B",
+          rust: "#7A3D2A",
+          espresso: "#5C3120",
+          blush: "#FDF7F2",
+          peach: "#F2D9C3",
+          // another family 
+          tan: "#A07F61",
+          sand: "#E8D5A3",
+          bark: "#574325",
+          honey: "#C9A84C",
+          linen: "#FAF3E8",
         },
       },
 

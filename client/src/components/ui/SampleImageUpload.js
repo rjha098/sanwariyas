@@ -56,7 +56,9 @@ export function useSampleImages() {
         }
       }
       if (overflow) {
-        messages.push(`You can upload a maximum of ${MAX_SAMPLE_IMAGES} images.`);
+        messages.push(
+          `You can upload a maximum of ${MAX_SAMPLE_IMAGES} images.`,
+        );
       }
 
       setFiles(next);
@@ -94,7 +96,7 @@ export function buildInquiryFormData(fields, imageFiles = []) {
 export default function SampleImageUpload({
   images,
   disabled = false,
-  labelClassName = "block text-xs font-bold tracking-widest uppercase text-[#7A3D2A] mb-2",
+  labelClassName = "block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2",
 }) {
   const { files, error, addFiles, removeFile } = images;
   const inputRef = useRef(null);
@@ -119,7 +121,7 @@ export default function SampleImageUpload({
     <div>
       <label htmlFor="sampleImages" className={labelClassName}>
         Product Sample Images{" "}
-        <span className="text-[#BE6E5B] normal-case tracking-normal">
+        <span className="text-brand-terracotta normal-case tracking-normal">
           (Optional)
         </span>
       </label>
@@ -140,7 +142,7 @@ export default function SampleImageUpload({
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={disabled || isFull}
-        className="w-full px-4 py-5 border border-dashed border-[#a07f61]/50 bg-[#f8f4ec] text-sm text-[#7A3D2A] hover:border-[#BE6E5B] hover:bg-[#FDF1EA] transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full px-4 py-5 border border-dashed border-brand-tan/50 bg-[#f8f4ec] text-sm text-brand-rust hover:border-brand-terracotta hover:bg-[#FDF1EA] transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isFull
           ? `Maximum ${MAX_SAMPLE_IMAGES} images added`
@@ -151,7 +153,7 @@ export default function SampleImageUpload({
 
       <p
         id="sampleImages-help"
-        className="font-sans text-[11px] text-[#a07f61] mt-1.5"
+        className="font-sans text-[11px] text-brand-tan mt-1.5"
       >
         Up to {MAX_SAMPLE_IMAGES} images · JPG, PNG or WEBP · max 3MB each
       </p>
@@ -167,7 +169,13 @@ export default function SampleImageUpload({
             className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-red-500"
             aria-hidden="true"
           >
-            <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
+            <circle
+              cx="8"
+              cy="8"
+              r="7"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
             <path
               d="M8 5v3.5M8 11v.5"
               stroke="currentColor"
@@ -186,7 +194,7 @@ export default function SampleImageUpload({
               key={`${file.name}-${file.size}-${file.lastModified}`}
               className="relative w-24"
             >
-              <div className="w-24 h-24 overflow-hidden border border-[#a07f61]/30 bg-white">
+              <div className="w-24 h-24 overflow-hidden border border-brand-tan/30 bg-white">
                 {previews[index] && (
                   // eslint-disable-next-line @next/next/no-img-element -- blob: preview URL
                   <img
@@ -197,7 +205,7 @@ export default function SampleImageUpload({
                 )}
               </div>
               <p
-                className="font-sans text-[10px] text-[#a07f61] mt-1 truncate"
+                className="font-sans text-[10px] text-brand-tan mt-1 truncate"
                 title={file.name}
               >
                 {formatSize(file.size)}
@@ -207,7 +215,7 @@ export default function SampleImageUpload({
                 onClick={() => removeFile(index)}
                 disabled={disabled}
                 aria-label={`Remove ${file.name}`}
-                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-[#7A3D2A] text-white text-sm leading-none flex items-center justify-center shadow hover:bg-[#5C2E1F] transition-colors disabled:opacity-50"
+                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-brand-rust text-white text-sm leading-none flex items-center justify-center shadow hover:bg-[#5C2E1F] transition-colors disabled:opacity-50"
               >
                 ×
               </button>

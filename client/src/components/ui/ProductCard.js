@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getImageUrl } from "@/lib/imageUrl";
 import Image from "next/image";
+import { useProductPrice } from "@/hooks/useProductPrices";
 import { useAuth } from "@/hooks/useAuth";
 
 export default function ProductCard({ product }) {
@@ -12,10 +13,11 @@ export default function ProductCard({ product }) {
 
   const { isAuthenticated } = useAuth();
 
+  const { price: pricing, message } = useProductPrice(product);
   const discount =
-    product.originalPrice && product.originalPrice > product.price
+    pricing?.originalPrice && pricing?.originalPrice > pricing.price
       ? Math.round(
-          ((product.originalPrice - product.price) / product.originalPrice) *
+          ((pricing?.originalPrice - pricing.price) / pricing?.originalPrice) *
             100,
         )
       : null;
@@ -45,20 +47,6 @@ export default function ProductCard({ product }) {
               ? safeImageUrl
               : `https://sanwariyas.com${safeImageUrl}`,
             brand: { "@type": "Brand", name: "SANWARIYAS" },
-            offers: {
-              "@type": "Offer",
-              priceCurrency: "INR",
-              price: Number(product.price),
-              availability: "https://schema.org/InStock",
-              itemCondition: "https://schema.org/NewCondition",
-              url: product.slug
-                ? `https://sanwariyas.com/products/${product.slug}`
-                : undefined,
-              seller: {
-                "@type": "Organization",
-                name: "SANWARIYAS",
-              },
-            },
           }).replace(/</g, "\\u003c"),
         }}
       />
@@ -68,13 +56,13 @@ export default function ProductCard({ product }) {
             ? `/products/${product.slug}`
             : `/login?mode=signin&redirect=/products/${product.slug}`
         }
-        className="group block h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BE6E5B] focus-visible:ring-offset-2 rounded-md"
+        className="group block h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-terracotta focus-visible:ring-offset-2 rounded-md"
         // SEO FIX: Enriched aria-label with commercial B2B manufacturer keyword
         aria-label={`View wholesale details for ${product.name} - Ethnic Wear Manufacturer`}
       >
-        <div className="overflow-hidden border border-[#BE6E5B]/20 shadow-sm hover:shadow-[0_15px_40px_rgba(190,110,91,0.15)] transition-all duration-500 hover:-translate-y-1 h-full flex flex-col rounded-md bg-white">
+        <div className="overflow-hidden border border-brand-terracotta/20 shadow-sm hover:shadow-[0_15px_40px_rgba(190,110,91,0.15)] transition-all duration-500 hover:-translate-y-1 h-full flex flex-col rounded-md bg-white">
           {/* Image Section */}
-          <div className="relative aspect-[3/4] overflow-hidden bg-[#FDF7F2]">
+          <div className="relative aspect-[3/4] overflow-hidden bg-brand-blush">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={safeImageUrl}
@@ -84,12 +72,12 @@ export default function ProductCard({ product }) {
             />
 
             <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-10">
-              <span className="bg-[#FDF7F2]/95 backdrop-blur-sm border border-[#7A3D2A]/20 text-[#7A3D2A] text-[9px] md:text-[10px] tracking-widest uppercase px-2.5 py-1 font-sans font-bold shadow-sm rounded-sm">
+              <span className="bg-brand-blush/95 backdrop-blur-sm border border-brand-rust/20 text-brand-rust text-[9px] md:text-[10px] tracking-widest uppercase px-2.5 py-1 font-sans font-bold shadow-sm rounded-sm">
                 <span className="sr-only">Requirement: </span>Min: 2 Sets{" "}
               </span>
 
               {discount && (
-                <span className="bg-[#7A3D2A] text-[#FDF7F2] text-[9px] md:text-[10px] tracking-widest uppercase px-2.5 py-1 font-sans font-bold shadow-sm rounded-sm">
+                <span className="bg-brand-rust text-brand-blush text-[9px] md:text-[10px] tracking-widest uppercase px-2.5 py-1 font-sans font-bold shadow-sm rounded-sm">
                   <span className="sr-only">Discount: </span>
                   {discount}% Off
                 </span>
@@ -98,7 +86,7 @@ export default function ProductCard({ product }) {
 
             {product.isFeatured && (
               <div className="absolute top-3 right-3 z-10">
-                <span className="bg-[#BE6E5B] text-[#FDF7F2] text-[8px] md:text-[9px] tracking-widest uppercase px-2 py-0.5 font-sans font-bold shadow-sm rounded-sm">
+                <span className="bg-brand-terracotta text-brand-blush text-[8px] md:text-[9px] tracking-widest uppercase px-2 py-0.5 font-sans font-bold shadow-sm rounded-sm">
                   <span className="sr-only">Status: </span>Featured
                 </span>
               </div>
@@ -108,7 +96,7 @@ export default function ProductCard({ product }) {
               aria-hidden="true"
               className="absolute inset-0 bg-white/0 group-hover:bg-white/10 transition-all duration-500 flex items-end justify-center pb-6 opacity-0 group-hover:opacity-100 z-10"
             >
-              <span className="bg-white/95 backdrop-blur-sm text-[#7A3D2A] text-[10px] md:text-xs tracking-[0.25em] uppercase px-6 py-2.5 font-sans font-bold translate-y-4 group-hover:translate-y-0 transition-transform duration-500 shadow-md rounded-sm border border-[#7A3D2A]/10">
+              <span className="bg-white/95 backdrop-blur-sm text-brand-rust text-[10px] md:text-xs tracking-[0.25em] uppercase px-6 py-2.5 font-sans font-bold translate-y-4 group-hover:translate-y-0 transition-transform duration-500 shadow-md rounded-sm border border-brand-rust/10">
                 View Export Lot
               </span>
             </div>
@@ -116,20 +104,20 @@ export default function ProductCard({ product }) {
 
           {/* Details Section */}
           <div
-            className="p-4 border-t border-[#BE6E5B]/20 flex flex-col flex-grow"
+            className="p-4 border-t border-brand-terracotta/20 flex flex-col flex-grow"
             style={{
               background: "linear-gradient(135deg, #FDF7F2 0%, #F2D9C3 100%)",
             }}
           >
             <div className="flex items-center justify-between mb-2">
               {product.category && (
-                <p className="font-sans text-[9px] tracking-[0.25em] text-[#BE6E5B] font-bold uppercase drop-shadow-sm">
+                <p className="font-sans text-[9px] tracking-[0.25em] text-brand-terracotta font-bold uppercase drop-shadow-sm">
                   <span className="sr-only">Category: </span>
                   {product.category}
                 </p>
               )}
               {product.fabric && (
-                <span className="font-sans text-[8.5px] uppercase tracking-wider font-semibold text-[#a07f61] bg-white/40 px-2 py-0.5 rounded-sm border border-[#BE6E5B]/20">
+                <span className="font-sans text-[8.5px] uppercase tracking-wider font-semibold text-brand-tan bg-white/40 px-2 py-0.5 rounded-sm border border-brand-terracotta/20">
                   {product.fabric}
                 </span>
               )}
@@ -137,59 +125,47 @@ export default function ProductCard({ product }) {
 
             <h3
               itemProp="name"
-              className="font-display text-[#7A3D2A] font-bold text-base md:text-lg leading-snug mb-2 line-clamp-1 group-hover:text-[#BE6E5B] transition-colors duration-300"
+              className="font-display text-brand-rust font-bold text-base md:text-lg leading-snug mb-2 line-clamp-1 group-hover:text-brand-terracotta transition-colors duration-300"
             >
               {product.name}
             </h3>
 
             <p
               itemProp="description"
-              className="font-sans text-[11px] md:text-xs text-[#a07f61] font-medium line-clamp-2 mb-4 leading-relaxed flex-grow"
+              className="font-sans text-[11px] md:text-xs text-brand-tan font-medium line-clamp-2 mb-4 leading-relaxed flex-grow"
             >
               {product.shortDescription || product.description}
             </p>
 
-            <div className="flex flex-col gap-1 mt-auto pt-3 border-t border-[#BE6E5B]/20">
-              <p className="font-sans text-[8.5px] uppercase tracking-widest font-bold text-[#a07f61]">
+            <div className="flex flex-col gap-1 mt-auto pt-3 border-t border-brand-terracotta/20">
+              <p className="font-sans text-[8.5px] uppercase tracking-widest font-bold text-brand-tan">
                 Wholesale Price
               </p>
 
               <div className="flex items-center justify-between">
-                <div
-                  itemProp="offers"
-                  itemScope
-                  itemType="https://schema.org/Offer"
+                {pricing ? <div
                   className="flex items-baseline gap-1.5"
                 >
-                  <span className="font-display text-lg md:text-xl font-bold text-[#7A3D2A]">
+                  <span className="font-display text-lg md:text-xl font-bold text-brand-rust">
                     <span className="sr-only">Current Price: </span>
-                    <span itemProp="price" content={String(product.price)}>
-                      ₹{(product.price || 0).toLocaleString("en-IN")}
-                    </span>
-                    <span
-                      itemProp="priceCurrency"
-                      content="INR"
-                      className="sr-only"
-                    >
-                      INR
-                    </span>
+                    <span>₹{pricing.price.toLocaleString("en-IN")}</span>
                   </span>
-                  <span className="font-sans text-[9px] md:text-[10px] text-[#a07f61] font-medium">
+                  <span className="font-sans text-[9px] md:text-[10px] text-brand-tan font-medium">
                     / piece
                   </span>
 
-                  {product.originalPrice &&
-                    product.originalPrice > product.price && (
-                      <span className="font-sans text-[10px] md:text-xs text-[#a07f61]/70 line-through font-medium ml-1">
+                  {pricing?.originalPrice &&
+                    pricing?.originalPrice > pricing.price && (
+                      <span className="font-sans text-[10px] md:text-xs text-brand-tan/70 line-through font-medium ml-1">
                         <span className="sr-only">Original Price: </span>₹
-                        {product.originalPrice.toLocaleString("en-IN")}
+                        {pricing?.originalPrice.toLocaleString("en-IN")}
                       </span>
                     )}
-                </div>
+                </div> : <span className="text-sm font-semibold text-brand-rust">{message}</span>}
 
                 <button
                   onClick={handleInquire}
-                  className="font-sans text-[9px] md:text-[10px] tracking-widest text-[#7A3D2A] font-bold uppercase border border-[#BE6E5B]/60 px-3 py-1.5 rounded-sm hover:bg-[#BE6E5B] hover:text-[#FDF7F2] transition-all duration-300 relative z-20"
+                  className="font-sans text-[9px] md:text-[10px] tracking-widest text-brand-rust font-bold uppercase border border-brand-terracotta/60 px-3 py-1.5 rounded-sm hover:bg-brand-terracotta hover:text-brand-blush transition-all duration-300 relative z-20"
                 >
                   Inquire
                 </button>

@@ -25,11 +25,11 @@ import {
 } from "@/utils/phoneRules";
 
 const inp =
-  "w-full min-w-0 border border-[#E3D3B0] px-4 py-3 text-base sm:text-sm bg-white focus:outline-none focus:border-[#76543E] transition-colors disabled:opacity-50";
+  "w-full min-w-0 border border-brand-lightgold px-4 py-3 text-base sm:text-sm bg-white focus:outline-none focus:border-brand-coffee transition-colors disabled:opacity-50";
 const lbl =
-  "block font-sans text-[11px] tracking-[0.2em] uppercase text-[#76543E] mb-2";
+  "block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-coffee mb-2";
 const btn =
-  "w-full sm:w-auto bg-[#392A21] text-[#FAF7F0] px-6 py-3 font-sans text-xs tracking-[0.25em] uppercase hover:bg-[#392A21] transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
+  "w-full sm:w-auto bg-brand-african text-brand-cream px-6 py-3 font-sans text-xs tracking-[0.25em] uppercase hover:bg-brand-african transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 // Lockout / resend timers mirrored from what the BACKEND answers.
@@ -91,11 +91,11 @@ function Section({ id, title, subtitle, children }) {
   return (
     <section
       id={id}
-      className="bg-white border border-[#E3D3B0]/60 rounded-xl p-5 sm:p-7 mb-6 shadow-[0_1px_2px_rgba(57,42,33,0.04)]"
+      className="bg-white border border-brand-lightgold/60 rounded-xl p-5 sm:p-7 mb-6 shadow-[0_1px_2px_rgba(57,42,33,0.04)]"
     >
-      <h2 className="font-display text-xl text-[#392A21]">{title}</h2>
+      <h2 className="font-display text-xl text-brand-african">{title}</h2>
       {subtitle && (
-        <p className="font-sans text-xs text-[#76543E] mt-1 mb-5 leading-relaxed">
+        <p className="font-sans text-xs text-brand-coffee mt-1 mb-5 leading-relaxed">
           {subtitle}
         </p>
       )}
@@ -180,21 +180,23 @@ const StatusPill = ({ ok, children }) => (
     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-sans text-[11px] tracking-wide whitespace-nowrap ${
       ok
         ? "bg-green-50 text-green-800 border-green-200"
-        : "bg-[#FAF7F0] text-[#76543E] border-[#E3D3B0]"
+        : "bg-brand-cream text-brand-coffee border-brand-lightgold"
     }`}
   >
     <span
-      className={`w-1.5 h-1.5 rounded-full ${ok ? "bg-green-600" : "bg-[#C6A56B]"}`}
+      className={`w-1.5 h-1.5 rounded-full ${ok ? "bg-green-600" : "bg-brand-gold"}`}
     />
     {children}
   </span>
 );
 
 const MethodRow = ({ title, detail, ok, status }) => (
-  <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 py-4 border-t border-[#E3D3B0]/60 first:border-t-0">
+  <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 py-4 border-t border-brand-lightgold/60 first:border-t-0">
     <div className="min-w-0">
-      <p className="font-sans text-sm font-semibold text-[#392A21]">{title}</p>
-      <p className="font-sans text-xs text-[#76543E] mt-0.5 leading-relaxed">
+      <p className="font-sans text-sm font-semibold text-brand-african">
+        {title}
+      </p>
+      <p className="font-sans text-xs text-brand-coffee mt-0.5 leading-relaxed">
         {detail}
       </p>
     </div>
@@ -266,8 +268,8 @@ export default function AccountSecurityPage() {
 
   if (authChecking || !isAuthenticated) {
     return (
-      <main className="min-h-screen bg-[#FAF7F0] flex items-center justify-center">
-        <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-[#76543E]/60">
+      <main className="min-h-screen bg-brand-cream flex items-center justify-center">
+        <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-coffee/60">
           Loading...
         </p>
       </main>
@@ -276,8 +278,8 @@ export default function AccountSecurityPage() {
 
   if (isAdmin || isStaff) {
     return (
-      <main className="min-h-screen bg-[#FAF7F0] flex items-center justify-center px-4">
-        <p className="font-sans text-sm text-[#76543E]">
+      <main className="min-h-screen bg-brand-cream flex items-center justify-center px-4">
+        <p className="font-sans text-sm text-brand-coffee">
           Account security is available for customer accounts only.
         </p>
       </main>
@@ -292,23 +294,23 @@ export default function AccountSecurityPage() {
         type={toast.type}
         onClose={() => setToast((t) => ({ ...t, isVisible: false }))}
       />
-      <main className="min-h-screen bg-[#FAF7F0] pt-8 pb-28 sm:pt-28 sm:pb-16 px-4">
+      <main className="min-h-screen bg-brand-cream pt-8 pb-28 sm:pt-28 sm:pb-16 px-4">
         <div className="max-w-5xl mx-auto">
           <button
             onClick={() => router.push("/dashboard")}
-            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-[#76543E] hover:text-[#392A21] border-b border-[#76543E] pb-1 transition-colors"
+            className="mb-6 font-sans text-[10px] tracking-widest uppercase text-brand-coffee hover:text-brand-african border-b border-brand-coffee pb-1 transition-colors"
           >
             ← Back to Dashboard
           </button>
 
           <header className="mb-8">
-            <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#C6A56B] font-semibold mb-2">
+            <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-gold font-semibold mb-2">
               Account
             </p>
-            <h1 className="font-display text-3xl sm:text-4xl text-[#392A21]">
+            <h1 className="font-display text-3xl sm:text-4xl text-brand-african">
               Account Security
             </h1>
-            <p className="font-sans text-sm text-[#76543E] mt-2 max-w-xl leading-relaxed">
+            <p className="font-sans text-sm text-brand-coffee mt-2 max-w-xl leading-relaxed">
               See how you sign in to SANWARIYAS and keep your inquiries
               connected to your account.
             </p>
@@ -319,7 +321,7 @@ export default function AccountSecurityPage() {
               aria-label="Account security sections"
               className="mb-6 lg:mb-0 lg:sticky lg:top-28"
             >
-              <div className="bg-white border border-[#E3D3B0]/60 rounded-xl p-2 flex flex-col gap-1 shadow-[0_1px_2px_rgba(57,42,33,0.04)]">
+              <div className="bg-white border border-brand-lightgold/60 rounded-xl p-2 flex flex-col gap-1 shadow-[0_1px_2px_rgba(57,42,33,0.04)]">
                 {SECTIONS.map(({ id, label, hint, Icon }) => {
                   const on = active === id;
                   return (
@@ -330,12 +332,12 @@ export default function AccountSecurityPage() {
                       aria-current={on ? "page" : undefined}
                       className={`flex w-full items-start gap-3 text-left rounded-lg px-4 py-3 transition-colors ${
                         on
-                          ? "bg-[#392A21] text-[#FAF7F0]"
-                          : "text-[#392A21] hover:bg-[#FAF7F0]"
+                          ? "bg-brand-african text-brand-cream"
+                          : "text-brand-african hover:bg-brand-cream"
                       }`}
                     >
                       <span
-                        className={on ? "text-[#C6A56B]" : "text-[#76543E]"}
+                        className={on ? "text-brand-gold" : "text-brand-coffee"}
                       >
                         <Icon />
                       </span>
@@ -345,7 +347,7 @@ export default function AccountSecurityPage() {
                         </span>
                         <span
                           className={`block font-sans text-[11px] mt-0.5 ${
-                            on ? "text-[#FAF7F0]/70" : "text-[#76543E]/80"
+                            on ? "text-brand-cream/70" : "text-brand-coffee/80"
                           }`}
                         >
                           {hint}
@@ -365,7 +367,7 @@ export default function AccountSecurityPage() {
                     subtitle="The ways you can access your SANWARIYAS account."
                   >
                     {!security ? (
-                      <p className="font-sans text-sm text-[#76543E]">
+                      <p className="font-sans text-sm text-brand-coffee">
                         Loading...
                       </p>
                     ) : (
@@ -379,7 +381,7 @@ export default function AccountSecurityPage() {
                             type="email"
                             readOnly
                             value={security.email || ""}
-                            className={`${inp.replace("bg-white", "bg-[#FAF7F0]/60")} text-[#392A21] cursor-not-allowed`}
+                            className={`${inp.replace("bg-white", "bg-brand-cream/60")} text-brand-african cursor-not-allowed`}
                           />
                         </div>
                         <MethodRow
@@ -442,7 +444,7 @@ export default function AccountSecurityPage() {
                   />
                 ) : (
                   <Section title="Add earlier inquiries">
-                    <p className="font-sans text-sm text-[#76543E]">
+                    <p className="font-sans text-sm text-brand-coffee">
                       Loading...
                     </p>
                   </Section>
@@ -596,7 +598,7 @@ function SetPassword({ cfg, onDone }) {
           </div>
           <LockBox seconds={t.lockSeconds} />
           {!locked && t.attemptsLeft != null && t.attemptsLeft < 5 && (
-            <p className="font-sans text-[11px] text-[#76543E]">
+            <p className="font-sans text-[11px] text-brand-coffee">
               {t.attemptsLeft} attempt(s) left.
             </p>
           )}
@@ -614,7 +616,7 @@ function SetPassword({ cfg, onDone }) {
                 type="button"
                 onClick={request}
                 disabled={busy || t.resendSeconds > 0}
-                className="font-sans text-xs text-[#76543E] underline disabled:opacity-50 disabled:no-underline"
+                className="font-sans text-xs text-brand-coffee underline disabled:opacity-50 disabled:no-underline"
               >
                 {t.resendSeconds > 0
                   ? `Resend code in ${t.resendSeconds}s`
@@ -642,7 +644,7 @@ function SetPassword({ cfg, onDone }) {
                 {PASSWORD_CHECKS.map((c) => (
                   <li
                     key={c.key}
-                    className={`font-sans text-[11px] ${c.test(pw) ? "text-green-700" : "text-[#76543E]/70"}`}
+                    className={`font-sans text-[11px] ${c.test(pw) ? "text-green-700" : "text-brand-coffee/70"}`}
                   >
                     {c.test(pw) ? "\u2713" : "\u25CB"} {c.label}
                   </li>
@@ -730,12 +732,12 @@ function ClaimInquiries({ cfg, accountEmail, onDone }) {
             <label className={lbl}>Inquiry email</label>
             <input
               type="email"
-              className={`${inp} bg-[#FAF7F0] cursor-not-allowed`}
+              className={`${inp} bg-brand-cream cursor-not-allowed`}
               value={accountEmail}
               readOnly
               disabled
             />
-            <p className="font-sans text-[11px] text-[#76543E]/80 mt-2">
+            <p className="font-sans text-[11px] text-brand-coffee/80 mt-2">
               Only inquiries sent with your account email can be added.
             </p>
           </div>
@@ -769,7 +771,7 @@ function ClaimInquiries({ cfg, accountEmail, onDone }) {
           </div>
           <LockBox seconds={t.lockSeconds} />
           {!locked && t.attemptsLeft != null && t.attemptsLeft < 5 && (
-            <p className="font-sans text-[11px] text-[#76543E]">
+            <p className="font-sans text-[11px] text-brand-coffee">
               {t.attemptsLeft} attempt(s) left.
             </p>
           )}
@@ -787,7 +789,7 @@ function ClaimInquiries({ cfg, accountEmail, onDone }) {
                 type="button"
                 onClick={() => request()}
                 disabled={busy || t.resendSeconds > 0}
-                className="font-sans text-xs text-[#76543E] underline disabled:opacity-50 disabled:no-underline"
+                className="font-sans text-xs text-brand-coffee underline disabled:opacity-50 disabled:no-underline"
               >
                 {t.resendSeconds > 0
                   ? `Resend code in ${t.resendSeconds}s`

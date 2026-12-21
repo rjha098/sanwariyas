@@ -798,7 +798,7 @@ export default function LoginPage() {
 
   if (authChecking) {
     return (
-      <main className="min-h-screen bg-[#EDE3D3] flex items-center justify-center">
+      <main className="min-h-screen bg-brand-beige flex items-center justify-center">
         <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-mud/50">
           Loading...
         </p>

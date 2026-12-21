@@ -18,10 +18,10 @@ export function getQuantityError(value, min = 10, minMessage) {
 
 const VARIANTS = {
   contact: {
-    base: "w-full px-4 py-3 border text-sm text-[#7A3D2A] focus:outline-none transition-colors duration-200",
+    base: "w-full px-4 py-3 border text-sm text-brand-rust focus:outline-none transition-colors duration-200",
     error: "border-red-400 focus:border-red-500 bg-red-50/30",
     success: "border-green-400 focus:border-green-500 bg-green-50/20",
-    idle: "border-[#a07f61]/30 focus:border-[#BE6E5B] bg-[#f8f4ec]",
+    idle: "border-brand-tan/30 focus:border-brand-terracotta bg-[#f8f4ec]",
   },
   plain: {
     base: "w-full px-4 py-3 border font-sans text-sm text-brand-african placeholder:text-brand-mud/40 focus:outline-none transition-colors duration-300",
@@ -38,7 +38,7 @@ function StepButton({ label, onClick, disabled, children }) {
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      className="flex h-7 w-7 items-center justify-center rounded-md border border-[#a07f61]/30 bg-white/80 text-[#7A3D2A] transition-colors hover:bg-[#BE6E5B]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A3D2A] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/80"
+      className="flex h-7 w-7 items-center justify-center rounded-md border border-brand-tan/30 bg-white/80 text-brand-rust transition-colors hover:bg-brand-terracotta/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-rust disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/80"
     >
       <svg
         aria-hidden="true"
@@ -138,7 +138,7 @@ export default function QuantityInput({
         {suffix && (
           <span
             aria-hidden="true"
-            className="pointer-events-none select-none font-sans text-[11px] tracking-wide text-[#a07f61]"
+            className="pointer-events-none select-none font-sans text-[11px] tracking-wide text-brand-tan"
           >
             {suffix}
           </span>

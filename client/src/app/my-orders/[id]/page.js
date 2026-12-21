@@ -74,14 +74,20 @@ function MyOrderDetailPageInner() {
       try {
         const data = await verifyPayment(token, params.id);
         if (cancelled) return;
-        if (!data.success || data.order?._id !== params.id) throw Error("Unconfirmed payment");
+        if (!data.success || data.order?._id !== params.id)
+          throw Error("Unconfirmed payment");
         setOrder(data.order);
-        if (data.order.status !== "cancelled" && data.paymentStatus === "pending" &&
-            returningFromPayment && attempt < 4) {
+        if (
+          data.order.status !== "cancelled" &&
+          data.paymentStatus === "pending" &&
+          returningFromPayment &&
+          attempt < 4
+        ) {
           timer = setTimeout(() => poll(attempt + 1), 2000);
           return;
         }
-        const settled = data.paymentStatus === data.order.paymentStatus &&
+        const settled =
+          data.paymentStatus === data.order.paymentStatus &&
           ["paid", "failed"].includes(data.paymentStatus);
         setUncertain(!settled && data.canResume !== true);
       } catch {
@@ -92,24 +98,32 @@ function MyOrderDetailPageInner() {
 
     // Read the saved order first. A slow initial read cannot overwrite a later payment.
     setVerifyingPayment(true);
-    fetchOrderById(token, params.id).then(({ order: saved }) => {
-      if (cancelled) return;
-      if (saved?._id !== params.id) throw Error("Wrong order");
-      setOrder(saved);
-      setLoading(false);
-      if (saved.paymentStatus !== "paid" &&
-          (returningFromPayment || refresh || saved.cfOrderId || saved.paymentAttempt || saved.paymentIssue)) {
-        void poll();
-      } else {
-        setUncertain(false);
-        setVerifyingPayment(false);
-      }
-    }).catch(() => {
-      if (!cancelled) {
-        setError("Failed to load order.");
+    fetchOrderById(token, params.id)
+      .then(({ order: saved }) => {
+        if (cancelled) return;
+        if (saved?._id !== params.id) throw Error("Wrong order");
+        setOrder(saved);
         setLoading(false);
-      }
-    });
+        if (
+          saved.paymentStatus !== "paid" &&
+          (returningFromPayment ||
+            refresh ||
+            saved.cfOrderId ||
+            saved.paymentAttempt ||
+            saved.paymentIssue)
+        ) {
+          void poll();
+        } else {
+          setUncertain(false);
+          setVerifyingPayment(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Failed to load order.");
+          setLoading(false);
+        }
+      });
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -118,8 +132,12 @@ function MyOrderDetailPageInner() {
 
   // Cart is emptied only once payment is CONFIRMED.
   useEffect(() => {
-    if (returningFromPayment && order?._id === params.id &&
-        order.paymentStatus === "paid" && order.status !== "cancelled") {
+    if (
+      returningFromPayment &&
+      order?._id === params.id &&
+      order.paymentStatus === "paid" &&
+      order.status !== "cancelled"
+    ) {
       if (isBuyNowOrder(order._id)) {
         // Buy Now order: the customer's normal cart must stay untouched.
         clearBuyNowOrderMark();
@@ -128,12 +146,25 @@ function MyOrderDetailPageInner() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returningFromPayment, params.id, order?._id, order?.paymentStatus, order?.status]);
+  }, [
+    returningFromPayment,
+    params.id,
+    order?._id,
+    order?.paymentStatus,
+    order?.status,
+  ]);
 
   const [pay, setPay] = useState(null);
 
   const handleRetryPayment = async () => {
-    if (!order || retryingPayment || uncertain || verifyingPayment || order.status === "cancelled") return;
+    if (
+      !order ||
+      retryingPayment ||
+      uncertain ||
+      verifyingPayment ||
+      order.status === "cancelled"
+    )
+      return;
     setRetryingPayment(true);
     try {
       const { paymentSessionId } = await createPaymentSession(token, order._id);
@@ -147,12 +178,13 @@ function MyOrderDetailPageInner() {
       if (final === "paid" || final === "cancelled") {
         setPay(null);
         setVerifyingPayment(true);
-        setRefresh(n => n + 1);
+        setRefresh((n) => n + 1);
       } else if (final === "pending") setUncertain(true);
     } catch (err) {
       setPay(null);
       setUncertain(true);
-      if (err.response?.data?.paymentStatus === "paid") setRefresh(n => n + 1);
+      if (err.response?.data?.paymentStatus === "paid")
+        setRefresh((n) => n + 1);
     } finally {
       setRetryingPayment(false);
     }
@@ -234,7 +266,7 @@ function MyOrderDetailPageInner() {
   if (error || !order) {
     return (
       <>
-        <div className="min-h-screen bg-[#FAF7F0] flex items-center justify-center px-4">
+        <div className="min-h-screen bg-brand-cream flex items-center justify-center px-4">
           <p className="font-sans text-sm text-red-600">
             {error || "Order not found."}
           </p>
@@ -289,7 +321,7 @@ function MyOrderDetailPageInner() {
 
           {verifyingPayment && (
             <div className="sw-card p-6 mb-6 text-center">
-              <p className="font-sans text-sm text-[#76543E]">
+              <p className="font-sans text-sm text-brand-coffee">
                 Confirming your payment with Cashfree — this only takes a
                 moment...
               </p>
@@ -301,7 +333,9 @@ function MyOrderDetailPageInner() {
               <p className="font-sans text-sm font-medium">
                 {order.status === "cancelled"
                   ? "Payment received for a cancelled order. Contact support about the refund."
-                  : "✓ Payment received"}
+                  : order.status === "pending"
+                    ? "Awaiting admin confirmation. Payment received"
+                    : "Order " + order.status + ". Payment received"}
                 {order.paidAt &&
                   ` on ${new Date(order.paidAt).toLocaleDateString("en-IN")}`}
                 .
@@ -318,17 +352,27 @@ function MyOrderDetailPageInner() {
             </div>
           )}
 
-          {!verifyingPayment && uncertain && order.status !== "cancelled" &&
+          {!verifyingPayment &&
+            uncertain &&
+            order.status !== "cancelled" &&
             order.paymentStatus !== "paid" && (
               <div role="status" className="sw-card p-6 mb-6">
-                Payment confirmation is pending. Check the status before paying again.
-                <button type="button" className="sw-btn sw-btn--outline"
-                  onClick={() => { setVerifyingPayment(true); setRefresh(n => n + 1); }}>
+                Payment confirmation is pending. Check the status before paying
+                again.
+                <button
+                  type="button"
+                  className="sw-btn sw-btn--outline"
+                  onClick={() => {
+                    setVerifyingPayment(true);
+                    setRefresh((n) => n + 1);
+                  }}
+                >
                   Check payment status
                 </button>
               </div>
             )}
-          {!verifyingPayment && !uncertain &&
+          {!verifyingPayment &&
+            !uncertain &&
             order.status !== "cancelled" &&
             (order.paymentStatus === "pending" ||
               order.paymentStatus === "failed") && (
@@ -351,7 +395,7 @@ function MyOrderDetailPageInner() {
           {order.shippingAddress && (
             <div className="sw-card p-6 mb-6">
               <p className="sw-eyebrow mb-2">Shipping To</p>
-              <p className="font-sans text-sm text-[#392A21] leading-relaxed">
+              <p className="font-sans text-sm text-brand-african leading-relaxed">
                 {order.shippingAddress.addressLine1}
                 {order.shippingAddress.addressLine2 &&
                   `, ${order.shippingAddress.addressLine2}`}
@@ -381,7 +425,7 @@ function MyOrderDetailPageInner() {
                   <p className="sw-eyebrow mb-1">
                     Tracking Number ({order.courierPartner})
                   </p>
-                  <p className="font-display text-2xl text-[#392A21]">
+                  <p className="font-display text-2xl text-brand-african">
                     {order.awbNumber}
                   </p>
                 </div>
@@ -400,7 +444,7 @@ function MyOrderDetailPageInner() {
               </div>
             ) : (
               <div className="sw-card p-6 mb-6 flex items-center justify-center">
-                <p className="font-sans text-sm text-[#76543E] text-center">
+                <p className="font-sans text-sm text-brand-coffee text-center">
                   Your order is currently being processed. Tracking details will
                   appear here once dispatched.
                 </p>
@@ -409,7 +453,7 @@ function MyOrderDetailPageInner() {
 
           <div className="sw-card p-6 mb-6">
             <h2 className="sw-eyebrow mb-4">Invoice</h2>
-            <div className="divide-y divide-[#E3D3B0]/30">
+            <div className="divide-y divide-brand-lightgold/30">
               {order.items.map((item, idx) => (
                 <div
                   key={idx}
@@ -420,21 +464,21 @@ function MyOrderDetailPageInner() {
                     <img
                       src={getImageUrl(item.image)}
                       alt={item.name}
-                      className="w-12 h-12 object-cover rounded-md border border-[#E3D3B0]/40 flex-shrink-0 bg-[#FAF7F0]"
+                      className="w-12 h-12 object-cover rounded-md border border-brand-lightgold/40 flex-shrink-0 bg-brand-cream"
                     />
                     <div>
-                      <p className="font-sans text-sm text-[#392A21]">
+                      <p className="font-sans text-sm text-brand-african">
                         {item.name}
                         {item.colour ? ` — ${item.colour}` : ""}
                       </p>
-                      <p className="font-sans text-xs text-[#76543E]">
+                      <p className="font-sans text-xs text-brand-coffee">
                         {item.setId
                           ? `${item.sets} set${item.sets === 1 ? "" : "s"} · ${item.pieces} pieces`
                           : `${item.pieces} pieces`}{" "}
                         @ ₹{item.pricePerPiece.toLocaleString("en-IN")}
                       </p>
                       {item.setId && item.setSizes?.length > 0 && (
-                        <p className="font-sans text-xs text-[#76543E]">
+                        <p className="font-sans text-xs text-brand-coffee">
                           {item.setSizes
                             .map((z) => `${z.size} ${z.qty * item.sets}`)
                             .join(" · ")}
@@ -442,15 +486,15 @@ function MyOrderDetailPageInner() {
                       )}
                     </div>
                   </div>
-                  <p className="font-sans text-sm font-bold text-[#392A21]">
+                  <p className="font-sans text-sm font-bold text-brand-african">
                     ₹{item.subtotal.toLocaleString("en-IN")}
                   </p>
                 </div>
               ))}
             </div>
-            <div className="pt-2 mt-2 border-t border-[#E3D3B0]/40 text-[#392A21]">
+            <div className="pt-2 mt-2 border-t border-brand-lightgold/40 text-brand-african">
               {order.taxInvoiceNumber && (
-                <p className="font-sans text-xs text-[#76543E] pb-2">
+                <p className="font-sans text-xs text-brand-coffee pb-2">
                   Tax invoice no: {order.taxInvoiceNumber}
                 </p>
               )}
@@ -468,16 +512,16 @@ function MyOrderDetailPageInner() {
                 </div>
               )}
               <TaxSummary tax={order.tax} />
-              <p className="font-sans text-xs text-[#76543E] pt-1">
+              <p className="font-sans text-xs text-brand-coffee pt-1">
                 GSTIN on invoice:{" "}
                 {order.customerGst?.gstin || "URP (unregistered)"}
               </p>
             </div>
-            <div className="flex justify-between items-center pt-4 border-t border-[#E3D3B0]/40">
-              <p className="font-sans text-xs uppercase tracking-widest text-[#76543E]">
+            <div className="flex justify-between items-center pt-4 border-t border-brand-lightgold/40">
+              <p className="font-sans text-xs uppercase tracking-widest text-brand-coffee">
                 {order.tax ? "Total payable (incl. GST)" : "Total"}
               </p>
-              <p className="font-display text-2xl text-[#392A21]">
+              <p className="font-display text-2xl text-brand-african">
                 ₹{order.totalAmount.toLocaleString("en-IN")}
               </p>
             </div>

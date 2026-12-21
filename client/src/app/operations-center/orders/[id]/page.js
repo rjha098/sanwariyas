@@ -70,7 +70,7 @@ export const generateTrackingLink = (courier, awb) => {
 };
 
 export default function AdminOrderDetailPage() {
-  const { token } = useAuth();
+  const { token, isAdmin } = useAuth();
   const router = useRouter();
   const params = useParams();
 
@@ -140,11 +140,10 @@ export default function AdminOrderDetailPage() {
     setSaving(true);
     try {
       await updateAdminOrderStatus(token, params.id, {
-        status: newStatus,
-        awbNumber: awbNumber.trim(),
-        courierPartner,
+        ...(newStatus !== order.status ? { status: newStatus } : {}),
+        ...(order.status !== "pending" ? { awbNumber: awbNumber.trim(), courierPartner } : {}),
       });
-      showToast("Dispatch Details Saved.", "success");
+      showToast(order.status === "pending" && newStatus === "confirmed" ? "Order confirmed." : "Details saved.", "success");
       loadOrder();
     } catch (err) {
       showToast(
@@ -352,7 +351,7 @@ export default function AdminOrderDetailPage() {
 
       <div className="bg-white border border-brand-lightgold/40 rounded-xl p-6 mb-6">
         <h2 className="font-sans text-[11px] uppercase tracking-widest text-brand-mud mb-4">
-          Dispatch & Tracking Details
+          {order.status === "pending" && order.paymentStatus === "paid" ? "Paid · Awaiting admin confirmation" : "Dispatch & Tracking Details"}
         </h2>
         <div className="flex flex-col sm:flex-row gap-3">
           <select
@@ -361,6 +360,9 @@ export default function AdminOrderDetailPage() {
             className="border border-brand-lightgold/60 px-3 py-2 text-sm rounded-md"
           >
             {[order.status, ...(NEXT_STATUS[order.status] || [])]
+              .filter((s) => s !== "confirmed" || order.status === s ||
+                (isAdmin && order.stockDeducted && !order.stockRestored && order.stockShortLines?.length === 0 &&
+                  !order.refundRequired && !order.paymentIssue))
               .filter(
                 (s) =>
                   order.paymentStatus === "paid" ||
@@ -369,11 +371,12 @@ export default function AdminOrderDetailPage() {
               )
               .map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {s === "confirmed" && order.status === "pending" ? "Confirm paid order" : s}
                 </option>
               ))}
           </select>
           <select
+            disabled={order.status === "pending"}
             value={courierPartner}
             onChange={(e) => setCourierPartner(e.target.value)}
             className="border border-brand-lightgold/60 px-3 py-2 text-sm rounded-md"
@@ -386,6 +389,7 @@ export default function AdminOrderDetailPage() {
           </select>
           <input
             type="text"
+            disabled={order.status === "pending"}
             value={awbNumber}
             onChange={(e) => setAwbNumber(e.target.value)}
             placeholder="Enter Tracking / AWB Number..."
@@ -393,10 +397,10 @@ export default function AdminOrderDetailPage() {
           />
           <button
             onClick={handleUpdateStatus}
-            disabled={saving}
+            disabled={saving || (order.status === "pending" && newStatus === "pending")}
             className="bg-brand-coffee text-white px-5 py-2 font-sans text-xs uppercase tracking-widest rounded-md hover:bg-brand-african disabled:opacity-50"
           >
-            {saving ? "Saving..." : "Save Details"}
+            {saving ? "Saving..." : order.status === "pending" && newStatus === "confirmed" ? "Confirm order" : "Save Details"}
           </button>
         </div>
 

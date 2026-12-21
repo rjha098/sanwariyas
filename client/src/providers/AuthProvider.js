@@ -8,6 +8,7 @@ import {
   createContext,
   useMemo,
 } from "react";
+import { usePathname } from "next/navigation";
 import api, {
   unifiedLogin,
   verifyOTP,
@@ -492,26 +493,6 @@ export function AuthProvider({ children }) {
     retryPendingRelease();
   }, []);
 
-  //Universal heartbeat — fires for EVERY authenticated user (customer
-  // or admin) on EVERY page, regardless of screen size.
-  useEffect(() => {
-    if (!token) return;
-
-    const ping = () => {
-      api
-        .post(
-          "/auth/heartbeat",
-          {},
-          { headers: { Authorization: `Bearer ${token}` } },
-        )
-        .catch(() => {});
-    };
-
-    ping();
-    const intervalId = setInterval(ping, 60000);
-    return () => clearInterval(intervalId);
-  }, [token]);
-
   const contextValue = useMemo(
     () => ({
       token,
@@ -574,6 +555,97 @@ export function AuthProvider({ children }) {
   );
 
   return (
-    <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={contextValue}>
+      {children}
+      {!authChecking && <Activity token={token} role={user?.role} />}
+    </AuthContext.Provider>
+  );
+}
+
+let tabId;
+let sequence = 0;
+function Activity({ token, role }) {
+  const path = usePathname();
+  const slug = path?.match(/^\/products\/([^/]+)\/?$/)?.[1] || "";
+  const team = role === "admin" || role === "staff";
+  const [info, setInfo] = useState(null);
+  const [dismissed, dismiss] = useState("");
+
+  useEffect(() => {
+    let stopped = false, active = false, timer, last = 0;
+    const interval = team ? 60000 : 25000;
+    const headers = token ? { Authorization: "Bearer " + token } : {};
+    let browser;
+    if (!team) {
+      try {
+        tabId ||= crypto.randomUUID();
+        const key = "sanwariyas_presence";
+        if (!localStorage.getItem(key)) localStorage.setItem(key, crypto.randomUUID());
+        browser = localStorage.getItem(key);
+      } catch {
+        // No stable browser key. Do not inflate counts by inventing a new viewer per tab.
+        if (!token) return;
+      }
+    }
+    const report = (leave = false) => {
+      clearTimeout(timer);
+      if (leave && !active) return;
+      active = !leave;
+      last = ++sequence;
+      const current = last;
+      if (leave) {
+        if (browser) {
+          fetch(api.defaults.baseURL + "/auth/heartbeat", {
+            method: "POST", keepalive: true, credentials: "omit",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ presence: { browser, tab: tabId, sequence: current, leave: true } }),
+          }).catch(() => {});
+        }
+        return;
+      }
+      const payload = browser ? { presence: {
+        browser, tab: tabId, sequence: current, slug,
+      } } : {};
+      api.post("/auth/heartbeat", payload, { headers, timeout: 10000, skipRateLimitRetry: true })
+        .then(({ data }) => {
+          if (!stopped && current === last && browser)
+            setInfo({ path, token, data });
+        })
+        .catch(() => { if (!stopped && current === last) setInfo(null); });
+      timer = setTimeout(() => report(), interval);
+    };
+    const hide = () => { report(true); if (!stopped) setInfo(null); };
+    const sync = () => {
+      if (document.hidden) hide();
+      else if (!active) report();
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", sync);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", sync);
+      report(true);
+    };
+  }, [path, slug, team, token]);
+
+  if (!path || team || info?.path !== path || info.token !== token || dismissed === path ||
+      (path !== "/" && path !== "/products" && !slug && path !== "/lookbook")) return null;
+  const { vendors, customers, others } = info.data;
+  const message = slug ? (others === 1 ? "Someone else is viewing this product." :
+    others > 1 ? others + " other people are viewing this product." : "") :
+    vendors || customers ? vendors + " vendor" + (vendors === 1 ? "" : "s") + " · " +
+      customers + " customer" + (customers === 1 ? "" : "s") + " online" : "";
+  if (!message) return null;
+  return (
+    <aside className="pointer-events-none fixed left-3 sm:left-6 z-30 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-brand-terracotta/20 bg-white/95 text-brand-coffee shadow-md flex items-center gap-2 pl-4 pr-1 text-xs font-sans"
+      style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}>
+      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-emerald-700" />
+      <span role="status">{message}</span>
+      <button className="pointer-events-auto w-10 h-11 text-lg" type="button" aria-label="Dismiss activity" onClick={() => dismiss(path)}>×</button>
+    </aside>
   );
 }

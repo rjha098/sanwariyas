@@ -1,8 +1,8 @@
 //  FILE: client/src/app/checkout/page.js
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { useToast } from "@/hooks/useToast";
@@ -14,6 +14,7 @@ import {
   toOrderItems,
   totalSetsOf,
 } from "@/lib/setRules";
+import { useProductPrices } from "@/hooks/useProductPrices";
 import { loadBuyNow, clearBuyNow, markBuyNowOrder } from "@/lib/buyNow";
 
 import {
@@ -35,32 +36,31 @@ import GstDetailsBox, {
 import "./shop-checkout.css";
 
 export default function CheckoutPage() {
+  return <Suspense fallback={<p>Loading checkout…</p>}><CheckoutRoute /></Suspense>;
+}
+
+function CheckoutRoute() {
+  const params = useSearchParams();
+  const { user } = useAuth();
+  const resumeId = params.get("shippingQuote") || "";
+  const mode = resumeId ? "quote" : params.get("buynow") === "1" ? "buynow" : "cart";
+  return <Checkout key={JSON.stringify([user?.id, mode, resumeId])} mode={mode} resumeId={resumeId} />;
+}
+
+const keyFor = (address, lines) => JSON.stringify([address, toOrderItems(lines)]);
+
+function Checkout({ mode, resumeId }) {
   const router = useRouter();
   const { token, user, isAuthenticated, authChecking } = useAuth();
   const toastCtx = useToast();
   const cart = useCart();
 
-  // "cart"   = normal checkout of the shopping cart.
-  // "buynow" = ONE product from Buy Now (kept in sessionStorage, never in the cart).
-  // null     = still reading the URL (client only).
-  const [mode, setMode] = useState(null);
-  const [resumeId, setResumeId] = useState("");
+  const [binding, setBinding] = useState(null);
   const [resumeItems, setResumeItems] = useState([]);
   const [resumeLoaded, setResumeLoaded] = useState(false);
   const [resumeError, setResumeError] = useState("");
   const [buyNowItem, setBuyNowItem] = useState(null);
   const [buyNowLoaded, setBuyNowLoaded] = useState(false);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-
-    const quoteId = params.get("shippingQuote");
-    const isBuyNow = params.get("buynow") === "1";
-
-    setResumeId(quoteId || "");
-
-    setMode(quoteId ? "quote" : isBuyNow ? "buynow" : "cart");
-  }, []);
 
   useEffect(() => {
     if (mode !== "buynow" || authChecking || !isAuthenticated || buyNowLoaded) {
@@ -70,12 +70,13 @@ export default function CheckoutPage() {
     setBuyNowLoaded(true);
   }, [mode, authChecking, isAuthenticated, buyNowLoaded, user?.email]);
 
+  const buyPricing = useProductPrices([mode === "buynow" && buyNowItem?.productId]);
   const items =
     mode === "quote"
       ? resumeItems
       : mode === "buynow"
         ? buyNowItem
-          ? [buyNowItem]
+          ? [{ ...buyNowItem, ...buyPricing.prices?.get(buyNowItem.productId) }]
           : []
         : cart.items;
 
@@ -117,7 +118,7 @@ export default function CheckoutPage() {
 
         if (
           !q?.checkoutItems?.length ||
-          !q.shippingAddressId ||
+          !q.shippingAddressId || (q.international && !q.checkoutId) ||
           !["requested", "quoted", "approved"].includes(q.status)
         ) {
           throw new Error(
@@ -125,6 +126,11 @@ export default function CheckoutPage() {
           );
         }
 
+        setBinding({
+          key: keyFor(String(q.shippingAddressId), q.checkoutItems),
+          id: q.checkoutId || crypto.randomUUID(),
+          resume: q._id,
+        });
         setResumeItems(q.checkoutItems);
         setSelectedAddressId(String(q.shippingAddressId));
       })
@@ -151,7 +157,19 @@ export default function CheckoutPage() {
   const [quoteLoading, setQuoteLoading] = useState(false);
 
   // Server-calculated GST breakdown for the selected address (nothing is saved).
-  const quoteKey = JSON.stringify([selectedAddressId, toOrderItems(items)]);
+  // Keep the identifier only while this address and cart are unchanged.
+  // A notification deliberately restores one specific checkout.
+  const cartKey = keyFor(selectedAddressId, items);
+  const checkoutId = binding?.key === cartKey ? binding.id : "";
+  useEffect(() => {
+    if (!selectedAddressId) setBinding(null);
+    else if (!checkoutId) setBinding({ key: cartKey, id: crypto.randomUUID() });
+  }, [cartKey, checkoutId, selectedAddressId]);
+  const quoteKey = JSON.stringify([cartKey, checkoutId]);
+  const restart = () => {
+    setBinding({ key: cartKey, id: crypto.randomUUID() });
+    setApproval(null);
+  };
   const [approval, setApproval] = useState(null);
   const shippingQuoteId = approval?.key === quoteKey ? approval.id : "";
   const [gst, setGst] = useState({
@@ -171,7 +189,7 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     setQuoteError("");
-    if (!token || !selectedAddressId || !allQuantitiesValid) {
+    if (!token || !selectedAddressId || !checkoutId || !allQuantitiesValid) {
       setPreview(null);
       setQuoteLoading(false);
       return undefined;
@@ -179,12 +197,18 @@ export default function CheckoutPage() {
     let cancelled = false;
     setQuoteLoading(true);
     quoteOrder(token, {
-      shippingAddressId: selectedAddressId,
+      shippingAddressId: selectedAddressId, checkoutId,
       items: toOrderItems(items),
       ...(shippingQuoteId ? { shippingQuoteId } : {}),
     })
       .then((res) => {
         if (cancelled) return;
+        if (binding?.resume && res.quote.shipping?.requiresQuote &&
+            res.quote.shipping.quote?._id !== binding.resume) {
+          setQuoteError("This shipping quote has changed. Start a new request.");
+          setPreview(null);
+          return;
+        }
         setPreview({ key: quoteKey, tick: quoteTick, id: shippingQuoteId, data: res.quote });
         // An approved quote unlocks the price: ask again WITH it so the server includes it.
         const q = res.quote.shipping?.quote;
@@ -236,7 +260,7 @@ export default function CheckoutPage() {
 
       router.replace(`/login?mode=signin&redirect=${back}`);
     }
-  }, [mode, authChecking, isAuthenticated, router]);
+  }, [mode, authChecking, isAuthenticated, router, resumeId]);
 
   useEffect(() => {
     if (hydrated && items.length === 0 && mode !== "quote") {
@@ -323,7 +347,7 @@ export default function CheckoutPage() {
         buyerCompany: user?.company || "",
         // Only the id is sent; the server finds it in THIS customer's saved addresses
         // and copies it into the order as a snapshot.
-        shippingAddressId: selectedAddressId,
+        shippingAddressId: selectedAddressId, checkoutId,
         items: toOrderItems(items),
         ...(shippingQuoteId ? { shippingQuoteId } : {}),
         customerGst: gst.enabled
@@ -401,7 +425,8 @@ export default function CheckoutPage() {
     );
   }
 
-  if (authChecking || !hydrated) {
+  if (!authChecking && !isAuthenticated) return null;
+  if (authChecking || !hydrated || buyPricing.pending || (mode === "cart" && cart.pricesLoading)) {
     return (
       <main className="co-loading" aria-busy="true">
         <div className="sw-spinner" aria-hidden="true" />
@@ -410,6 +435,9 @@ export default function CheckoutPage() {
     );
   }
 
+  if (!quote && items.some(i => !Number.isFinite(i.price)) && mode !== "quote") {
+    return <main className="co-loading"><p role="alert">Prices unavailable. Please refresh or review your cart.</p></main>;
+  }
   return (
     <main className="sw-page co-shell">
       <PaymentModal
@@ -526,7 +554,12 @@ export default function CheckoutPage() {
                   shipping={quote.shipping}
                   addressId={selectedAddressId}
                   orderItems={toOrderItems(items)}
-                  onChanged={refreshQuote}
+                  key={quoteKey}
+                  checkoutId={checkoutId}
+                  onChanged={(nextId) => {
+                    if (nextId && nextId !== checkoutId) setBinding({ key: cartKey, id: nextId });
+                    refreshQuote();
+                  }}
                 />
               </>
             )}
@@ -542,7 +575,10 @@ export default function CheckoutPage() {
             )}
             {quoteError && (
               <p className="co-summary__msg co-summary__msg--error">
-                {quoteError}
+                {quoteError}{" "}
+                <button type="button" className="sw-btn sw-btn--outline" onClick={restart}>
+                  Start fresh checkout
+                </button>
               </p>
             )}
             <div className="co-summary__total">

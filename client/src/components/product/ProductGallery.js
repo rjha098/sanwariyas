@@ -50,6 +50,8 @@ export default function ProductGallery({ product }) {
           src={getImageUrl(activeImage)}
           alt={`${product.name} view`}
           className="sw-gal__img sw-img-swap"
+          decoding="async"
+          fetchPriority="high"
         />
         {product.isFeatured && (
           <div className="sw-gal__feat">
@@ -119,7 +121,12 @@ export default function ProductGallery({ product }) {
               className={`sw-gal__thumb ${activeImage === img ? "is-active" : ""}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={getImageUrl(img)} alt={`Thumbnail ${i + 1}`} />
+              <img
+                src={getImageUrl(img)}
+                alt={`Thumbnail ${i + 1}`}
+                loading="lazy"
+                decoding="async"
+              />{" "}
             </button>
           ))}
         </div>

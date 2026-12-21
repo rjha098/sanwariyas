@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import { exportCheckout } from "./fixtures/exportCheckout.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import {
@@ -133,7 +134,8 @@ describe("order GST (server-side)", () => {
       LUT_VALID_TO: "2099-12-31",
     });
     const p = await makeProduct();
-    const o = await createOrder(user(), buyer, [{ productId: String(p._id), pieces: 10 }], addr("New York", "USA"));
+    const id = user(), items = [{ productId: String(p._id), pieces: 10 }], address = addr("New York", "USA");
+    const o = await createOrder(id, buyer, items, address, await exportCheckout(id, items, address));
     expect(o.tax.treatment).toBe("export_lut");
     expect(o.tax.customerCountryCode).toBe("US");
     expect(o.tax.totalTax).toBe(0);
@@ -141,7 +143,7 @@ describe("order GST (server-side)", () => {
     expect(o.tax.currency).toBe("INR");
     expect(o.tax.lutArn).toBe("TEST-ARN-1");
     expect(o.tax.lutDeclaration).toBe("SUPPLY MEANT FOR EXPORT UNDER LUT WITHOUT PAYMENT OF IGST");
-    expect(o.totalAmount).toBe(7490);
+    expect(o.totalAmount).toBe(7490 + 40);
   });
 
   it("quote matches the order that is created, and saves nothing", async () => {
@@ -252,7 +254,9 @@ describe("GST invoice PDF", () => {
       const p = await makeProduct({ name: `Long product name number ${i} `.repeat(3) });
       cart.push({ productId: String(p._id), pieces: 10 });
     }
-    const o = await createOrder(user(), buyer, cart, addr(state, country));
+    const id = user(), address = addr(state, country);
+    const o = await createOrder(id, buyer, cart, address,
+      country === "USA" ? await exportCheckout(id, cart, address) : {});
     await markOrderPaid(o._id, { cfPaymentId: "pdf" });
     return Order.findById(o._id).lean();
   };

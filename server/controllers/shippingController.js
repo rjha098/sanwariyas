@@ -5,7 +5,6 @@ import * as shipping from "../services/shippingService.js";
 import { logAudit } from "../services/auditService.js";
 import User from "../models/User.js";
 import Notification from "../models/Notification.js";
-import ShippingQuote from "../models/ShippingQuote.js";
 import { validateAddressInput } from "../utils/addressRules.js";
 import { checkDeliverable } from "../utils/internationalRules.js";
 import { buildOrderItemsForShipping } from "../services/orderService.js";
@@ -83,6 +82,7 @@ export const putRate = wrap(async (req, res) => {
       baseCharge: after.baseCharge,
       baseWeightKg: after.baseWeightKg,
       perKgCharge: after.perKgCharge,
+      currency: after.currency, incrementKg: after.incrementKg, volumetricDivisor: after.volumetricDivisor,
       estimatedDays: after.estimatedDays,
     },
   });
@@ -98,11 +98,12 @@ export const respondQuote = wrap(async (req, res) => {
     return res
       .status(400)
       .json({ success: false, message: "Invalid quote id." });
-  const { before, after } = await shipping.respondToQuote(
+  const { before, after, preview } = await shipping.respondToQuote(
     req.params.id,
     req.body || {},
     actorOf(req),
   );
+  if (preview) return res.json({ success: true, preview });
   await logAudit({
     req,
     action: "shipping.quote_priced",
@@ -119,22 +120,9 @@ export const respondQuote = wrap(async (req, res) => {
       amount: after.amount,
       currency: after.currency,
       amountInr: after.amountInr,
-      validUntil: after.validUntil,
+      validUntil: after.validUntil, calculation: after.calculation,
     },
   });
-  const owner = await ShippingQuote.findById(req.params.id)
-    .select("userId")
-    .lean();
-  if (owner?.userId) {
-    await Notification.create({
-      recipientId: owner.userId,
-      type: "system",
-      title: "Your shipping quote is ready",
-      message: `Shipping to ${after.destination?.country || "your address"}: ₹${after.amountInr}. Open checkout to approve it and pay.`,
-
-      link: `/checkout?shippingQuote=${req.params.id}`,
-    }).catch(() => {});
-  }
   res.json({ success: true, quote: after });
 });
 
@@ -188,6 +176,7 @@ export const requestQuote = wrap(async (req, res) => {
     items,
     address,
     shippingAddressId: req.body?.shippingAddressId,
+    checkoutId: req.body?.checkoutId,
     note: req.body?.note,
   });
   if (quote.created) {
@@ -204,6 +193,7 @@ export const requestQuote = wrap(async (req, res) => {
 });
 
 export const getQuote = wrap(async (req, res) => {
+  if (!req.authUser?.id || req.authUser.role !== "customer") return res.status(403).json({ success: false });
   if (!mongoose.isValidObjectId(req.params.id))
     return res
       .status(400)
@@ -223,6 +213,7 @@ export const decide = (approve) =>
       return res
         .status(400)
         .json({ success: false, message: "Invalid quote id." });
+    if (!req.authUser?.id || req.authUser.role !== "customer") return res.status(403).json({ success: false });
     const quote = await shipping.decideQuote({
       userId: req.authUser.id,
       quoteId: req.params.id,

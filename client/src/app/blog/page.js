@@ -59,7 +59,7 @@ export default async function BlogListingPage({ searchParams }) {
       `${BACKEND_URL}/api/blogs?status=published&page=${page}&limit=${limit}`,
       {
         cache: "no-store",
-      }
+      },
     );
 
     if (res.ok) {
@@ -77,7 +77,7 @@ export default async function BlogListingPage({ searchParams }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF3E8] py-16 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-brand-linen py-16 px-4 sm:px-6 lg:px-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -128,11 +128,11 @@ export default async function BlogListingPage({ searchParams }) {
 
       <div className="max-w-6xl mx-auto">
         <div className="text-center mb-16">
-          <h1 className="font-display text-4xl md:text-5xl text-[#574325] mb-4">
+          <h1 className="font-display text-4xl md:text-5xl text-brand-bark mb-4">
             Wholesale Ethnic Wear Journal & Industry Insights
           </h1>
 
-          <p className="font-sans text-sm text-[#a07f61] max-w-2xl mx-auto">
+          <p className="font-sans text-sm text-brand-tan max-w-2xl mx-auto">
             Discover the latest trends, styling tips, manufacturing insights,
             and industry updates from SANWARIYAS, a Wholesale Ethnic Wear
             Supplier India, Indian Ethnic Wear Manufacturer, and B2B Ethnic Wear
@@ -141,12 +141,12 @@ export default async function BlogListingPage({ searchParams }) {
         </div>
 
         {blogs.length === 0 ? (
-          <div className="text-center py-20 text-[#a07f61]">
+          <div className="text-center py-20 text-brand-tan">
             <p>No articles published on this page. Check back soon!</p>
             {page > 1 && (
               <Link
                 href="/blog"
-                className="text-[#6F4E37] underline mt-4 inline-block font-sans text-sm hover:text-[#574325]"
+                className="text-[#6F4E37] underline mt-4 inline-block font-sans text-sm hover:text-brand-bark"
               >
                 &larr; Go back to Page 1
               </Link>
@@ -160,9 +160,9 @@ export default async function BlogListingPage({ searchParams }) {
                   href={`/blog/${blog.slug}`}
                   key={blog._id}
                   title={`Read ${blog.title} - SANWARIYAS Ethnic Wear Manufacturer Journal`}
-                  className="group flex flex-col bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-[#E8D5A3]/40"
+                  className="group flex flex-col bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-brand-sand/40"
                 >
-                  <div className="aspect-[3/4] overflow-hidden bg-[#FAF3E8]">
+                  <div className="aspect-[3/4] overflow-hidden bg-brand-linen">
                     {blog.featuredImage ? (
                       <img
                         src={`${IMAGE_URL}${blog.featuredImage}`}
@@ -172,7 +172,7 @@ export default async function BlogListingPage({ searchParams }) {
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[#E8D5A3]">
+                      <div className="w-full h-full flex items-center justify-center text-brand-sand">
                         No Image
                       </div>
                     )}
@@ -180,22 +180,25 @@ export default async function BlogListingPage({ searchParams }) {
 
                   <div className="p-6 flex flex-col flex-1">
                     <div className="flex items-center gap-3 mb-3">
-                      <span className="font-sans text-[10px] tracking-[0.2em] uppercase text-[#BE6E5B]">
+                      <span className="font-sans text-[10px] tracking-[0.2em] uppercase text-brand-terracotta">
                         {blog.category?.name || "Uncategorized"}
                       </span>
-                      <span className="w-1 h-1 rounded-full bg-[#E8D5A3]"></span>
-                      <span className="font-sans text-[10px] text-[#a07f61] uppercase tracking-wider">
+                      <span className="w-1 h-1 rounded-full bg-brand-sand"></span>
+                      <span className="font-sans text-[10px] text-brand-tan uppercase tracking-wider">
                         {blog.createdAt
-                          ? new Date(blog.createdAt).toLocaleDateString("en-US", {
-                              month: "short",
-                              day: "numeric",
-                              year: "numeric",
-                            })
+                          ? new Date(blog.createdAt).toLocaleDateString(
+                              "en-US",
+                              {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              },
+                            )
                           : "Recently Published"}
                       </span>
                     </div>
 
-                    <h2 className="font-display text-xl text-[#574325] mb-3 group-hover:text-[#BE6E5B] transition-colors line-clamp-2">
+                    <h2 className="font-display text-xl text-brand-bark mb-3 group-hover:text-brand-terracotta transition-colors line-clamp-2">
                       {blog.title}
                     </h2>
 
@@ -203,7 +206,7 @@ export default async function BlogListingPage({ searchParams }) {
                       {blog.excerpt || "Click to read the full story..."}
                     </p>
 
-                    <div className="mt-auto pt-4 border-t border-[#E8D5A3]/30 font-sans text-xs tracking-widest uppercase text-[#574325] group-hover:text-[#BE6E5B] flex items-center gap-2">
+                    <div className="mt-auto pt-4 border-t border-brand-sand/30 font-sans text-xs tracking-widest uppercase text-brand-bark group-hover:text-brand-terracotta flex items-center gap-2">
                       Read Article &rarr;
                     </div>
                   </div>
@@ -221,12 +224,12 @@ export default async function BlogListingPage({ searchParams }) {
                       className={`w-12 h-12 flex items-center justify-center border font-sans text-sm transition-colors ${
                         page === pageNum
                           ? "bg-[#6F4E37] text-white border-[#6F4E37]"
-                          : "bg-white text-[#6F4E37] border-[#E8D5A3] hover:bg-[#FAF3E8]"
+                          : "bg-white text-[#6F4E37] border-brand-sand hover:bg-brand-linen"
                       }`}
                     >
                       {pageNum}
                     </Link>
-                  )
+                  ),
                 )}
               </div>
             )}

@@ -154,7 +154,7 @@ export const createOrder = async (req, res) => {
     if (req.quoteOnly) {
       const quote = await orderService.quoteOrder(items, shippingAddress, {
         userId: userObj.id,
-        shippingQuoteId,
+        shippingQuoteId, shippingAddressId, checkoutId: req.body.checkoutId,
       });
       return res.json({ success: true, quote });
     }
@@ -164,7 +164,7 @@ export const createOrder = async (req, res) => {
       buyer,
       items,
       shippingAddress,
-      { shippingQuoteId, customerGst: req.body.customerGst },
+      { shippingQuoteId, shippingAddressId, checkoutId: req.body.checkoutId, customerGst: req.body.customerGst },
     );
 
     return res.status(order.reused ? 200 : 201).json({ success: true, order });
@@ -219,7 +219,7 @@ export const getOrderDetail = async (req, res) => {
 // PDF invoice built from the saved order. Customers can only download their OWN orders.
 export const viewOrderByLink = async (req, res) => {
   try {
-    const view = await viewOrderByToken(req.params.token);
+    const view = await viewOrderByToken(req.params.token, req.authUser);
     if (!view) {
       return res
         .status(404)
@@ -313,10 +313,12 @@ export const updateOrderStatusAdmin = async (req, res) => {
     const prior = await Order.findById(req.params.id)
       .select("orderNumber status awbNumber courierPartner")
       .lean();
-    const order = await orderService.updateOrderStatus(req.params.id, req.body);
+    if (req.body.status === "confirmed" && req.authUser.role !== "admin")
+      return res.status(403).json({ success: false, message: "Administrator confirmation required." });
+    const order = await orderService.updateOrderStatus(req.params.id, req.body, req.authUser);
     await logAudit({
       req,
-      action: "order.updated",
+      action: req.body.status === "confirmed" ? "order.confirmed" : "order.updated",
       entityType: "order",
       entityId: req.params.id,
       entityLabel: prior?.orderNumber || "",

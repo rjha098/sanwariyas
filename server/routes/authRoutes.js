@@ -43,7 +43,7 @@ import {
   deleteAddress,
   makeDefaultAddress,
 } from "../controllers/addressController.js";
-import { requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
+import { requireAuth, requireStaff, requireAdmin, optionalAuth } from "../utils/authUtils.js";
 import { validateSignup } from "../middlewares/validateSignup.js";
 
 const router = express.Router();
@@ -91,7 +91,8 @@ router.delete("/addresses/:addressId", requireAuth, deleteAddress);
 router.patch("/addresses/:addressId/default", requireAuth, makeDefaultAddress);
 
 // Online Status Routes
-router.post("/heartbeat", requireAuth, heartbeat);
+router.post("/heartbeat", (req, res, next) =>
+  (req.body?.presence ? optionalAuth : requireAuth)(req, res, next), heartbeat);
 router.patch("/visibility", requireAuth, toggleVisibility);
 router.get("/visibility", requireAuth, getVisibility);
 router.post("/offline", requireAuth, setOffline);

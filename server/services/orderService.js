@@ -100,6 +100,9 @@ const RESERVE_MS =
   60 *
   1000;
 const isSetLine = (i) => Boolean(i.setId && i.colour);
+// A repeated SKU can span several piece lines. Only restore the lines
+// actually deducted, even if the retailer replenishes stock before cancellation.
+const shortPieceId = (item, index) => "pieces:" + index + ":" + item.product;
 const shortLineId = (i) =>
   `${i.product}|${i.setId}|${String(i.colour).toLowerCase()}`;
 
@@ -767,6 +770,8 @@ const shippingForOrder = (s) => ({
   baseCharge: s.baseCharge || 0,
   perKgCharge: s.perKgCharge || 0,
   quoteId: s.quoteId || undefined,
+  ...(s.checkoutId ? { checkoutId: s.checkoutId, calculation: s.calculation,
+    shippingAddressId: s.shippingAddressId, quoteRevision: s.quoteRevision } : {}),
   quoteCurrency: s.quoteCurrency || "",
   quoteAmount: s.quoteAmount || 0,
 });
@@ -792,6 +797,7 @@ export const quoteOrder = async (cartItems, shippingAddress, options = {}) => {
     address: { ...shippingAddress, ...address },
     userId: options.userId,
     quoteId: options.shippingQuoteId,
+    checkoutId: options.checkoutId, shippingAddressId: options.shippingAddressId,
   });
   if (held && !held._id.equals(ship.orderId)) throw httpError("Shipping quote changed.", 409);
   const { items, tax, totalAmount } = buildTaxSnapshot(
@@ -806,6 +812,7 @@ export const quoteOrder = async (cartItems, shippingAddress, options = {}) => {
   const existingQuote = ship.requiresQuote
     ? await findMyQuoteForCart({
         userId: options.userId,
+        checkoutId: options.checkoutId, shippingAddressId: options.shippingAddressId,
         items: built,
         address: { ...shippingAddress, ...address },
       })
@@ -825,6 +832,7 @@ export const quoteOrder = async (cartItems, shippingAddress, options = {}) => {
       chargeableKg: ship.chargeableKg || 0,
       totalWeightKg: ship.totalWeightKg || 0,
       quote: existingQuote,
+      calculation: ship.calculation,
     },
     items: items.map((i) => ({
       productId: String(i.product),
@@ -877,9 +885,9 @@ export const createOrder = async (
     address: shipping,
     userId,
     quoteId: options.shippingQuoteId,
+    checkoutId: options.checkoutId, shippingAddressId: options.shippingAddressId,
   });
   if (held && !held._id.equals(ship.orderId)) throw httpError("Shipping quote changed.", 409);
-  if (ship.requiresQuote) throw quoteRequiredError();
   const shippingDoc = shippingForOrder(ship);
 
   const { items, tax, totalAmount } = buildTaxSnapshot(
@@ -888,6 +896,8 @@ export const createOrder = async (
     new Date(),
     ship.charge,
   );
+
+  if (ship.requiresQuote) throw quoteRequiredError();
 
   // Reuse a recent identical unpaid order instead of creating a duplicate.
   const since = new Date(Date.now() - DUPLICATE_ORDER_WINDOW_MIN * 60 * 1000);
@@ -903,7 +913,7 @@ export const createOrder = async (
     .lean();
   const signature = itemsSignature(items);
   const matches = (saved, fields) => Object.entries(fields).every(
-    ([k, v]) => String(saved?.[k] ?? "") === String(v ?? ""),
+    ([k, v]) => k === "calculation" ? JSON.stringify(saved?.[k]) === JSON.stringify(v) : String(saved?.[k] ?? "") === String(v ?? ""),
   );
   const same = recent.find((o) =>
     itemsSignature(o.items) === signature && o.totalAmount === totalAmount &&
@@ -1084,7 +1094,7 @@ export async function resumePaidSales(after, limit, currentPass) {
         currentPass();
         const saved = await Order.findById(_id).read("primary");
         currentPass();
-        if (saved?.stockDeducted && saved.status === "confirmed" && saved.paymentStatus === "paid")
+        if (saved?.stockDeducted && saved.status !== "cancelled" && saved.paymentStatus === "paid")
           await notifyPaidOrder(saved, true);
       }
       status = "done";
@@ -1199,26 +1209,7 @@ export const markOrderPaid = async (
     }
   }
 
-  // A retry may be the first worker to see a committed payment.
-  const resume =
-    !justPaid &&
-    !order.stockDeducted &&
-    order.paidAt instanceof Date &&
-    Number.isFinite(+order.paidAt);
-  if (order.status === "pending" && (justPaid || resume)) {
-    await Order.updateOne(
-      {
-        _id: orderId,
-        status: "pending",
-        paymentStatus: "paid",
-        stockRestored: { $ne: true },
-        ...noOpenFailure,
-      },
-      { $set: { status: "confirmed" } },
-      { writeConcern: { w: "majority", j: true } },
-    );
-  }
-
+  // Payment settlement never advances fulfilment.
   const assignInvoice = () =>
     ensureTaxInvoiceNumber(orderId).catch((err) =>
       console.error("Tax invoice number assignment failed:", err.message),
@@ -1235,7 +1226,9 @@ export const markOrderPaid = async (
         stockRecoveryId: { $exists: false },
         ...noOpenFailure,
       },
-      { $set: { stockDeducted: true } },
+      // The legacy claim precedes the debits. Omit the final shortage report
+      // while working so confirmation cannot race the claim.
+      { $set: { stockDeducted: true }, $unset: { stockShortLines: 1 } },
       { new: false, writeConcern: { w: "majority", j: true } },
     );
     if (stockClaim) {
@@ -1246,8 +1239,12 @@ export const markOrderPaid = async (
       const alerts = [];
       const shortLines = [];
       try {
-        for (const item of order.items) {
-          if (!item.product) continue;
+        for (const [index, item] of order.items.entries()) {
+          if (!item.product) {
+            shortLines.push(shortPieceId(item, index));
+            alerts.push("missing product on line " + (index + 1));
+            continue;
+          }
           if (item.setId && item.colour) {
             // Set-based line already held for this order at checkout: nothing more to deduct.
             if (order.setStockReserved) continue;
@@ -1293,7 +1290,8 @@ export const markOrderPaid = async (
           const prod = await Product.findById(item.product)
             .select("stock")
             .lean();
-          if (prod && typeof prod.stock !== "number") continue; // untracked
+          if (prod && prod.stock == null) continue; // untracked
+          shortLines.push(shortPieceId(item, index));
           alerts.push(
             prod
               ? `insufficient stock for "${item.name}" at payment time`
@@ -1320,17 +1318,18 @@ export const markOrderPaid = async (
         await invoice;
         await Order.updateOne(
           { _id: orderId },
-          { $set: { stockDeducted: false } },
+          { $set: { stockDeducted: false, stockShortLines: [] } },
         );
         throw stockError;
       }
       await invoice;
-      if (shortLines.length) {
-        await Order.updateOne(
-          { _id: orderId },
-          { $set: { stockShortLines: shortLines } },
-        );
-      }
+      const closed = await Order.updateOne(
+        { _id: orderId, paymentStatus: "paid", stockDeducted: true, stockRestored: false,
+          stockShortLines: { $exists: false } },
+        { $set: { stockShortLines: shortLines } },
+        { writeConcern: { w: "majority", j: true } },
+      );
+      if (!closed.matchedCount) throw httpError("Check stock before confirming.", 503);
       if (alerts.length) {
         const note = `STOCK ALERT: ${alerts.join("; ")} — please review.`;
         await Order.updateOne({ _id: orderId }, [
@@ -1402,7 +1401,7 @@ async function deliverAdminNotices(_id, current = () => {}) {
     if (key === "paid" && row.stockDeducted === true) {
       title = "New Paid Order";
       message = "Order " + row.orderNumber + " paid by " + (row.buyerCompany || row.buyerName || "customer") +
-        " - " + (row.totalPieces ?? 0) + " pieces, \u20b9" + row.totalAmount.toLocaleString("en-IN") + ".";
+        " - " + (row.totalPieces ?? 0) + " pieces, \u20b9" + row.totalAmount.toLocaleString("en-IN") + ". Review for confirmation.";
     } else if (key === "refund" && row.status === "cancelled" && row.refundRequired === true) {
       title = "Refund needed \u2014 paid cancelled order";
       message = "Order " + row.orderNumber + " was paid after cancellation (\u20b9" + row.totalAmount + "). Please refund.";
@@ -1452,7 +1451,7 @@ async function notifyPaidOrder(order, localWorker = false) {
     isGlobalAdmin: true,
     type: "new_order",
     title: "New Paid Order",
-    message: `Order ${order.orderNumber} paid by ${order.buyerCompany || order.buyerName} — ${order.totalPieces} pieces, ₹${order.totalAmount.toLocaleString("en-IN")}.`,
+    message: `Order ${order.orderNumber} paid by ${order.buyerCompany || order.buyerName} — ${order.totalPieces} pieces, ₹${order.totalAmount.toLocaleString("en-IN")}. Review for confirmation.`,
     relatedOrderId: order._id,
     link: `/operations-center/orders/${order._id}`,
   });
@@ -2295,8 +2294,8 @@ const applyCancellationEffects = async (order) => {
       { $set: { stockRestored: true } },
     );
     if (claim) {
-      for (const item of order.items) {
-        if (!item.product) continue;
+      for (const [index, item] of order.items.entries()) {
+        if (!item.product || order.stockShortLines?.includes(shortPieceId(item, index))) continue;
         if (item.setId && item.colour) {
           // Never put back sets that were never taken (shortfall at payment time).
           if ((order.stockShortLines || []).includes(shortLineId(item)))
@@ -2470,13 +2469,14 @@ async function finishPaidStock(row, guard) {
 export const updateOrderStatus = async (
   id,
   { status, awbNumber, courierPartner, adminNotes },
+  actor,
 ) => {
   const order = await Order.findById(id).select("+setReservation");
   if (!order) throw httpError("Order not found", 404);
 
   if (
     status &&
-    !Object.prototype.hasOwnProperty.call(STATUS_TRANSITIONS, status)
+    (typeof status !== "string" || !Object.prototype.hasOwnProperty.call(STATUS_TRANSITIONS, status))
   ) {
     throw httpError("Invalid order status");
   }
@@ -2493,6 +2493,13 @@ export const updateOrderStatus = async (
   if (status && status !== order.status && localReturnScope() &&
       order.paymentStatus === "paid" && !order.stockDeducted)
     throw httpError("Stock confirmation is pending. Please retry.", 503);
+  const confirming = status === "confirmed";
+  if (confirming && (actor?.role !== "admin" || !(actor.id || actor.email)))
+    throw httpError("Only an administrator can confirm a paid order.", 403);
+  if (confirming && order.status !== "pending")
+    throw httpError("This order is no longer awaiting confirmation.", 409);
+  if (order.status === "pending" && awbNumber?.trim() && awbNumber !== order.awbNumber)
+    throw httpError("Confirm the order before adding tracking.", 409);
   const paidCancel = status === "cancelled" && order.paymentStatus === "paid" && localReturnScope();
   if (paidCancel && order.status === "cancelled" &&
       await Order.exists({ _id: order._id, paidReturnKey: { $exists: true } }))
@@ -2523,14 +2530,27 @@ export const updateOrderStatus = async (
     } else {
       moved = await Order.findOneAndUpdate(
         { _id: id, status: order.status, ...noOpenFailure,
+          ...(confirming ? {
+            paymentStatus: "paid", paidAt: { $type: "date" }, stockDeducted: true,
+            stockRestored: false, stockShortLines: { $size: 0 }, refundRequired: { $ne: true },
+            paymentIssue: { $in: ["", null] }, confirmedAt: { $exists: false },
+            confirmedBy: { $exists: false },
+          } : {}),
+          ...(status === "cancelled" && !localReturnScope() ? {
+            paymentStatus: order.paymentStatus,
+            ...(order.status === "pending" && order.paymentStatus === "paid" ?
+              { stockDeducted: true, stockShortLines: { $type: "array" } } : {}),
+          } : {}),
           ...(status === "cancelled" && localReturnScope() ? {
             $nor: [{ stockRecoveryId: { $exists: true }, setStockReserved: false,
               setReservedUntil: { $type: "date" } }],
             paymentStatus: order.paymentStatus, setStockReserved: order.setStockReserved,
             stockDeducted: order.stockDeducted, updatedAt: order.updatedAt,
           } : {}) },
-        { $set: { status } },
-        { new: true },
+        { $set: confirming ? {
+          status, confirmedAt: new Date(), confirmedBy: String(actor.id || actor.email),
+        } : { status } },
+        { new: true, writeConcern: { w: "majority", j: true } },
       );
     }
     if (!moved)
@@ -2543,7 +2563,7 @@ export const updateOrderStatus = async (
       await Notification.create({
         recipientId: moved.userId,
         type: "order_status",
-        title: "Order Status Updated",
+        title: confirming ? "Order confirmed" : "Order Status Updated",
         message: `Your order ${moved.orderNumber} is now "${status}".`,
         relatedOrderId: moved._id,
         link: `/my-orders/${moved._id}`,

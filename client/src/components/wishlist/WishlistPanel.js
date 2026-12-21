@@ -11,10 +11,11 @@ import { getImageUrl } from "@/lib/imageUrl";
 import "./wishlist.css";
 
 export default function WishlistPanel() {
-  const { token } = useAuth();
+  const { token, isAuthenticated, authChecking } = useAuth();
   const wishlist = useWishlist();
   const toast = useToast();
-  const [items, setItems] = useState(null);
+  const [loaded, setLoaded] = useState(null);
+  const items = token && loaded?.token === token ? loaded.items : null;
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -22,7 +23,7 @@ export default function WishlistPanel() {
     try {
       setError("");
       const res = await fetchWishlist(token);
-      setItems(res.items || []);
+      setLoaded({ token, items: res.items || [] });
     } catch (err) {
       setError(err.response?.data?.message || "Could not load your wishlist.");
     }
@@ -35,11 +36,12 @@ export default function WishlistPanel() {
   const remove = async (productId) => {
     const result = await wishlist.toggle(productId);
     if (result.ok) {
-      setItems((list) => list.filter((i) => i.productId !== productId));
+      setLoaded((last) => last?.token === token ? { token, items: last.items.filter(i => i.productId !== productId) } : last);
       toast.success("Removed from your wishlist.");
     } else if (result.message) toast.error(result.message);
   };
 
+  if (authChecking || !isAuthenticated) return null;
   if (error)
     return (
       <p role="alert" style={{ color: "#a33a2a" }}>

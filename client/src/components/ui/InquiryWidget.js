@@ -77,7 +77,7 @@ export default function InquiryWidget() {
           focus:outline-none
           focus-visible:ring-2
           focus-visible:ring-offset-2
-          focus-visible:ring-[#BE6E5B]
+          focus-visible:ring-brand-terracotta
         "
       >
         Get in Touch
@@ -89,11 +89,11 @@ export default function InquiryWidget() {
         href="/contact"
         aria-label="Inquire Now - send a wholesale inquiry"
         title="Inquire Now"
-        className="sw-inquiry-blink relative flex items-center justify-center w-14 h-14 text-white rounded-full bg-gradient-to-br from-[#a07f61] to-[#BE6E5B] border border-[#8C4535] hover:scale-110 transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#BE6E5B] pointer-events-auto"
+        className="sw-inquiry-blink relative flex items-center justify-center w-14 h-14 text-white rounded-full bg-gradient-to-br from-brand-tan to-brand-terracotta border border-[#8C4535] hover:scale-110 transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-terracotta pointer-events-auto"
       >
         {/* Pulsing ring */}
         <span
-          className="absolute inset-0 rounded-full border-2 border-[#BE6E5B] animate-[ping_2s_cubic-bezier(0,0,0.2,1)_infinite] opacity-50 motion-reduce:animate-none"
+          className="absolute inset-0 rounded-full border-2 border-brand-terracotta animate-[ping_2s_cubic-bezier(0,0,0.2,1)_infinite] opacity-50 motion-reduce:animate-none"
           aria-hidden="true"
         />
 

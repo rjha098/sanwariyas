@@ -205,25 +205,25 @@ function InquiryCard({ inquiry, onReply, onSelect, isSelected }) {
       onClick={() => onSelect(inquiry)}
       className={`cursor-pointer rounded-xl border transition-all duration-200 hover:shadow-md ${
         isSelected
-          ? "border-[#76543E] shadow-md"
-          : "border-[#E3D3B0]/60 hover:border-[#76543E]/40"
-      } ${!inquiry.isViewedByUser && hasReplies ? "bg-[#FAF7F0]" : "bg-white"}`}
+          ? "border-brand-coffee shadow-md"
+          : "border-brand-lightgold/60 hover:border-brand-coffee/40"
+      } ${!inquiry.isViewedByUser && hasReplies ? "bg-brand-cream" : "bg-white"}`}
     >
       <div className="p-5">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
               {!inquiry.isViewedByUser && hasReplies && (
-                <span className="w-2 h-2 rounded-full bg-[#76543E] flex-shrink-0 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-brand-coffee flex-shrink-0 animate-pulse" />
               )}
               {/*  ADDED: Flex styling and mini-badge for the sidebar list */}
-              <h3 className="font-sans font-semibold text-[#392A21] text-sm truncate flex items-center gap-2">
+              <h3 className="font-sans font-semibold text-brand-african text-sm truncate flex items-center gap-2">
                 {inquiry.productCategory ||
                   inquiry.productName ||
                   "General Inquiry"}
 
                 {!inquiry.isViewedByUser && hasReplies && (
-                  <span className="text-[8px] bg-[#76543E] text-white px-1.5 py-0.5 rounded-full font-sans font-bold tracking-[0.1em] shadow-sm flex-shrink-0">
+                  <span className="text-[8px] bg-brand-coffee text-white px-1.5 py-0.5 rounded-full font-sans font-bold tracking-[0.1em] shadow-sm flex-shrink-0">
                     NEW
                   </span>
                 )}
@@ -236,14 +236,14 @@ function InquiryCard({ inquiry, onReply, onSelect, isSelected }) {
                 )}
               </h3>
             </div>
-            <p className="font-sans text-xs text-[#76543E]/70 line-clamp-2">
+            <p className="font-sans text-xs text-brand-coffee/70 line-clamp-2">
               {inquiry.message}
             </p>
           </div>
           <div className="flex-shrink-0 flex flex-col items-end gap-2">
             <StatusBadge status={inquiry.status} />
             {adminReplies.length > 0 && (
-              <span className="font-sans text-[10px] text-[#76543E] font-semibold bg-[#76543E]/10 px-2 py-0.5 rounded-full">
+              <span className="font-sans text-[10px] text-brand-coffee font-semibold bg-brand-coffee/10 px-2 py-0.5 rounded-full">
                 {adminReplies.length}{" "}
                 {adminReplies.length === 1 ? "reply" : "replies"}
               </span>
@@ -252,17 +252,17 @@ function InquiryCard({ inquiry, onReply, onSelect, isSelected }) {
         </div>
 
         {lastReply && (
-          <div className="mt-3 pt-3 border-t border-[#E3D3B0]/50">
-            <p className="font-sans text-[11px] text-[#76543E]/60 mb-1 uppercase tracking-wider">
+          <div className="mt-3 pt-3 border-t border-brand-lightgold/50">
+            <p className="font-sans text-[11px] text-brand-coffee/60 mb-1 uppercase tracking-wider">
               Latest reply
             </p>
-            <p className="font-sans text-xs text-[#392A21] line-clamp-2 italic">
+            <p className="font-sans text-xs text-brand-african line-clamp-2 italic">
               "{lastReply.message}"
             </p>
           </div>
         )}
 
-        <div className="flex items-center gap-1 mt-3 text-[#76543E]/50">
+        <div className="flex items-center gap-1 mt-3 text-brand-coffee/50">
           <Icon.clock />
           <span className="font-sans text-[11px]">
             {new Date(inquiry.createdAt).toLocaleDateString("en-IN", {
@@ -350,12 +350,12 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
   }, [inquiry?._id, token]);
 
   return (
-    <div className="bg-white rounded-xl border border-[#E3D3B0]/60 flex flex-col h-[550px] max-h-[75vh]">
+    <div className="bg-white rounded-xl border border-brand-lightgold/60 flex flex-col h-[550px] max-h-[75vh]">
       {/* Header — same as before, no changes */}
-      <div className="px-6 py-4 border-b border-[#E3D3B0]/50 flex items-center justify-between">
+      <div className="px-6 py-4 border-b border-brand-lightgold/50 flex items-center justify-between">
         <div>
           {/*  ADDED: Added flex classes to position the badge next to the title */}
-          <h3 className="font-display text-lg text-[#392A21] flex items-center flex-wrap gap-3">
+          <h3 className="font-display text-lg text-brand-african flex items-center flex-wrap gap-3">
             {inquiry.productCategory ||
               inquiry.productName ||
               "General Inquiry"}
@@ -370,7 +370,7 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
           </h3>
           <div className="flex items-center gap-3 mt-1">
             <StatusBadge status={inquiry.status} />
-            <span className="font-sans text-[11px] text-[#76543E]/50">
+            <span className="font-sans text-[11px] text-brand-coffee/50">
               {new Date(inquiry.createdAt).toLocaleDateString("en-IN", {
                 day: "numeric",
                 month: "long",
@@ -384,7 +384,7 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
             onClick={() => router.push(`/my-inquiries/${inquiry._id}`)}
             aria-label="Maximize inquiry details"
             title="Open in full page"
-            className="text-[#76543E]/40 hover:text-[#C6A56B] transition-colors"
+            className="text-brand-coffee/40 hover:text-brand-gold transition-colors"
           >
             <svg
               viewBox="0 0 24 24"
@@ -400,7 +400,7 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
             onClick={onClose}
             aria-label="Close inquiry details"
             title="Close details"
-            className="text-[#76543E]/40 hover:text-red-500 transition-colors"
+            className="text-brand-coffee/40 hover:text-red-500 transition-colors"
           >
             <svg
               viewBox="0 0 24 24"
@@ -416,36 +416,36 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
       </div>
 
       {/* Details strip */}
-      <div className="px-6 py-3 bg-[#FAF7F0]/50 border-b border-[#E3D3B0]/30 grid grid-cols-2 gap-2 text-xs font-sans flex-shrink-0">
+      <div className="px-6 py-3 bg-brand-cream/50 border-b border-brand-lightgold/30 grid grid-cols-2 gap-2 text-xs font-sans flex-shrink-0">
         <span>
-          <span className="text-[#76543E]/50 uppercase tracking-wider text-[10px]">
+          <span className="text-brand-coffee/50 uppercase tracking-wider text-[10px]">
             Qty:{" "}
           </span>
-          <span className="text-[#392A21] font-semibold">
+          <span className="text-brand-african font-semibold">
             {inquiry.quantity} pcs
           </span>
         </span>
         <span>
-          <span className="text-[#76543E]/50 uppercase tracking-wider text-[10px]">
+          <span className="text-brand-coffee/50 uppercase tracking-wider text-[10px]">
             Budget:{" "}
           </span>
-          <span className="text-[#392A21] font-semibold">
+          <span className="text-brand-african font-semibold">
             {inquiry.budgetRange || "Not specified"}
           </span>
         </span>
         <span>
-          <span className="text-[#76543E]/50 uppercase tracking-wider text-[10px]">
+          <span className="text-brand-coffee/50 uppercase tracking-wider text-[10px]">
             Country:{" "}
           </span>
-          <span className="text-[#392A21] font-semibold">
+          <span className="text-brand-african font-semibold">
             {inquiry.country}
           </span>
         </span>
         <span>
-          <span className="text-[#76543E]/50 uppercase tracking-wider text-[10px]">
+          <span className="text-brand-coffee/50 uppercase tracking-wider text-[10px]">
             WhatsApp:{" "}
           </span>
-          <span className="text-[#392A21] font-semibold">
+          <span className="text-brand-african font-semibold">
             {formatPhone(inquiry.whatsapp)}{" "}
           </span>
         </span>
@@ -454,7 +454,7 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
       {/*  TASK 1: chatContainerRef attached here */}
       <div
         ref={chatContainerRef}
-        className="flex-1 overflow-y-auto px-6 py-4 space-y-4 bg-[#FAF7F0]"
+        className="flex-1 overflow-y-auto px-6 py-4 space-y-4 bg-brand-cream"
       >
         {allMessages.map((msg, idx) => {
           const isAdmin = msg.role === "admin" || msg.role === "staff";
@@ -466,8 +466,8 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
               <div
                 className={`max-w-[85%] px-4 py-3 rounded-2xl font-sans text-sm ${
                   isAdmin
-                    ? "bg-white border border-[#E3D3B0]/60 text-[#392A21] rounded-tl-sm"
-                    : "bg-[#76543E] text-white rounded-tr-sm"
+                    ? "bg-white border border-brand-lightgold/60 text-brand-african rounded-tl-sm"
+                    : "bg-brand-coffee text-white rounded-tr-sm"
                 }`}
               >
                 <p className="text-[10px] uppercase tracking-wider opacity-50 mb-1">
@@ -500,7 +500,7 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
       </div>
 
       {/* Reply input */}
-      <div className="px-6 py-4 border-t border-[#E3D3B0]/40 bg-white flex-shrink-0">
+      <div className="px-6 py-4 border-t border-brand-lightgold/40 bg-white flex-shrink-0">
         <div className="flex gap-3">
           <textarea
             value={replyMsg}
@@ -513,12 +513,12 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
             }}
             placeholder="Type your message... (Enter to send)"
             rows={2}
-            className="flex-1 p-3 border border-[#E3D3B0]/60 rounded-xl focus:outline-none focus:border-[#76543E] font-sans text-sm resize-none"
+            className="flex-1 p-3 border border-brand-lightgold/60 rounded-xl focus:outline-none focus:border-brand-coffee font-sans text-sm resize-none"
           />
           <button
             onClick={handleSend}
             disabled={sending || !replyMsg.trim()}
-            className="px-4 py-2 bg-[#76543E] text-white rounded-xl hover:bg-[#392A21] disabled:opacity-40 transition-colors flex-shrink-0 self-end"
+            className="px-4 py-2 bg-brand-coffee text-white rounded-xl hover:bg-brand-african disabled:opacity-40 transition-colors flex-shrink-0 self-end"
           >
             <Icon.send />
           </button>
@@ -646,7 +646,7 @@ export default function UserDashboard() {
         onUpdate: setPay,
       });
       if (final === "paid") {
-        showToast("Payment confirmed. Thank you!", "success");
+        showToast("Payment received. Check your order for admin confirmation.", "success");
         setPay(null);
         loadOrders();
       }
@@ -848,8 +848,8 @@ export default function UserDashboard() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#FAF7F0] flex items-center justify-center">
-        <p className="font-sans text-xs tracking-[0.3em] uppercase text-[#76543E]/50">
+      <div className="min-h-screen bg-brand-cream flex items-center justify-center">
+        <p className="font-sans text-xs tracking-[0.3em] uppercase text-brand-coffee/50">
           Loading...
         </p>
       </div>
@@ -857,9 +857,9 @@ export default function UserDashboard() {
   }
 
   const inputCls =
-    "w-full px-4 py-2.5 border border-[#E3D3B0]/60 rounded-lg font-sans text-sm text-[#392A21] placeholder-[#76543E]/50 focus:outline-none focus:border-[#76543E] transition-colors bg-[#FAF7F0]/50";
+    "w-full px-4 py-2.5 border border-brand-lightgold/60 rounded-lg font-sans text-sm text-brand-african placeholder-brand-coffee/50 focus:outline-none focus:border-brand-coffee transition-colors bg-brand-cream/50";
   const labelCls =
-    "block font-sans text-[11px] tracking-[0.2em] uppercase text-[#76543E] mb-2 font-semibold";
+    "block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-coffee mb-2 font-semibold";
 
   return (
     <>
@@ -884,12 +884,12 @@ export default function UserDashboard() {
 
       {/*  DELETION CONFIRMATION MODAL */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#392A21]/55 backdrop-blur-sm p-4 sw-fade-in">
-          <div className="sw-modal border border-[#E3D3B0] p-6 max-w-md w-full">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-african/55 backdrop-blur-sm p-4 sw-fade-in">
+          <div className="sw-modal border border-brand-lightgold p-6 max-w-md w-full">
             <h3 className="font-display text-xl text-red-600 mb-2">
               Delete Account?
             </h3>
-            <p className="font-sans text-sm text-[#76543E] mb-6 leading-relaxed">
+            <p className="font-sans text-sm text-brand-coffee mb-6 leading-relaxed">
               Are you completely sure? This action is permanent. All your
               personal data and wholesale inquiries will be deleted and cannot
               be recovered.
@@ -898,7 +898,7 @@ export default function UserDashboard() {
               <button
                 onClick={() => setShowDeleteModal(false)}
                 disabled={isDeleting}
-                className="px-5 py-2 font-sans text-xs tracking-widest uppercase text-[#392A21] border border-[#E3D3B0] rounded-lg hover:bg-[#FAF7F0] transition-colors"
+                className="px-5 py-2 font-sans text-xs tracking-widest uppercase text-brand-african border border-brand-lightgold rounded-lg hover:bg-brand-cream transition-colors"
               >
                 Cancel
               </button>
@@ -916,7 +916,7 @@ export default function UserDashboard() {
 
       <div className="sw-page min-h-screen">
         {/* Top bar */}
-        <div className="bg-white border-b border-[#E3D3B0]/60 sticky top-[83px] z-30 shadow-sm">
+        <div className="bg-white border-b border-brand-lightgold/60 sticky top-[83px] z-30 shadow-sm">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
             <div className="flex items-center gap-4">
               {/*  SEO FIX: Descriptive aria-label for accessibility */}
@@ -924,7 +924,7 @@ export default function UserDashboard() {
                 onClick={() => setSidebarOpen((o) => !o)}
                 aria-label="Toggle Dashboard Sidebar Navigation"
                 title="Open Sidebar"
-                className="lg:hidden text-[#76543E] p-1"
+                className="lg:hidden text-brand-coffee p-1"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -937,10 +937,10 @@ export default function UserDashboard() {
                 </svg>
               </button>
               <div>
-                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#C6A56B]">
+                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-gold">
                   Sanwariyas
                 </p>
-                <p className="font-display text-sm text-[#392A21]">
+                <p className="font-display text-sm text-brand-african">
                   My Account
                 </p>
               </div>
@@ -950,11 +950,11 @@ export default function UserDashboard() {
                 <button
                   onClick={() => setActiveTab("inquiries")}
                   aria-label={`You have ${unreadCount} unread inquiries`}
-                  className="relative text-[#76543E] hover:text-[#392A21] transition-colors"
+                  className="relative text-brand-coffee hover:text-brand-african transition-colors"
                   title={`You have unread replies in ${unreadCount} inquiry topic(s)`}
                 >
                   <Icon.bell />
-                  <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-[#76543E] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-brand-coffee text-white text-[9px] font-bold rounded-full flex items-center justify-center">
                     {unreadCount}
                   </span>
                 </button>
@@ -964,12 +964,12 @@ export default function UserDashboard() {
                 onClick={() => router.push("/")}
                 aria-label="Return to SANWARIYAS Home"
                 title="Return to Homepage"
-                className="text-[#76543E] hover:text-[#392A21] transition-colors"
+                className="text-brand-coffee hover:text-brand-african transition-colors"
               >
                 <Icon.home />
               </button>
               <div
-                className="w-8 h-8 rounded-full bg-[#76543E] flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-brand-coffee flex items-center justify-center"
                 title="User Profile"
               >
                 <span className="font-sans text-white text-xs font-semibold">
@@ -984,23 +984,23 @@ export default function UserDashboard() {
           {/* Sidebar */}
           <aside
             className={`
-            fixed top-[83px] bottom-0 left-0 z-40 w-64 overflow-y-auto bg-white border-r border-[#E3D3B0]/60 transform transition-transform lg:static lg:overflow-visible lg:translate-x-0 lg:h-auto lg:z-auto
+            fixed top-[83px] bottom-0 left-0 z-40 w-64 overflow-y-auto bg-white border-r border-brand-lightgold/60 transform transition-transform lg:static lg:overflow-visible lg:translate-x-0 lg:h-auto lg:z-auto
             ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
           `}
           >
             {/* User info */}
-            <div className="p-6 border-b border-[#E3D3B0]/40">
+            <div className="p-6 border-b border-brand-lightgold/40">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#C6A56B] to-[#76543E] flex items-center justify-center flex-shrink-0">
+                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-brand-gold to-brand-coffee flex items-center justify-center flex-shrink-0">
                   <span className="font-display text-white text-lg">
                     {user?.name?.[0]?.toUpperCase() || "U"}
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <p className="font-sans text-sm font-semibold text-[#392A21] truncate">
+                  <p className="font-sans text-sm font-semibold text-brand-african truncate">
                     {user?.name || "Customer"}
                   </p>
-                  <p className="font-sans text-[11px] text-[#76543E]/60 truncate">
+                  <p className="font-sans text-[11px] text-brand-coffee/60 truncate">
                     {user?.email || ""}
                   </p>
                 </div>
@@ -1015,12 +1015,12 @@ export default function UserDashboard() {
                 ].map((s) => (
                   <div
                     key={s.label}
-                    className="text-center bg-[#FAF7F0] rounded-lg py-2"
+                    className="text-center bg-brand-cream rounded-lg py-2"
                   >
-                    <p className="font-display text-lg text-[#392A21]">
+                    <p className="font-display text-lg text-brand-african">
                       {s.value}
                     </p>
-                    <p className="font-sans text-[10px] text-[#76543E]/50 uppercase tracking-wider">
+                    <p className="font-sans text-[10px] text-brand-coffee/50 uppercase tracking-wider">
                       {s.label}
                     </p>
                   </div>
@@ -1039,20 +1039,20 @@ export default function UserDashboard() {
                   }}
                   className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-sans text-sm transition-all duration-150 ${
                     activeTab === item.key
-                      ? "bg-[#76543E] text-white shadow-sm"
-                      : "text-[#76543E] hover:bg-[#FAF7F0] hover:text-[#392A21]"
+                      ? "bg-brand-coffee text-white shadow-sm"
+                      : "text-brand-coffee hover:bg-brand-cream hover:text-brand-african"
                   }`}
                 >
                   <span
                     className={
-                      activeTab === item.key ? "text-white" : "text-[#C6A56B]"
+                      activeTab === item.key ? "text-white" : "text-brand-gold"
                     }
                   >
                     {item.icon}
                   </span>
                   <span className="flex-1 text-left">{item.label}</span>
                   {item.badge > 0 && (
-                    <span className="w-5 h-5 bg-white text-[#76543E] text-[10px] font-bold rounded-full flex items-center justify-center">
+                    <span className="w-5 h-5 bg-white text-brand-coffee text-[10px] font-bold rounded-full flex items-center justify-center">
                       {item.badge}
                     </span>
                   )}
@@ -1061,7 +1061,7 @@ export default function UserDashboard() {
             </nav>
 
             {/* Logout */}
-            <div className="p-4 border-t border-[#E3D3B0]/40 absolute bottom-0 w-full lg:static">
+            <div className="p-4 border-t border-brand-lightgold/40 absolute bottom-0 w-full lg:static">
               {/*  SEO FIX: Descriptive title attribute */}
               <button
                 onClick={handleLogout}
@@ -1087,7 +1087,7 @@ export default function UserDashboard() {
             {activeTab === "wishlist" && (
               <section aria-label="Wishlist">
                 <h2
-                  className="font-display text-2xl text-[#392A21]"
+                  className="font-display text-2xl text-brand-african"
                   style={{ marginBottom: 16 }}
                 >
                   My Wishlist
@@ -1100,10 +1100,10 @@ export default function UserDashboard() {
               <div>
                 <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h1 className="font-display text-2xl text-[#392A21]">
+                    <h1 className="font-display text-2xl text-brand-african">
                       My Orders
                     </h1>
-                    <p className="font-sans text-xs text-[#76543E]/60 mt-0.5">
+                    <p className="font-sans text-xs text-brand-coffee/60 mt-0.5">
                       {orders.length} total orders
                     </p>
                   </div>
@@ -1129,20 +1129,20 @@ export default function UserDashboard() {
                     <button
                       type="button"
                       onClick={loadOrders}
-                      className="font-sans text-xs tracking-[0.2em] uppercase bg-[#76543E] text-white px-5 py-2.5 rounded-lg hover:bg-[#392A21] transition-colors"
+                      className="font-sans text-xs tracking-[0.2em] uppercase bg-brand-coffee text-white px-5 py-2.5 rounded-lg hover:bg-brand-african transition-colors"
                     >
                       Try again
                     </button>
                   </div>
                 ) : orders.length === 0 ? (
                   <div className="sw-empty sw-fade-in">
-                    <div className="w-16 h-16 rounded-full bg-[#FAF7F0] flex items-center justify-center mx-auto mb-4 text-[#C6A56B]">
+                    <div className="w-16 h-16 rounded-full bg-brand-cream flex items-center justify-center mx-auto mb-4 text-brand-gold">
                       <Icon.order />
                     </div>
-                    <h3 className="font-display text-xl text-[#392A21] mb-2">
+                    <h3 className="font-display text-xl text-brand-african mb-2">
                       No orders yet.
                     </h3>
-                    <p className="font-sans text-sm text-[#76543E]/60 mb-6">
+                    <p className="font-sans text-sm text-brand-coffee/60 mb-6">
                       You haven't placed any wholesale orders yet.
                     </p>
                     <button
@@ -1157,15 +1157,15 @@ export default function UserDashboard() {
                     {orders.map((order) => (
                       <div
                         key={order._id}
-                        className="bg-white rounded-xl border border-[#E3D3B0]/60 p-5 hover:shadow-md transition-all hover:border-[#76543E]/40 flex flex-col justify-between"
+                        className="bg-white rounded-xl border border-brand-lightgold/60 p-5 hover:shadow-md transition-all hover:border-brand-coffee/40 flex flex-col justify-between"
                       >
                         <div>
                           <div className="flex justify-between items-start mb-3">
                             <div>
-                              <h3 className="font-sans font-bold text-[#392A21] text-base">
+                              <h3 className="font-sans font-bold text-brand-african text-base">
                                 {order.orderNumber}
                               </h3>
-                              <p className="font-sans text-[11px] text-[#76543E]/60 mt-1 uppercase tracking-wider">
+                              <p className="font-sans text-[11px] text-brand-coffee/60 mt-1 uppercase tracking-wider">
                                 {new Date(order.createdAt).toLocaleDateString(
                                   "en-IN",
                                   {
@@ -1176,21 +1176,23 @@ export default function UserDashboard() {
                                 )}
                               </p>
                             </div>
-                            <StatusBadge status={order.status} />
+                            {order.status === "pending" && order.paymentStatus === "paid"
+                              ? <span className="text-sm font-medium text-brand-rust">Awaiting admin confirmation</span>
+                              : <StatusBadge status={order.status} />}
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
                           <PaymentBadge paymentStatus={order.paymentStatus} />
-                          <span className="font-sans text-[11px] text-[#76543E]/70">
+                          <span className="font-sans text-[11px] text-brand-coffee/70">
                             {order.totalPieces} pieces
                           </span>
                         </div>
-                        <div className="flex justify-between items-end gap-3 mt-4 pt-4 border-t border-[#E3D3B0]/30">
+                        <div className="flex justify-between items-end gap-3 mt-4 pt-4 border-t border-brand-lightgold/30">
                           <div>
-                            <p className="font-sans text-[10px] uppercase tracking-widest text-[#76543E]/50">
+                            <p className="font-sans text-[10px] uppercase tracking-widest text-brand-coffee/50">
                               Amount Payable
                             </p>
-                            <p className="font-display text-lg text-[#392A21] font-bold mt-0.5">
+                            <p className="font-display text-lg text-brand-african font-bold mt-0.5">
                               ₹{order.totalAmount?.toLocaleString("en-IN")}
                             </p>
                           </div>
@@ -1201,7 +1203,7 @@ export default function UserDashboard() {
                                   type="button"
                                   onClick={() => handleRetryPayment(order)}
                                   disabled={retryingOrderId === order._id}
-                                  className="font-sans text-[10px] tracking-widest uppercase text-white bg-[#392A21] px-3 py-1.5 rounded-md hover:bg-[#392A21] transition-colors disabled:opacity-50"
+                                  className="font-sans text-[10px] tracking-widest uppercase text-white bg-brand-african px-3 py-1.5 rounded-md hover:bg-brand-african transition-colors disabled:opacity-50"
                                 >
                                   {retryingOrderId === order._id
                                     ? "Opening..."
@@ -1215,7 +1217,7 @@ export default function UserDashboard() {
                               onClick={() =>
                                 router.push(`/my-orders/${order._id}`)
                               }
-                              className="font-sans text-[10px] tracking-widest uppercase text-[#76543E] border border-[#76543E]/30 px-3 py-1.5 rounded-md hover:bg-[#FAF7F0] transition-colors"
+                              className="font-sans text-[10px] tracking-widest uppercase text-brand-coffee border border-brand-coffee/30 px-3 py-1.5 rounded-md hover:bg-brand-cream transition-colors"
                             >
                               {order.paymentStatus === "paid"
                                 ? "View / Invoice"
@@ -1235,10 +1237,10 @@ export default function UserDashboard() {
               <div>
                 <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h1 className="font-display text-2xl text-[#392A21]">
+                    <h1 className="font-display text-2xl text-brand-african">
                       My Inquiries
                     </h1>
-                    <p className="font-sans text-xs text-[#76543E]/60 mt-0.5">
+                    <p className="font-sans text-xs text-brand-coffee/60 mt-0.5">
                       {inquiries.length} total · {unreadCount} unread{" "}
                       {unreadCount > 0 ? "🔔" : ""}
                     </p>
@@ -1261,13 +1263,13 @@ export default function UserDashboard() {
                   </div>
                 ) : inquiries.length === 0 ? (
                   <div className="sw-empty sw-fade-in">
-                    <div className="w-16 h-16 rounded-full bg-[#FAF7F0] flex items-center justify-center mx-auto mb-4">
+                    <div className="w-16 h-16 rounded-full bg-brand-cream flex items-center justify-center mx-auto mb-4">
                       <Icon.inquiry />
                     </div>
-                    <h3 className="font-display text-xl text-[#392A21] mb-2">
+                    <h3 className="font-display text-xl text-brand-african mb-2">
                       No inquiries yet.
                     </h3>
-                    <p className="font-sans text-sm text-[#76543E]/60 mb-6">
+                    <p className="font-sans text-sm text-brand-coffee/60 mb-6">
                       Submit your first wholesale inquiry to get started.
                     </p>
                     <button
@@ -1330,13 +1332,13 @@ export default function UserDashboard() {
             {activeTab === "profile" && (
               <div>
                 <div className="flex items-center justify-between mb-6">
-                  <h1 className="font-display text-2xl text-[#392A21]">
+                  <h1 className="font-display text-2xl text-brand-african">
                     My Profile
                   </h1>
                   <div className="flex items-center gap-3">
                     <a
                       href="/account/security"
-                      className="font-sans text-xs tracking-[0.2em] uppercase border border-[#76543E] text-[#76543E] px-5 py-2.5 hover:bg-[#76543E] hover:text-white transition-colors rounded-lg"
+                      className="font-sans text-xs tracking-[0.2em] uppercase border border-brand-coffee text-brand-coffee px-5 py-2.5 hover:bg-brand-coffee hover:text-white transition-colors rounded-lg"
                     >
                       Account Security
                     </a>
@@ -1351,7 +1353,7 @@ export default function UserDashboard() {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl border border-[#E3D3B0]/60 p-6 md:p-8">
+                <div className="bg-white rounded-xl border border-brand-lightgold/60 p-6 md:p-8">
                   {profileLoading ? (
                     <div className="animate-pulse space-y-4">
                       <div className="h-10 w-full sw-skeleton"></div>
@@ -1383,7 +1385,7 @@ export default function UserDashboard() {
                             type="email"
                             value={user?.email || ""}
                             disabled
-                            className="w-full px-4 py-2.5 border border-[#E3D3B0]/60 rounded-lg font-sans text-sm text-[#392A21] bg-[#FAF7F0]/50 opacity-60 cursor-not-allowed outline-none"
+                            className="w-full px-4 py-2.5 border border-brand-lightgold/60 rounded-lg font-sans text-sm text-brand-african bg-brand-cream/50 opacity-60 cursor-not-allowed outline-none"
                           />
                         </div>
 
@@ -1394,11 +1396,11 @@ export default function UserDashboard() {
                             onChange={() => {}}
                             disabled
                             readOnly
-                            className="flex items-stretch w-full border border-[#E3D3B0]/60 rounded-lg overflow-hidden bg-[#FAF7F0]/50 text-sm opacity-60 cursor-not-allowed outline-none"
-                            textClassName="text-[#392A21]"
+                            className="flex items-stretch w-full border border-brand-lightgold/60 rounded-lg overflow-hidden bg-brand-cream/50 text-sm opacity-60 cursor-not-allowed outline-none"
+                            textClassName="text-brand-african"
                             verticalPadding="py-2.5"
                           />
-                          <p className="mt-1.5 font-sans text-[11px] text-[#76543E] italic">
+                          <p className="mt-1.5 font-sans text-[11px] text-brand-coffee italic">
                             Phone number is locked for security. Contact support
                             to change it.
                           </p>
@@ -1449,9 +1451,9 @@ export default function UserDashboard() {
                                     value={allowed[0]}
                                     disabled
                                     readOnly
-                                    className="w-full px-4 py-2.5 border border-[#E3D3B0]/60 rounded-lg font-sans text-sm text-[#392A21] bg-[#FAF7F0]/50 opacity-60 cursor-not-allowed outline-none"
+                                    className="w-full px-4 py-2.5 border border-brand-lightgold/60 rounded-lg font-sans text-sm text-brand-african bg-brand-cream/50 opacity-60 cursor-not-allowed outline-none"
                                   />
-                                  <p className="mt-1.5 font-sans text-[11px] text-[#76543E] italic">
+                                  <p className="mt-1.5 font-sans text-[11px] text-brand-coffee italic">
                                     Country follows your phone number. Contact
                                     support to change it.
                                   </p>
@@ -1500,20 +1502,20 @@ export default function UserDashboard() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 pt-6 mt-6 border-t border-[#E3D3B0]/40">
+                      <div className="flex items-center gap-3 pt-6 mt-6 border-t border-brand-lightgold/40">
                         <button
                           type="button"
                           onClick={() => {
                             setIsEditingProfile(false);
                             fetchProfile(); // Reset fields to DB data if cancelled
                           }}
-                          className="font-sans text-xs tracking-[0.2em] uppercase px-5 py-2.5 text-[#76543E] hover:bg-[#FAF7F0] rounded-lg transition-colors border border-[#E3D3B0]/60"
+                          className="font-sans text-xs tracking-[0.2em] uppercase px-5 py-2.5 text-brand-coffee hover:bg-brand-cream rounded-lg transition-colors border border-brand-lightgold/60"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
-                          className="font-sans text-xs tracking-[0.2em] uppercase bg-[#76543E] text-white px-6 py-2.5 hover:bg-[#392A21] transition-colors rounded-lg"
+                          className="font-sans text-xs tracking-[0.2em] uppercase bg-brand-coffee text-white px-6 py-2.5 hover:bg-brand-african transition-colors rounded-lg"
                         >
                           Save Changes
                         </button>
@@ -1549,12 +1551,12 @@ export default function UserDashboard() {
                         ].map((f) => (
                           <div
                             key={f.label}
-                            className="flex flex-col sm:flex-row sm:items-center py-4 border-b border-[#E3D3B0]/30 last:border-0 gap-1 sm:gap-4"
+                            className="flex flex-col sm:flex-row sm:items-center py-4 border-b border-brand-lightgold/30 last:border-0 gap-1 sm:gap-4"
                           >
-                            <span className="font-sans text-[10px] sm:text-[11px] uppercase tracking-widest text-[#76543E]/50 w-32 flex-shrink-0">
+                            <span className="font-sans text-[10px] sm:text-[11px] uppercase tracking-widest text-brand-coffee/50 w-32 flex-shrink-0">
                               {f.label}
                             </span>
-                            <span className="font-sans text-[13px] sm:text-sm text-[#392A21] font-medium">
+                            <span className="font-sans text-[13px] sm:text-sm text-brand-african font-medium">
                               {f.value}
                             </span>
                           </div>
@@ -1568,7 +1570,7 @@ export default function UserDashboard() {
                           <h4 className="font-sans text-sm font-semibold text-red-600">
                             Danger Zone
                           </h4>
-                          <p className="font-sans text-xs text-[#76543E]/60 mt-1">
+                          <p className="font-sans text-xs text-brand-coffee/60 mt-1">
                             Permanently delete your account and all associated
                             inquiries.
                           </p>

@@ -262,6 +262,13 @@ const notificationLimiter = rateLimit({
 });
 
 // Apply Limiters
+app.use("/api/", (req, res, next) => {
+  if (req.headers.authorization || req.path.startsWith("/products") || req.path.startsWith("/orders/view")) {
+    res.set("Cache-Control", "private, no-store");
+    res.vary("Authorization");
+  }
+  next();
+});
 app.use("/api/", hide500Details);
 app.use("/api/", generalLimiter);
 app.use("/api/auth/login", authLimiter);

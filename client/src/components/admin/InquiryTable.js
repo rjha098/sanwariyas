@@ -39,6 +39,7 @@ export default function InquiryTable({
   const router = useRouter();
   const [exportFrom, setExportFrom] = useState("");
   const [exportTo, setExportTo] = useState("");
+  const [now] = useState(() => Date.now());
 
   const handleViewDetails = async (
     inquiryId,
@@ -209,7 +210,7 @@ export default function InquiryTable({
                     key={inquiry._id}
                     className={`transition-colors ${
                       highlightedInquiryId === inquiry._id
-                        ? "bg-[#FEF9F0] border-l-4 border-l-[#C6A56B] shadow-sm"
+                        ? "bg-[#FEF9F0] border-l-4 border-l-brand-gold shadow-sm"
                         : isUnread
                           ? "bg-orange-50/50 hover:bg-gray-50"
                           : "hover:bg-gray-50"
@@ -255,9 +256,9 @@ export default function InquiryTable({
                       <p className="max-h-16 overflow-hidden">
                         {inquiry.message}
                       </p>
-                      
+
                       {inquiry.sampleImages?.length > 0 && (
-                        <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-[#FAF7F0] border border-[#E3D3B0] text-[10px] font-bold text-[#392A21]">
+                        <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-brand-cream border border-brand-lightgold text-[10px] font-bold text-brand-african">
                           📷 {inquiry.sampleImages.length} image
                           {inquiry.sampleImages.length > 1 ? "s" : ""}
                         </span>
@@ -282,14 +283,12 @@ export default function InquiryTable({
                         !isResolvedStatus(inquiry.status) && (
                           <p
                             className={`inline-block font-sans text-[10px] font-semibold mt-1 px-2 py-0.5 border rounded-sm ${
-                              new Date(inquiry.nextFollowUpAt).getTime() <=
-                              Date.now()
+                              new Date(inquiry.nextFollowUpAt).getTime() <= now
                                 ? "bg-red-50 text-red-700 border-red-300"
                                 : "bg-blue-50 text-blue-700 border-blue-200"
                             }`}
                           >
-                            {new Date(inquiry.nextFollowUpAt).getTime() <=
-                            Date.now()
+                            {new Date(inquiry.nextFollowUpAt).getTime() <= now
                               ? "⏰ Follow-up due "
                               : "📅 Follow-up "}
                             {shortDate(inquiry.nextFollowUpAt)}

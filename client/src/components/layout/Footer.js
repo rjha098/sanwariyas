@@ -46,7 +46,7 @@ export default function Footer() {
           }),
         }}
       />
-      <footer className="bg-[#5C3D2E] text-[#FDF7F2]/80">
+      <footer className="bg-[#5C3D2E] text-brand-blush/80">
         {/* Top ornament */}
         <div
           aria-hidden="true"
@@ -54,7 +54,7 @@ export default function Footer() {
         />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-12">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
             {/* Brand */}
             <div className="md:col-span-2">
               <h2 className="font-display text-3xl text-[#EAC9A8] tracking-widest mb-2">
@@ -63,7 +63,7 @@ export default function Footer() {
               <p className="font-serif italic text-[#EAC9A8]/70 text-sm tracking-widest mb-4">
                 Ethnic Luxury & Wholesale Manufacturing
               </p>
-              <p className="font-sans text-sm leading-relaxed text-[#FDF7F2]/60 max-w-xs">
+              <p className="font-sans text-sm leading-relaxed text-brand-blush/60 max-w-xs">
                 SANWARIYAS is a premium Jaipur-based Ethnic Wear Manufacturer
                 and B2B wholesale supplier, serving wholesalers, retailers,
                 distributors, boutiques, private label brands, and international
@@ -88,7 +88,7 @@ export default function Footer() {
                   <li key={link.href}>
                     <Link
                       href={link.href}
-                      className="font-sans text-sm text-[#FDF7F2]/60 hover:text-[#FDF7F2] transition-colors duration-300 flex items-center gap-2"
+                      className="font-sans text-sm text-brand-blush/60 hover:text-brand-blush transition-colors duration-300 flex items-center gap-2"
                     >
                       <span aria-hidden="true" className="text-[#EAC9A8]/40">
                         ›
@@ -110,7 +110,7 @@ export default function Footer() {
                   <span aria-hidden="true" className="text-[#EAC9A8] mt-0.5">
                     ✦
                   </span>
-                  <span className="text-[#FDF7F2]/60 leading-relaxed">
+                  <span className="text-brand-blush/60 leading-relaxed">
                     Shop no.- 10, 14, 1st floor, Shiv plaza, near HDFC Bank,
                     Sanganer
                     <br />
@@ -122,17 +122,17 @@ export default function Footer() {
                   <span aria-hidden="true" className="text-[#EAC9A8] mt-0.5">
                     ✦
                   </span>
-                  <span className="text-[#FDF7F2]/60">
+                  <span className="text-brand-blush/60">
                     <a
                       href="tel:+919352111306"
-                      className="hover:text-[#FDF7F2] transition-colors"
+                      className="hover:text-brand-blush transition-colors"
                     >
                       +91 9352111306
                     </a>
                     {" OR "}
                     <a
                       href="tel:+919251121306"
-                      className="hover:text-[#FDF7F2] transition-colors"
+                      className="hover:text-brand-blush transition-colors"
                     >
                       +91 9251121306
                     </a>
@@ -145,7 +145,7 @@ export default function Footer() {
                   </span>
                   <a
                     href="mailto:hrsanwariyas@gmail.com"
-                    className="text-[#FDF7F2]/60 hover:text-[#FDF7F2] transition-colors"
+                    className="[overflow-wrap:anywhere] text-brand-blush/60 hover:text-brand-blush transition-colors"
                   >
                     hrsanwariyas@gmail.com
                   </a>
@@ -154,9 +154,9 @@ export default function Footer() {
                   <span aria-hidden="true" className="text-[#EAC9A8] mt-0.5">
                     ✦
                   </span>
-                  <span className="text-[#FDF7F2]/60 leading-relaxed">
+                  <span className="text-brand-blush/60 leading-relaxed">
                     Mon–Sat: 10:30am – 7:30pm
-                    <span className="block text-xs text-[#FDF7F2]/45 tracking-wide">
+                    <span className="block text-xs text-brand-blush/45 tracking-wide">
                       IST (UTC+05:30)
                     </span>
                   </span>
@@ -166,8 +166,8 @@ export default function Footer() {
           </div>
 
           {/* Bottom bar */}
-          <div className="mt-12 pt-6 border-t border-[#FDF7F2]/10 flex flex-col md:flex-row justify-between items-center gap-6">
-            <p className="font-sans text-xs text-[#FDF7F2]/40 tracking-widest text-center md:text-left">
+          <div className="mt-12 pt-6 border-t border-brand-blush/10 flex flex-col md:flex-row justify-between items-center gap-6">
+            <p className="font-sans text-xs text-brand-blush/40 tracking-widest text-center md:text-left">
               © {year} SANWARIYAS Ethnic Wear Manufacturer. All Rights Reserved.
               Proudly Made in Jaipur, Rajasthan, India.
             </p>
@@ -265,13 +265,13 @@ export default function Footer() {
             {/*  UPDATED: Added Privacy Policy Link */}
             <nav
               aria-label="Legal Policies"
-              className="flex items-center gap-4 text-xs text-[#FDF7F2]/40 tracking-widest"
+              className="flex items-center gap-4 text-xs text-brand-blush/40 tracking-widest"
             >
               {/* <span aria-hidden="true">•</span> */}
 
               <Link
                 href="/privacy"
-                className="hover:text-[#FDF7F2]/70 transition-colors"
+                className="hover:text-brand-blush/70 transition-colors"
               >
                 Privacy Policy
               </Link>
@@ -280,7 +280,7 @@ export default function Footer() {
 
               <Link
                 href="/terms"
-                className="hover:text-[#FDF7F2]/70 transition-colors"
+                className="hover:text-brand-blush/70 transition-colors"
               >
                 Terms of Use
               </Link>

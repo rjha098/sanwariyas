@@ -32,6 +32,8 @@ export default function CartPage() {
   const { isAuthenticated, authChecking, token } = useAuth();
   const {
     items,
+    pricesLoading,
+    priceError,
     updatePieces,
     updateSets,
     removeItem,
@@ -164,7 +166,7 @@ export default function CartPage() {
     router.push("/checkout");
   };
 
-  if (authChecking || !hydrated || isVerifying) {
+  if (authChecking || !hydrated || isVerifying || pricesLoading) {
     return (
       <main className="cart-loading" aria-busy="true">
         <div className="sw-spinner" aria-hidden="true" />
@@ -173,9 +175,13 @@ export default function CartPage() {
     );
   }
 
-  if (!isAuthenticated) {
-    return null;
-  }
+  if (!isAuthenticated) return null;
+  if (priceError) return (
+    <main className="cart-loading">
+      <p role="alert">We could not verify your cart prices. Your items are saved.</p>
+      <button className="sw-btn sw-btn--primary" onClick={() => window.location.reload()}>Retry</button>
+    </main>
+  );
 
   return (
     <main className="sw-page cart-shell">

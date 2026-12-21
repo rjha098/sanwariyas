@@ -54,6 +54,7 @@ export default function ContactLogPanel({
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [feedback, setFeedback] = useState({ type: "", text: "" });
+ const [now] = useState(() => Date.now());
 
   const rootRef = useRef(null);
   const textareaRef = useRef(null);
@@ -81,7 +82,7 @@ export default function ContactLogPanel({
 
   const followUpOverdue =
     nextFollowUpAt &&
-    new Date(nextFollowUpAt).getTime() <= Date.now() &&
+    new Date(nextFollowUpAt).getTime() <= now &&
     !["resolved", "Closed"].includes(status);
 
   const todayStr = new Date().toISOString().slice(0, 10);

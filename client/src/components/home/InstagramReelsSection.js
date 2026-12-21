@@ -54,7 +54,7 @@ export default function InstagramReelsSection() {
   return (
     <section
       aria-labelledby="instagram-reels-heading"
-      className="bg-[#FDF7F2] py-16 md:py-20 border-y border-[#BE6E5B]/15 relative"
+      className="bg-brand-blush py-16 md:py-20 border-y border-brand-terracotta/15 relative"
     >
       <style>{`
         .ig-reels-strip::-webkit-scrollbar { display: none; }
@@ -64,22 +64,22 @@ export default function InstagramReelsSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Heading */}
         <div className="text-center mb-10 md:mb-12">
-          <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-4">
+          <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-4">
             Follow Us On Instagram
           </p>
           <h2
             id="instagram-reels-heading"
-            className="font-display text-3xl md:text-5xl text-[#7A3D2A] font-bold"
+            className="font-display text-3xl md:text-5xl text-brand-rust font-bold"
           >
             Watch Our Latest Reels
           </h2>
-          <p className="font-serif italic text-[#a07f61] mt-5 text-sm md:text-lg max-w-2xl mx-auto font-medium">
+          <p className="font-serif italic text-brand-tan mt-5 text-sm md:text-lg max-w-2xl mx-auto font-medium">
             See our newest collections in motion. Follow{" "}
             <a
               href={INSTAGRAM_PROFILE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-4 hover:text-[#7A3D2A] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7A3D2A] focus-visible:ring-offset-2 rounded-sm"
+              className="underline underline-offset-4 hover:text-brand-rust transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-rust focus-visible:ring-offset-2 rounded-sm"
             >
               @{INSTAGRAM_USERNAME}
             </a>{" "}
@@ -93,7 +93,7 @@ export default function InstagramReelsSection() {
             type="button"
             onClick={() => scrollByCards(-1)}
             aria-label="Previous reels"
-            className="hidden md:flex absolute -left-2 lg:-left-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full bg-white border border-[#E8D5A3] shadow-lg text-[#7A3D2A] hover:bg-[#7A3D2A] hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7A3D2A] focus-visible:ring-offset-2"
+            className="hidden md:flex absolute -left-2 lg:-left-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full bg-white border border-brand-sand shadow-lg text-brand-rust hover:bg-brand-rust hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-rust focus-visible:ring-offset-2"
           >
             <svg
               aria-hidden="true"
@@ -114,7 +114,7 @@ export default function InstagramReelsSection() {
             type="button"
             onClick={() => scrollByCards(1)}
             aria-label="Next reels"
-            className="hidden md:flex absolute -right-2 lg:-right-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full bg-white border border-[#E8D5A3] shadow-lg text-[#7A3D2A] hover:bg-[#7A3D2A] hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7A3D2A] focus-visible:ring-offset-2"
+            className="hidden md:flex absolute -right-2 lg:-right-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full bg-white border border-brand-sand shadow-lg text-brand-rust hover:bg-brand-rust hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-rust focus-visible:ring-offset-2"
           >
             <svg
               aria-hidden="true"
@@ -153,7 +153,7 @@ export default function InstagramReelsSection() {
                   className="absolute inset-0 w-full h-full object-cover"
                 />
               ) : (
-                <div className="absolute inset-0 bg-gradient-to-br from-[#BE6E5B]/50 to-[#7A3D2A]/70" />
+                <div className="absolute inset-0 bg-gradient-to-br from-brand-terracotta/50 to-brand-rust/70" />
               );
 
               const playIcon = (
@@ -161,7 +161,7 @@ export default function InstagramReelsSection() {
                   aria-hidden="true"
                   className="absolute inset-0 flex items-center justify-center"
                 >
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/85 text-[#7A3D2A] shadow-lg transition-transform duration-300 group-hover:scale-110">
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/85 text-brand-rust shadow-lg transition-transform duration-300 group-hover:scale-110">
                     <svg
                       width="22"
                       height="22"
@@ -178,14 +178,14 @@ export default function InstagramReelsSection() {
                 <article
                   key={reel.mediaId}
                   style={{ border: "1px solid rgba(232,213,163,0.6)" }}
-                  className="group relative flex-shrink-0 snap-start w-[220px] sm:w-[240px] lg:w-[260px] aspect-[9/16] rounded-2xl overflow-hidden bg-[#7A3D2A] shadow-md"
+                  className="group relative flex-shrink-0 snap-start w-[220px] sm:w-[240px] lg:w-[260px] aspect-[9/16] rounded-2xl overflow-hidden bg-brand-rust shadow-md"
                 >
                   {canPlayInline ? (
                     <button
                       type="button"
                       onClick={() => setActiveReel(reel)} // <--- Yahan modal khulne ka function lagaya hai
                       aria-label={`Play reel${title ? `: ${title}` : ""}`}
-                      className="absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7A3D2A]"
+                      className="absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-rust"
                     >
                       {thumb}
                       {playIcon}
@@ -196,7 +196,7 @@ export default function InstagramReelsSection() {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`Watch this reel on Instagram${title ? `: ${title}` : ""}`}
-                      className="absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7A3D2A]"
+                      className="absolute inset-0 w-full h-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-rust"
                     >
                       {thumb}
                       {playIcon}
@@ -217,7 +217,7 @@ export default function InstagramReelsSection() {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="Open this reel on Instagram"
-                      className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/85 text-[#7A3D2A] text-sm font-bold shadow hover:bg-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white"
+                      className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/85 text-brand-rust text-sm font-bold shadow hover:bg-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white"
                     >
                       <span aria-hidden="true">↗</span>
                     </a>
@@ -235,7 +235,7 @@ export default function InstagramReelsSection() {
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Follow @${INSTAGRAM_USERNAME} on Instagram`}
-            className="group inline-flex items-center gap-3 px-5 py-2.5 bg-gradient-to-r from-[#FAF3E8] to-[#FDF7F2] rounded-full border border-[#E8D5A3] shadow-sm hover:shadow-md transition-all duration-300 hover:-translate-y-1 hover:border-[#BE6E5B]/40 outline-none focus-visible:ring-2 focus-visible:ring-[#E1306C]"
+            className="group inline-flex items-center gap-3 px-5 py-2.5 bg-gradient-to-r from-brand-linen to-brand-blush rounded-full border border-brand-sand shadow-sm hover:shadow-md transition-all duration-300 hover:-translate-y-1 hover:border-brand-terracotta/40 outline-none focus-visible:ring-2 focus-visible:ring-[#E1306C]"
           >
             {/* Instagram gradient camera icon */}
             <span
@@ -275,11 +275,11 @@ export default function InstagramReelsSection() {
             {/* Divider + username */}
             <span
               aria-hidden="true"
-              className="text-[#E8D5A3] font-light text-lg leading-none select-none"
+              className="text-brand-sand font-light text-lg leading-none select-none"
             >
               |
             </span>
-            <span className="font-sans text-[#a07f61] font-medium text-[13px] md:text-[14px] whitespace-nowrap">
+            <span className="font-sans text-brand-tan font-medium text-[13px] md:text-[14px] whitespace-nowrap">
               @{INSTAGRAM_USERNAME}
             </span>
           </a>
@@ -328,7 +328,7 @@ export default function InstagramReelsSection() {
                 href={activeReel.permalink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/90 text-[#7A3D2A] px-4 py-2 rounded-full text-xs font-bold font-sans flex items-center gap-2 hover:bg-white shadow-lg transition-colors"
+                className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/90 text-brand-rust px-4 py-2 rounded-full text-xs font-bold font-sans flex items-center gap-2 hover:bg-white shadow-lg transition-colors"
               >
                 View on Instagram ↗
               </a>

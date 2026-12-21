@@ -253,7 +253,7 @@ export default function HeroSection() {
 
               {/* SEO H1 — small eyebrow line, semantically the page heading, stays constant across slides */}
               <h1
-                className="font-semibold mb-4 tracking-wide text-[#7A3D2A]"
+                className="font-semibold mb-4 tracking-wide text-brand-rust"
                 style={{
                   fontFamily: "'Jost',sans-serif",
                   fontSize: "clamp(12px, 1.2vw, 13px)",

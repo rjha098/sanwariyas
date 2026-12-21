@@ -16,6 +16,9 @@ const shippingQuoteSchema = new mongoose.Schema(
       index: true,
     },
     // Fingerprint of the cart lines + destination. A quote is only valid for this exact cart.
+    checkoutId: String,
+    calculation: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    noticePending: { type: Boolean, select: false },
     signature: { type: String, required: true, index: true },
     destination: {
       country: { type: String, required: true },
@@ -59,5 +62,12 @@ const shippingQuoteSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+shippingQuoteSchema.index({ userId: 1, checkoutId: 1 }, {
+  unique: true, partialFilterExpression: { checkoutId: { $type: "string" } },
+});
+shippingQuoteSchema.index({ userId: 1, noticePending: 1 }, {
+  partialFilterExpression: { noticePending: true },
+});
 
 export default mongoose.model("ShippingQuote", shippingQuoteSchema);

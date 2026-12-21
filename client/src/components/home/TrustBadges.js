@@ -227,22 +227,22 @@ export default function TrustBadges() {
     if (diff > 3) diff -= total;
 
     if (diff === 0)
-      return "radial-center shadow-[0_16px_40px_rgba(122,61,42,0.12)] bg-gradient-to-b from-[#FDF7F2] to-[#F5E8D8] border-[#BE6E5B]/40";
+      return "radial-center shadow-[0_16px_40px_rgba(122,61,42,0.12)] bg-gradient-to-b from-brand-blush to-[#F5E8D8] border-brand-terracotta/40";
     if (diff === -1)
-      return "radial-left-1 shadow-md bg-[#F2D9C3]/60 backdrop-blur-sm border-[#BE6E5B]/20";
+      return "radial-left-1 shadow-md bg-brand-peach/60 backdrop-blur-sm border-brand-terracotta/20";
     if (diff === 1)
-      return "radial-right-1 shadow-md bg-[#F2D9C3]/60 backdrop-blur-sm border-[#BE6E5B]/20";
+      return "radial-right-1 shadow-md bg-brand-peach/60 backdrop-blur-sm border-brand-terracotta/20";
     if (diff === -2)
-      return "radial-left-2 shadow-sm bg-[#F2D9C3]/40 backdrop-blur-sm border-[#BE6E5B]/10";
+      return "radial-left-2 shadow-sm bg-brand-peach/40 backdrop-blur-sm border-brand-terracotta/10";
 
     // ✅ FIX APPLIED HERE: Separated diff === 2 and diff === 3 to hide the 6th card properly
     if (diff === 2)
-      return "radial-right-2 shadow-sm bg-[#F2D9C3]/40 backdrop-blur-sm border-[#BE6E5B]/10";
-    if (diff === 3) return "radial-hidden-right-out bg-[#F2D9C3]/20";
+      return "radial-right-2 shadow-sm bg-brand-peach/40 backdrop-blur-sm border-brand-terracotta/10";
+    if (diff === 3) return "radial-hidden-right-out bg-brand-peach/20";
 
     // Fallback for hidden
-    if (diff < -2) return "radial-hidden-left-out bg-[#F2D9C3]/20";
-    return "radial-hidden-right-out bg-[#F2D9C3]/20";
+    if (diff < -2) return "radial-hidden-left-out bg-brand-peach/20";
+    return "radial-hidden-right-out bg-brand-peach/20";
   };
 
   return (
@@ -277,11 +277,11 @@ export default function TrustBadges() {
       >
         <div
           aria-hidden="true"
-          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#BE6E5B]/30 to-transparent"
+          className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-brand-terracotta/30 to-transparent"
         />
         <div
           aria-hidden="true"
@@ -305,14 +305,14 @@ export default function TrustBadges() {
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col items-center">
           {/* Header */}
           <div className="text-center mb-8 md:mb-12 w-full">
-            <p className="font-sans text-[8px] md:text-[10px] tracking-[0.7em] uppercase text-[#BE6E5B] font-bold mb-3">
+            <p className="font-sans text-[8px] md:text-[10px] tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-3">
               {" "}
               Why Retailers and Wholesalers Trust Us?{" "}
             </p>
 
             <h2
               id="trust-heading"
-              className="font-display text-5xl md:text-6xl text-[#7A3D2A] leading-tight drop-shadow-sm font-bold"
+              className="font-display text-5xl md:text-6xl text-brand-rust leading-tight drop-shadow-sm font-bold"
             >
               Trusted Manufacturing &amp; Export Excellence
               <span className="sr-only">
@@ -325,12 +325,14 @@ export default function TrustBadges() {
               aria-hidden="true"
               className="flex items-center justify-center gap-4 mt-5"
             >
-              <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-[#BE6E5B]" />
-              <span className="text-[#BE6E5B] text-base animate-pulse">✦</span>
-              <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-[#BE6E5B]" />
+              <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
+              <span className="text-brand-terracotta text-base animate-pulse">
+                ✦
+              </span>
+              <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="max-w-3xl mx-auto text-[#a07f61] text-sm md:text-base leading-relaxed mt-4 font-serif italic font-medium">
+            <p className="max-w-3xl mx-auto text-brand-tan text-sm md:text-base leading-relaxed mt-4 font-serif italic font-medium">
               SANWARIYAS is a trusted ethnic wear manufacturer serving
               wholesalers, distributors, retailers, boutiques, private label
               brands, and international buyers with premium in-house designed
@@ -346,19 +348,19 @@ export default function TrustBadges() {
                 className={`radial-card-wrapper rounded-3xl border p-4 md:p-6 flex flex-col items-center justify-center text-center ${getCardPositionClass(index)}`}
               >
                 {/* Inner Icon Circle */}
-                <div className="relative z-10 w-14 h-14 md:w-20 md:h-20 mx-auto mb-3 md:mb-5 rounded-full bg-white/50 border border-[#BE6E5B]/20 flex items-center justify-center shadow-inner">
+                <div className="relative z-10 w-14 h-14 md:w-20 md:h-20 mx-auto mb-3 md:mb-5 rounded-full bg-white/50 border border-brand-terracotta/20 flex items-center justify-center shadow-inner">
                   {badge.icon}
                 </div>
 
                 {/* Title */}
-                <h3 className="font-sans text-[11px] md:text-[13px] uppercase tracking-[0.18em] font-extrabold text-[#5C3120] leading-snug mb-3">
+                <h3 className="font-sans text-[11px] md:text-[13px] uppercase tracking-[0.18em] font-extrabold text-brand-espresso leading-snug mb-3">
                   {badge.label}
                 </h3>
 
                 {/* Divider */}
                 <div
                   aria-hidden="true"
-                  className="h-px w-10 bg-gradient-to-r from-transparent via-[#BE6E5B]/50 to-transparent mx-auto mb-3"
+                  className="h-px w-10 bg-gradient-to-r from-transparent via-brand-terracotta/50 to-transparent mx-auto mb-3"
                 />
 
                 {/* Subtitle */}
@@ -374,7 +376,7 @@ export default function TrustBadges() {
             <button
               onClick={prevSlide}
               aria-label="Previous Badge"
-              className="w-10 h-10 md:w-12 md:h-12 rounded-full border border-[#BE6E5B]/40 bg-white/60 backdrop-blur-sm flex items-center justify-center text-[#7A3D2A] hover:bg-[#BE6E5B] hover:text-white hover:border-[#BE6E5B] transition-all duration-300 shadow-sm"
+              className="w-10 h-10 md:w-12 md:h-12 rounded-full border border-brand-terracotta/40 bg-white/60 backdrop-blur-sm flex items-center justify-center text-brand-rust hover:bg-brand-terracotta hover:text-white hover:border-brand-terracotta transition-all duration-300 shadow-sm"
             >
               <svg
                 width="18"
@@ -392,7 +394,7 @@ export default function TrustBadges() {
             <button
               onClick={nextSlide}
               aria-label="Next Badge"
-              className="w-10 h-10 md:w-12 md:h-12 rounded-full border border-[#BE6E5B]/40 bg-white/60 backdrop-blur-sm flex items-center justify-center text-[#7A3D2A] hover:bg-[#BE6E5B] hover:text-white hover:border-[#BE6E5B] transition-all duration-300 shadow-sm"
+              className="w-10 h-10 md:w-12 md:h-12 rounded-full border border-brand-terracotta/40 bg-white/60 backdrop-blur-sm flex items-center justify-center text-brand-rust hover:bg-brand-terracotta hover:text-white hover:border-brand-terracotta transition-all duration-300 shadow-sm"
             >
               <svg
                 width="18"

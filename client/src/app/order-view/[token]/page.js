@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { useAuth } from "@/hooks/useAuth";
 import Link from "next/link";
 import { fetchOrderByLink } from "@/lib/api";
 import "./order-view.css";
@@ -18,15 +19,18 @@ const PAY = {
 
 export default function OrderViewPage() {
   const { token } = useParams();
-  const [order, setOrder] = useState(null);
+  const { token: access, authChecking } = useAuth();
+  const [view, setView] = useState(null);
+  const order = view?.access === access && view?.token === token ? view?.order : null;
   const [state, setState] = useState("loading");
 
   useEffect(() => {
     let cancelled = false;
-    fetchOrderByLink(token)
+    if (authChecking) return;
+    fetchOrderByLink(token, access)
       .then((res) => {
         if (cancelled) return;
-        setOrder(res.order);
+        setView({ access, token, order: res.order });
         setState("ready");
       })
       .catch(() => {
@@ -35,9 +39,9 @@ export default function OrderViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, access, authChecking]);
 
-  if (state === "loading")
+  if (authChecking || state === "loading" || (state === "ready" && !order))
     return (
       <main className="sw-page ov-wrap">
         <p>Loading your order…</p>
@@ -79,7 +83,7 @@ export default function OrderViewPage() {
         </span>
         <span className={`ov-pill ${pay.cls}`}>{pay.text}</span>
         <span className="ov-pill ov-pill--neutral">
-          Order status: {order.status}
+          Order status: {order.paymentStatus === "paid" && order.status === "pending" ? "Awaiting admin confirmation" : order.status}
         </span>
       </div>
       <p className="ov-note">
@@ -100,7 +104,7 @@ export default function OrderViewPage() {
                 {i.setId
                   ? `${i.sets} set${i.sets === 1 ? "" : "s"} × ${i.piecesPerSet} pieces = ${i.pieces} pieces`
                   : `${i.pieces} pieces`}{" "}
-                @ {money(i.pricePerPiece)}
+                {t && <>@ {money(i.pricePerPiece)}</>}
               </p>
               {i.setSizes?.length > 0 && (
                 <p>
@@ -111,12 +115,12 @@ export default function OrderViewPage() {
                 </p>
               )}
             </div>
-            <span>{money(i.subtotal)}</span>
+            {t && <span>{money(i.subtotal)}</span>}
           </div>
         ))}
       </section>
 
-      <section className="ov-card" aria-label="Amounts">
+      {t ? <section className="ov-card" aria-label="Amounts">
         <h2>Amount</h2>
         <div className="ov-row">
           <span>
@@ -138,7 +142,7 @@ export default function OrderViewPage() {
           <span>Total</span>
           <span>{money(t.totalAmount)}</span>
         </div>
-      </section>
+      </section> : <p className="ov-note"><Link href="/login?mode=signin&redirect=/my-orders">Sign in to your account to view prices.</Link></p>}
 
       <section className="ov-card" aria-label="Delivery">
         <h2>Delivery</h2>
@@ -173,10 +177,10 @@ export default function OrderViewPage() {
           <span>Status</span>
           <span>{pay.text}</span>
         </div>
-        <div className="ov-row">
+        {t && <div className="ov-row">
           <span>Amount</span>
           <span>{money(order.payment.amount)}</span>
-        </div>
+        </div>}
         {order.payment.reference && (
           <div className="ov-row">
             <span>Payment reference</span>

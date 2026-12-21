@@ -65,9 +65,9 @@ const normalizeDetails = (details = {}) => ({
 });
 
 const FIELD_CLASS =
-  "w-full rounded-lg border border-[#DCCBB2] bg-white px-3 py-2 text-sm text-[#76543E] outline-none focus:border-[#B89B65] disabled:opacity-60";
+  "w-full rounded-lg border border-[#DCCBB2] bg-white px-3 py-2 text-sm text-brand-coffee outline-none focus:border-[#B89B65] disabled:opacity-60";
 
-const PANEL_CLASS = "rounded-xl border border-[#DCCBB2] bg-[#FAF7F0] p-4";
+const PANEL_CLASS = "rounded-xl border border-[#DCCBB2] bg-brand-cream p-4";
 
 export default function LookbookCropEditor({
   token,
@@ -1352,7 +1352,7 @@ export default function LookbookCropEditor({
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-[#76543E]">
+          <h3 className="text-lg font-semibold text-brand-coffee">
             Catalogue Crop Editor
           </h3>
 
@@ -1372,7 +1372,7 @@ export default function LookbookCropEditor({
       <div className={`${PANEL_CLASS} mb-5`}>
         <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
           {[
-            ["Total Images", pages.length, "text-[#76543E]"],
+            ["Total Images", pages.length, "text-brand-coffee"],
             ["Approved", approvedCount, "text-green-700"],
             ["Pending", pendingCount, "text-amber-700"],
             ["In Review Queue", queueEntries.length, "text-blue-700"],
@@ -1477,7 +1477,7 @@ export default function LookbookCropEditor({
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className={PANEL_CLASS}>
-          <h4 className="mb-3 text-sm font-semibold text-[#76543E]">
+          <h4 className="mb-3 text-sm font-semibold text-brand-coffee">
             Original Image
           </h4>
           <div className="mb-3 flex flex-wrap gap-2">
@@ -1595,7 +1595,7 @@ export default function LookbookCropEditor({
         </div>
 
         <div className={PANEL_CLASS}>
-          <h4 className="mb-3 text-sm font-semibold text-[#76543E]">
+          <h4 className="mb-3 text-sm font-semibold text-brand-coffee">
             Cropped Preview
           </h4>
 
@@ -1618,7 +1618,7 @@ export default function LookbookCropEditor({
       {/* CROP CONTROLS */}
 
       <div className="mt-5 rounded-xl border border-[#DCCBB2] p-4">
-        <label className="block text-sm font-medium text-[#76543E]">
+        <label className="block text-sm font-medium text-brand-coffee">
           Remove bottom strip: {bottomPercent}%
         </label>
 
@@ -1705,7 +1705,7 @@ export default function LookbookCropEditor({
 
       <div className={`${PANEL_CLASS} mt-5`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h4 className="font-semibold text-[#76543E]">Product Details</h4>
+          <h4 className="font-semibold text-brand-coffee">Product Details</h4>
 
           {isApproved ? (
             <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-800">
@@ -1801,7 +1801,7 @@ export default function LookbookCropEditor({
 
         {!isApproved && (
           <div className="mt-5 border-t border-[#DCCBB2] pt-4">
-            <label className="flex items-start gap-3 text-sm text-[#76543E]">
+            <label className="flex items-start gap-3 text-sm text-brand-coffee">
               <input
                 type="checkbox"
                 checked={confirmed}
@@ -1886,7 +1886,7 @@ export default function LookbookCropEditor({
 
       {/* AUTOMATED BULK REVIEW */}
       <div className={`${PANEL_CLASS} mt-5`}>
-        <h4 className="font-semibold text-[#76543E]">
+        <h4 className="font-semibold text-brand-coffee">
           Bulk Crop, OCR & Approve All
         </h4>
         <p className="my-2 text-sm text-[#96795F]">
@@ -2104,7 +2104,7 @@ export default function LookbookCropEditor({
       <div className={`${PANEL_CLASS} mt-5`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h4 className="font-semibold text-[#76543E]">
+            <h4 className="font-semibold text-brand-coffee">
               Bulk Approval Queue
             </h4>
 
@@ -2121,7 +2121,7 @@ export default function LookbookCropEditor({
 
         {!queueEntries.length ? (
           <div className="mt-4 rounded-lg border border-dashed border-[#DCCBB2] py-10 text-center">
-            <p className="text-sm font-medium text-[#76543E]">
+            <p className="text-sm font-medium text-brand-coffee">
               No reviewed images in queue
             </p>
 
@@ -2170,7 +2170,7 @@ export default function LookbookCropEditor({
                     />
 
                     <div className="min-w-[130px] flex-1">
-                      <p className="text-sm font-semibold text-[#76543E]">
+                      <p className="text-sm font-semibold text-brand-coffee">
                         Page {entry.pageNumber}
                       </p>
 
@@ -2275,7 +2275,7 @@ export default function LookbookCropEditor({
         {bulkProgress.total > 0 && (
           <div className="mt-5 rounded-xl border border-[#DCCBB2] bg-white p-4">
             <div className="flex items-center justify-between gap-3">
-              <h5 className="text-sm font-semibold text-[#76543E]">
+              <h5 className="text-sm font-semibold text-brand-coffee">
                 {bulkSaving
                   ? "Bulk Approval in Progress"
                   : "Bulk Approval Result"}
@@ -2302,7 +2302,7 @@ export default function LookbookCropEditor({
 
             <div className="mt-4 grid grid-cols-3 gap-3 text-center">
               <div>
-                <p className="text-lg font-semibold text-[#76543E]">
+                <p className="text-lg font-semibold text-brand-coffee">
                   {bulkProgress.completed}/{bulkProgress.total}
                 </p>
 
@@ -2373,4 +2373,3 @@ export default function LookbookCropEditor({
     </section>
   );
 }
-

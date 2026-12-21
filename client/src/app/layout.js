@@ -148,7 +148,7 @@ export default function RootLayout({ children }) {
       </head>
       <body
         suppressHydrationWarning
-        className="font-sans antialiased bg-[#FAF3E8] text-[#1A1A1A] min-h-screen flex flex-col"
+        className="font-sans antialiased bg-brand-linen text-[#1A1A1A] min-h-screen flex flex-col"
       >
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-X1KK3VPQ9G"
@@ -165,7 +165,7 @@ export default function RootLayout({ children }) {
 
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:z-[9999] focus:p-4 focus:bg-white focus:text-[#7A3D2A] focus:font-bold focus:shadow-md"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-[9999] focus:p-4 focus:bg-white focus:text-brand-rust focus:font-bold focus:shadow-md"
         >
           Skip to main content
         </a>

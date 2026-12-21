@@ -173,14 +173,14 @@ function RichEditor({ onChange }) {
   ];
 
   return (
-    <div className="border border-[#E8D5A3]/60 rounded-xl overflow-hidden shadow-sm">
-      <div className="flex flex-wrap gap-1 p-2 bg-[#FAF3E8] border-b border-[#E8D5A3]/60 items-center">
+    <div className="border border-brand-sand/60 rounded-xl overflow-hidden shadow-sm">
+      <div className="flex flex-wrap gap-1 p-2 bg-brand-linen border-b border-brand-sand/60 items-center">
         {toolbarBtns.map((btn, index) => {
           if (btn.isSeparator) {
             return (
               <span
                 key={`sep-${index}`}
-                className="w-px h-4 bg-[#E8D5A3] mx-1"
+                className="w-px h-4 bg-brand-sand mx-1"
               ></span>
             );
           }
@@ -204,7 +204,7 @@ function RichEditor({ onChange }) {
                     document.execCommand(btn.cmd, false, e.target.value);
                     handleInput();
                   }}
-                  className="w-[22px] h-[22px] p-0 border border-[#E8D5A3] cursor-pointer rounded-sm bg-white hover:shadow-sm"
+                  className="w-[22px] h-[22px] p-0 border border-brand-sand cursor-pointer rounded-sm bg-white hover:shadow-sm"
                 />
               </div>
             );
@@ -227,7 +227,7 @@ function RichEditor({ onChange }) {
                   exec(btn.cmd, btn.val || null);
                 }
               }}
-              className={`px-2.5 py-1.5 rounded font-sans text-xs text-[#574325] hover:bg-[#E8D5A3]/80 hover:shadow-sm transition-all border border-transparent hover:border-[#E8D5A3] ${btn.cls || ""}`}
+              className={`px-2.5 py-1.5 rounded font-sans text-xs text-brand-bark hover:bg-brand-sand/80 hover:shadow-sm transition-all border border-transparent hover:border-brand-sand ${btn.cls || ""}`}
             >
               {btn.label}
             </button>
@@ -241,7 +241,7 @@ function RichEditor({ onChange }) {
         suppressContentEditableWarning
         onInput={handleInput}
         onClick={handleEditorClick}
-        className="min-h-[350px] p-5 font-sans text-sm text-[#574325] focus:outline-none prose prose-sm max-w-none bg-white"
+        className="min-h-[350px] p-5 font-sans text-sm text-brand-bark focus:outline-none prose prose-sm max-w-none bg-white"
         style={{ lineHeight: "1.7" }}
         data-placeholder="Start writing your amazing blog content here..."
       />
@@ -286,17 +286,17 @@ function TagInput({ tags, setTags }) {
   const removeTag = (t) => setTags(tags.filter((x) => x !== t));
 
   return (
-    <div className="border border-[#E8D5A3]/60 rounded-lg p-3 flex flex-wrap gap-2 focus-within:border-[#BE6E5B] transition-colors bg-white">
+    <div className="border border-brand-sand/60 rounded-lg p-3 flex flex-wrap gap-2 focus-within:border-brand-terracotta transition-colors bg-white">
       {tags.map((t) => (
         <span
           key={t}
-          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FAF3E8] border border-[#E8D5A3] rounded-full font-sans text-xs text-[#574325]"
+          className="inline-flex items-center gap-1 px-2.5 py-1 bg-brand-linen border border-brand-sand rounded-full font-sans text-xs text-brand-bark"
         >
           {t}
           <button
             type="button"
             onClick={() => removeTag(t)}
-            className="text-[#a07f61] hover:text-red-500 transition-colors ml-1"
+            className="text-brand-tan hover:text-red-500 transition-colors ml-1"
           >
             ×
           </button>
@@ -317,7 +317,7 @@ function TagInput({ tags, setTags }) {
         placeholder={
           tags.length === 0 ? "Type tag, press Enter..." : "Add more..."
         }
-        className="flex-1 min-w-[120px] outline-none font-sans text-sm text-[#574325] placeholder-[#a07f61]/50 bg-transparent"
+        className="flex-1 min-w-[120px] outline-none font-sans text-sm text-brand-bark placeholder-brand-tan/50 bg-transparent"
       />
     </div>
   );
@@ -512,7 +512,7 @@ export default function CreateBlogPage() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#FAF3E8] flex items-center justify-center">
+      <div className="min-h-screen bg-brand-linen flex items-center justify-center">
         <p className="font-sans text-xs tracking-[0.3em] uppercase text-[#70543E]/50">
           Loading...
         </p>
@@ -521,7 +521,7 @@ export default function CreateBlogPage() {
   }
 
   const inp =
-    "w-full px-4 py-3 border border-[#E8D5A3]/60 rounded-lg font-sans text-sm text-[#574325] placeholder-[#a07f61]/50 focus:outline-none focus:border-[#BE6E5B] transition-colors bg-white";
+    "w-full px-4 py-3 border border-brand-sand/60 rounded-lg font-sans text-sm text-brand-bark placeholder-brand-tan/50 focus:outline-none focus:border-brand-terracotta transition-colors bg-white";
   const lbl =
     "block font-sans text-[11px] tracking-[0.2em] uppercase text-[#70543E] mb-2 font-semibold";
 
@@ -536,13 +536,13 @@ export default function CreateBlogPage() {
         onClose={hideToast}
       />
 
-      <div className="min-h-screen bg-[#FAF3E8]">
-        <div className="bg-white border-b border-[#E8D5A3]/60 sticky top-0 z-30">
+      <div className="min-h-screen bg-brand-linen">
+        <div className="bg-white border-b border-brand-sand/60 sticky top-0 z-30">
           <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <button
                 onClick={() => router.push("/operations-center/blogs")}
-                className="text-[#70543E] hover:text-[#574325] transition-colors"
+                className="text-[#70543E] hover:text-brand-bark transition-colors"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -555,10 +555,10 @@ export default function CreateBlogPage() {
                 </svg>
               </button>
               <div>
-                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#C9A84C]">
+                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-honey">
                   Operations Center
                 </p>
-                <p className="font-display text-sm text-[#574325]">
+                <p className="font-display text-sm text-brand-bark">
                   Create New Blog Post
                 </p>
               </div>
@@ -568,7 +568,7 @@ export default function CreateBlogPage() {
                 type="button"
                 disabled={loading}
                 onClick={() => handleSubmit("draft")}
-                className="font-sans text-xs tracking-[0.2em] uppercase bg-white text-[#6F4E37] border border-[#6F4E37]/40 px-6 py-2.5 rounded-lg hover:bg-[#FAF3E8] transition-colors disabled:opacity-50"
+                className="font-sans text-xs tracking-[0.2em] uppercase bg-white text-[#6F4E37] border border-[#6F4E37]/40 px-6 py-2.5 rounded-lg hover:bg-brand-linen transition-colors disabled:opacity-50"
               >
                 {loading ? "Saving..." : "Save as Draft"}
               </button>
@@ -576,7 +576,7 @@ export default function CreateBlogPage() {
                 type="button"
                 disabled={loading}
                 onClick={() => handleSubmit("published")}
-                className="font-sans text-xs tracking-[0.2em] uppercase bg-[#6F4E37] text-white px-6 py-2.5 rounded-lg hover:bg-[#574325] transition-colors disabled:opacity-50"
+                className="font-sans text-xs tracking-[0.2em] uppercase bg-[#6F4E37] text-white px-6 py-2.5 rounded-lg hover:bg-brand-bark transition-colors disabled:opacity-50"
               >
                 {loading ? "Publishing..." : "Publish Blog"}
               </button>
@@ -612,12 +612,12 @@ export default function CreateBlogPage() {
               <div>
                 <label className={lbl}>
                   URL Slug{" "}
-                  <span className="text-[#a07f61] normal-case tracking-normal">
+                  <span className="text-brand-tan normal-case tracking-normal">
                     (auto-generated — editable)
                   </span>
                 </label>
                 <div className="flex gap-2">
-                  <span className="flex items-center px-3 bg-[#FAF3E8] border border-[#E8D5A3]/60 border-r-0 rounded-l-lg font-sans text-xs text-[#a07f61]">
+                  <span className="flex items-center px-3 bg-brand-linen border border-brand-sand/60 border-r-0 rounded-l-lg font-sans text-xs text-brand-tan">
                     /blog/
                   </span>
                   <input
@@ -630,7 +630,7 @@ export default function CreateBlogPage() {
                     className={`${inp} rounded-l-none flex-1`}
                   />
                 </div>
-                <p className="font-sans text-[10px] text-[#a07f61] mt-1">
+                <p className="font-sans text-[10px] text-brand-tan mt-1">
                   Title type karne pe auto-fill hoga — manually bhi edit kar
                   sakte ho.
                 </p>
@@ -644,7 +644,7 @@ export default function CreateBlogPage() {
               <div>
                 <label className={lbl}>
                   Excerpt{" "}
-                  <span className="text-[#a07f61] normal-case tracking-normal">
+                  <span className="text-brand-tan normal-case tracking-normal">
                     (short description)
                   </span>
                 </label>
@@ -658,7 +658,7 @@ export default function CreateBlogPage() {
             </div>
 
             <div className="space-y-5">
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>
                   Thumbnail Image (For Outer Side) *
                 </label>
@@ -688,7 +688,7 @@ export default function CreateBlogPage() {
                           document.getElementById("blog-image-upload").value =
                             "";
                         }}
-                        className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-[#574325] text-xs flex items-center justify-center shadow"
+                        className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-brand-bark text-xs flex items-center justify-center shadow"
                       >
                         ×
                       </button>
@@ -696,7 +696,7 @@ export default function CreateBlogPage() {
                   ) : (
                     <label
                       htmlFor="blog-image-upload"
-                      className="flex flex-col items-center justify-center h-40 border-2 border-dashed border-[#E8D5A3] rounded-lg cursor-pointer hover:border-[#BE6E5B] transition-colors bg-[#FAF3E8]"
+                      className="flex flex-col items-center justify-center h-40 border-2 border-dashed border-brand-sand rounded-lg cursor-pointer hover:border-brand-terracotta transition-colors bg-brand-linen"
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -707,7 +707,7 @@ export default function CreateBlogPage() {
                       >
                         <path d="M12 16v-8m0 0l-3 3m3-3l3 3M20 16.5A3.5 3.5 0 0016.5 20H7A5 5 0 117 10h.5A6.5 6.5 0 0120 12.5v4z" />
                       </svg>
-                      <span className="font-sans text-xs text-[#a07f61]">
+                      <span className="font-sans text-xs text-brand-tan">
                         + Thumbnail Photo (Portrait)
                       </span>
                     </label>
@@ -715,7 +715,7 @@ export default function CreateBlogPage() {
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Banner Image (Inner Side)</label>
                 <div className="relative">
                   <input
@@ -743,7 +743,7 @@ export default function CreateBlogPage() {
                           document.getElementById("blog-banner-upload").value =
                             "";
                         }}
-                        className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-[#574325] text-xs flex items-center justify-center shadow"
+                        className="absolute top-2 right-2 w-6 h-6 bg-white rounded-full text-brand-bark text-xs flex items-center justify-center shadow"
                       >
                         ×
                       </button>
@@ -751,7 +751,7 @@ export default function CreateBlogPage() {
                   ) : (
                     <label
                       htmlFor="blog-banner-upload"
-                      className="flex flex-col items-center justify-center h-24 border-2 border-dashed border-[#E8D5A3] rounded-lg cursor-pointer hover:border-[#BE6E5B] transition-colors bg-[#FAF3E8]"
+                      className="flex flex-col items-center justify-center h-24 border-2 border-dashed border-brand-sand rounded-lg cursor-pointer hover:border-brand-terracotta transition-colors bg-brand-linen"
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -762,7 +762,7 @@ export default function CreateBlogPage() {
                       >
                         <path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
-                      <span className="font-sans text-xs text-[#a07f61] text-center px-2">
+                      <span className="font-sans text-xs text-brand-tan text-center px-2">
                         + Banner Photo (Landscape)
                       </span>
                     </label>
@@ -770,7 +770,7 @@ export default function CreateBlogPage() {
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Category</label>
                 <div className="flex gap-2">
                   <select
@@ -818,28 +818,28 @@ export default function CreateBlogPage() {
                       (e.preventDefault(), handleCreateCategory())
                     }
                     placeholder="New category..."
-                    className="flex-1 px-3 py-2 border border-[#E8D5A3]/60 rounded-lg font-sans text-xs text-[#574325] placeholder-[#a07f61]/50 focus:outline-none focus:border-[#BE6E5B]"
+                    className="flex-1 px-3 py-2 border border-brand-sand/60 rounded-lg font-sans text-xs text-brand-bark placeholder-brand-tan/50 focus:outline-none focus:border-brand-terracotta"
                   />
                   <button
                     type="button"
                     onClick={handleCreateCategory}
                     disabled={catLoading || !newCatName.trim()}
-                    className="px-3 py-2 bg-[#FAF3E8] border border-[#E8D5A3] rounded-lg font-sans text-xs text-[#574325] hover:bg-[#E8D5A3]/60 transition-colors disabled:opacity-50"
+                    className="px-3 py-2 bg-brand-linen border border-brand-sand rounded-lg font-sans text-xs text-brand-bark hover:bg-brand-sand/60 transition-colors disabled:opacity-50"
                   >
                     {catLoading ? "..." : "+ Add"}
                   </button>
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>Tags</label>
                 <TagInput tags={tags} setTags={setTags} />
-                <p className="font-sans text-[10px] text-[#a07f61] mt-2">
+                <p className="font-sans text-[10px] text-brand-tan mt-2">
                   Press Enter or comma to add a tag
                 </p>
               </div>
 
-              <div className="bg-white rounded-xl border border-[#E8D5A3]/60 p-5">
+              <div className="bg-white rounded-xl border border-brand-sand/60 p-5">
                 <label className={lbl}>SEO</label>
                 <div className="space-y-3">
                   <input

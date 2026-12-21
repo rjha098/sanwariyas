@@ -1,7 +1,6 @@
 // FILE: client/src/app/page.js
 
 import Footer from "@/components/layout/Footer";
-import Link from "next/link";
 import HeroSection from "@/components/home/HeroSection";
 import MarqueeTicker from "@/components/home/MarqueeTicker";
 import TrustBadges from "@/components/home/TrustBadges";
@@ -12,6 +11,7 @@ import ManufacturingInfoSections from "@/components/home/ManufacturingInfoSectio
 import WhyUsSection from "@/components/home/WhyUsSection";
 import InquiryCTASection from "@/components/home/InquiryCTASection";
 import DiwaliBanner from "@/components/festival/DiwaliBanner";
+import LookbookTeaser from "@/components/home/LookbookTeaser";
 
 // import { fetchProducts } from "@/lib/api";
 
@@ -100,29 +100,7 @@ export default async function HomePage() {
       <main id="main-content">
         <HeroSection />
 
-        {/* ── LOOKBOOK TEASER SECTION ── */}
-        <section
-          aria-label="Brand Lookbook"
-          className="bg-gradient-to-r from-[#FDF7F2] to-[#F2D9C3] py-8 border-b border-[#BE6E5B]/20"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
-            <div>
-              <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-[#BE6E5B] font-bold mb-2">
-                Our Brand Story
-              </p>
-              <h2 className="font-display text-2xl md:text-3xl text-[#7A3D2A] font-bold">
-                Explore Our Manufacturing & Seasonal Collections
-              </h2>
-            </div>
-            <Link
-              href="/lookbook"
-              title="Explore SANWARIYAS Wholesale Lookbook"
-              className="inline-flex items-center gap-2 px-8 py-3.5 bg-[#7A3D2A] text-[#FDF7F2] rounded-sm font-sans text-[10px] tracking-[0.2em] uppercase hover:bg-[#BE6E5B] transition-colors shadow-md"
-            >
-              View Lookbook <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-        </section>
+        <LookbookTeaser />
 
         <MarqueeTicker />
         {/* <FeaturedProductsSection products={featuredProducts} /> */}

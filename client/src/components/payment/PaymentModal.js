@@ -21,8 +21,8 @@ const COPY = {
     busy: true,
   },
   paid: {
-    title: "Payment confirmed",
-    body: "Thank you! Your order is confirmed.",
+    title: "Payment received",
+    body: "Thank you. Check My Orders for admin confirmation.",
     tone: "ok",
   },
   failed: {
@@ -74,7 +74,7 @@ export default function PaymentModal({ state, orderId, onClose, onRetry }) {
                 className="pm-btn pm-btn--primary"
                 href={`/my-orders/${orderId}?payment=return`}
               >
-                View order confirmation
+                View order details
               </Link>
             )}
             {state.status === "failed" && onRetry && (

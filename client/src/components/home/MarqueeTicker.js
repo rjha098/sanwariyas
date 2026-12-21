@@ -12,20 +12,39 @@ export default function MarqueeTicker() {
     >
       {/*  SEO FIX: Expanded screen reader text with exact-match B2B, Location, and Manufacturer keywords */}
       <p className="sr-only">
-        SANWARIYAS is a premium Jaipur Ethnic Wear Manufacturer. Explore our wholesale collections including Cotton Short Kurtis, Designer Anarkali Suits, A-Line Suits, Straight 3 Piece Suits, Co-ord Sets, and Long Kurtis. We are India's trusted Wholesale Ethnic Wear Supplier and B2B Kurti Manufacturer.
+        SANWARIYAS is a premium Jaipur Ethnic Wear Manufacturer. Explore our
+        wholesale collections including Cotton Short Kurtis, Designer Anarkali
+        Suits, A-Line Suits, Straight 3 Piece Suits, Co-ord Sets, and Long
+        Kurtis. We are India's trusted Wholesale Ethnic Wear Supplier and B2B
+        Kurti Manufacturer.
       </p>
 
       {/* Subtle depth overlay */}
-      <div aria-hidden="true" className="absolute inset-0 bg-black/10 pointer-events-none" />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-black/10 pointer-events-none"
+      />
 
       {/* Top accent line */}
-      <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#F2D9C3]/50 to-transparent pointer-events-none" />
+      <div
+        aria-hidden="true"
+        className="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-brand-peach/50 to-transparent pointer-events-none"
+      />
       {/* Bottom accent line */}
-      <div aria-hidden="true" className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#F2D9C3]/50 to-transparent pointer-events-none" />
+      <div
+        aria-hidden="true"
+        className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-brand-peach/50 to-transparent pointer-events-none"
+      />
 
       {/* Left/right fade edges */}
-      <div aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-20 bg-gradient-to-r from-[#5C3120]/70 to-transparent z-10 pointer-events-none" />
-      <div aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-[#5C3120]/70 to-transparent z-10 pointer-events-none" />
+      <div
+        aria-hidden="true"
+        className="absolute left-0 top-0 bottom-0 w-20 bg-gradient-to-r from-brand-espresso/70 to-transparent z-10 pointer-events-none"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-brand-espresso/70 to-transparent z-10 pointer-events-none"
+      />
 
       {/* Marquee */}
       <div
@@ -40,7 +59,9 @@ export default function MarqueeTicker() {
               color: i % 2 === 0 ? "#FDF7F2" : "#F2D9C3",
             }}
           >
-            ✦ Wholesale Short Kurtis &nbsp;✦ Cotton Anarkali &nbsp;✦ Premium A-Line Suit &nbsp;✦ Straight 3-Piece Suit &nbsp;✦ Designer Co-ord Set &nbsp;✦ Bulk Long Kurtis
+            ✦ Wholesale Short Kurtis &nbsp;✦ Cotton Anarkali &nbsp;✦ Premium
+            A-Line Suit &nbsp;✦ Straight 3-Piece Suit &nbsp;✦ Designer Co-ord
+            Set &nbsp;✦ Bulk Long Kurtis
           </span>
         ))}
       </div>

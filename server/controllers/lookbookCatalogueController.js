@@ -232,7 +232,7 @@ const publicDescription = (value) =>
   );
 const publicItem = (d, catalogueTitle = "", cataloguePdfName = "") => ({
   _id: d._id,
-  title: d.title,
+  title: removePrintedPrice(d.title),
   styleNumber: d.styleNumber,
   detailText: publicDescription(
     d.extractedDetails?.description || d.detailText || "",
@@ -247,8 +247,8 @@ const publicItem = (d, catalogueTitle = "", cataloguePdfName = "") => ({
       d.extractedDetails?.description || d.detailText || "",
     ),
   },
-  category: d.category,
-  badge: d.badge,
+  category: removePrintedPrice(d.category),
+  badge: removePrintedPrice(d.badge),
   isFeatured: d.isFeatured,
   image: d.image,
   thumb: d.thumb || d.image,
@@ -257,8 +257,8 @@ const publicItem = (d, catalogueTitle = "", cataloguePdfName = "") => ({
   width: d.width || null,
   height: d.height || null,
   catalogueId: d.catalogueId || null,
-  catalogueTitle: d.catalogueId ? catalogueTitle : "",
-  cataloguePdfName: d.catalogueId ? cataloguePdfName : "",
+  catalogueTitle: d.catalogueId ? removePrintedPrice(catalogueTitle) : "",
+  cataloguePdfName: d.catalogueId ? removePrintedPrice(cataloguePdfName) : "",
   sourceType: d.sourceType || "legacy",
   pageNumber: d.pageNumber || null,
   pageType: d.pageType || "product",
@@ -290,10 +290,10 @@ export const getPublishedCatalogues = async (req, res) => {
         const shaped = shapeCatalogue(c, counts, coverMap.get(String(c._id)));
         return {
           _id: shaped._id,
-          title: shaped.title,
-          collectionName: shaped.collectionName,
-          season: shaped.season,
-          description: shaped.description,
+          title: removePrintedPrice(shaped.title),
+          collectionName: removePrintedPrice(shaped.collectionName),
+          season: removePrintedPrice(shaped.season),
+          description: removePrintedPrice(shaped.description),
           cover: shaped.cover,
           count: shaped.counts.published,
         };
@@ -370,15 +370,9 @@ export const getPublicLookbook = async (req, res) => {
 
     res.json({
       success: true,
-      items: docs.map((d) =>
-        wantsCatalogues
-          ? publicItem(
-              d,
-              titleById.get(String(d.catalogueId)),
-              pdfNameById.get(String(d.catalogueId)),
-            )
-          : d,
-      ),
+      items: docs.map((d) => publicItem(
+        d, titleById.get(String(d.catalogueId)), pdfNameById.get(String(d.catalogueId)),
+      )),
       pagination: { total, page, limit, pages: Math.ceil(total / limit) },
     });
   } catch (error) {

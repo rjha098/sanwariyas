@@ -18,13 +18,20 @@ const store = () => {
   }
 };
 
+// Cart and Buy Now persist quantities only. Refresh prices using the live account.
+export function withoutPrices(item) {
+  const line = { ...item };
+  for (const key of ["price", "originalPrice", "bulkDiscountTiers", "unitPrice", "subtotal", "pricePerPiece", "discountPercent"]) delete line[key];
+  return line;
+}
+
 export function saveBuyNow(item, email = "") {
   const s = store();
   if (!s) return false;
   try {
     s.setItem(
       KEY,
-      JSON.stringify({ v: 1, savedAt: Date.now(), email: email || "", item }),
+      JSON.stringify({ v: 1, savedAt: Date.now(), email: email || "", item: withoutPrices(item) }),
     );
     return true;
   } catch {
@@ -57,8 +64,6 @@ export function loadBuyNow(currentEmail = "") {
       typeof it.productId === "string" &&
       /^[a-f0-9]{24}$/i.test(it.productId) &&
       typeof it.name === "string" &&
-      Number.isFinite(it.price) &&
-      it.price > 0 &&
       (it.setId
         ? typeof it.colour === "string" && !getSetLineError(it)
         : !getQuantityError(it.pieces, {
@@ -70,7 +75,7 @@ export function loadBuyNow(currentEmail = "") {
       s.removeItem(KEY);
       return null;
     }
-    return it;
+    return withoutPrices(it);
   } catch {
     try {
       s.removeItem(KEY);

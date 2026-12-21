@@ -67,9 +67,7 @@ export default function LookbookManager({ token, showToast }) {
     [items],
   );
 
-  const editingItem = editingId
-    ? items.find((i) => i._id === editingId)
-    : null;
+  const editingItem = editingId ? items.find((i) => i._id === editingId) : null;
 
   const flash = (text) => {
     setMessage(text);
@@ -169,7 +167,12 @@ export default function LookbookManager({ token, showToast }) {
       resetForm();
       await loadLookbook();
     } catch (error) {
-      flash(errorText(error, editingId ? "Failed to save changes" : "Failed to upload image"));
+      flash(
+        errorText(
+          error,
+          editingId ? "Failed to save changes" : "Failed to upload image",
+        ),
+      );
     } finally {
       setSaving(false);
     }
@@ -265,340 +268,353 @@ export default function LookbookManager({ token, showToast }) {
 
   return (
     <>
-    <section className="space-y-6">
-      {/* ADD / EDIT FORM */}
-      <div
-        ref={formRef}
-        className="bg-white border border-brand-lightgold/50 shadow-sm p-6"
-      >
-        <h2 className="font-display text-2xl text-brand-african mb-4">
-          {editingId ? "Edit Gallery Item" : "Add to Gallery"}
-        </h2>
-        <form onSubmit={handleSubmit} className="space-y-4 max-w-xl">
-          <div>
-            <input
-              type="text"
-              placeholder="Style Number (e.g., SW-1042) — leave blank to auto-generate"
-              value={styleNumber}
-              onChange={(e) => setStyleNumber(e.target.value)}
-              maxLength={40}
-              className={`${fieldCls} uppercase tracking-wider`}
-            />
-            <p className="font-sans text-[11px] text-brand-mud mt-1">
-              Shown on the magazine page and inside the customer&apos;s inquiry.
-            </p>
-          </div>
-
-          <input
-            type="text"
-            placeholder="Image Title (e.g., Pure Cotton Floral Anarkali)"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-            maxLength={150}
-            className={fieldCls}
-          />
-
-          {!isCustomCategory ? (
-            <select
-              value={category}
-              onChange={(e) => {
-                if (e.target.value === "___ADD_NEW___") {
-                  setIsCustomCategory(true);
-                  setCategory("");
-                } else {
-                  setCategory(e.target.value);
-                }
-              }}
-              className={fieldCls}
-            >
-              {/* keep an edited item's category selectable even if unusual */}
-              {category && !existingCategories.includes(category) && (
-                <option value={category}>{category}</option>
-              )}
-              {existingCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-              <option disabled>──────────</option>
-              <option value="___ADD_NEW___" className="font-bold text-[#BE6E5B]">
-                + Add New Category
-              </option>
-            </select>
-          ) : (
-            <div className="flex gap-2">
+      <section className="space-y-6">
+        {/* ADD / EDIT FORM */}
+        <div
+          ref={formRef}
+          className="bg-white border border-brand-lightgold/50 shadow-sm p-6"
+        >
+          <h2 className="font-display text-2xl text-brand-african mb-4">
+            {editingId ? "Edit Gallery Item" : "Add to Gallery"}
+          </h2>
+          <form onSubmit={handleSubmit} className="space-y-4 max-w-xl">
+            <div>
               <input
                 type="text"
-                placeholder="Type new category name..."
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                required
-                autoFocus
-                maxLength={80}
-                className="flex-1 border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee"
+                placeholder="Style Number (e.g., SW-1042) — leave blank to auto-generate"
+                value={styleNumber}
+                onChange={(e) => setStyleNumber(e.target.value)}
+                maxLength={40}
+                className={`${fieldCls} uppercase tracking-wider`}
               />
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCustomCategory(false);
-                  setCategory(
-                    editingItem?.category || existingCategories[0] || "Anarkali",
-                  );
-                }}
-                className="px-4 py-3 border border-brand-lightgold/60 text-[10px] tracking-[0.2em] uppercase text-brand-mud hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-4">
-            <select
-              value={badge}
-              onChange={(e) => setBadge(e.target.value)}
-              aria-label="Badge"
-              className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee"
-            >
-              {BADGES.map((b) => (
-                <option key={b} value={b}>
-                  {b === "None" ? "No badge" : b}
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isFeatured}
-                onChange={(e) => setIsFeatured(e.target.checked)}
-              />
-              Pin to top (Featured)
-            </label>
-          </div>
-
-          {editingItem && (
-            <div className="flex items-center gap-4 bg-brand-parchment border border-brand-lightgold/60 p-3">
-              <img
-                src={`${BACKEND_URL}${editingItem.image}`}
-                alt={editingItem.title}
-                width={64}
-                height={80}
-                className="w-16 h-20 object-cover rounded border border-brand-lightgold/30"
-              />
-              <p className="font-sans text-xs text-brand-mud">
-                Current image. Choose a file below only if you want to replace it.
+              <p className="font-sans text-[11px] text-brand-mud mt-1">
+                Shown on the magazine page and inside the customer&apos;s
+                inquiry.
               </p>
             </div>
-          )}
 
-          <input
-            key={fileInputKey}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            onChange={handleFileChange}
-            required={!editingId}
-            className={fieldCls}
-          />
-          <p className="font-sans text-[11px] text-brand-mud/70 -mt-2">
-            JPEG, PNG, WEBP or GIF — max 2 MB.
-          </p>
-
-          {message && (
-            <p className="font-sans text-xs bg-brand-parchment border border-brand-lightgold/60 text-brand-coffee px-4 py-3">
-              {message}
-            </p>
-          )}
-
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-brand-coffee text-brand-cream px-5 py-3 font-sans text-xs tracking-[0.3em] uppercase disabled:opacity-60 hover:bg-[#574325] transition-colors"
-            >
-              {saving
-                ? editingId
-                  ? "Saving..."
-                  : "Uploading..."
-                : editingId
-                  ? "Save Changes"
-                  : "Upload Image"}
-            </button>
-            {editingId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                disabled={saving}
-                className="px-5 py-3 border border-brand-lightgold/60 font-sans text-xs tracking-[0.3em] uppercase text-brand-mud hover:bg-gray-50 transition-colors"
-              >
-                Cancel Edit
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-
-      {/* GALLERY TABLE */}
-      <div className="bg-white border border-brand-lightgold/50 shadow-sm p-6">
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
-          <div>
-            <h2 className="font-display text-2xl text-brand-african">
-              Manage Gallery
-            </h2>
-            <p className="font-sans text-xs text-brand-mud mt-1">
-              {items.length} total · {featuredCount} pinned
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search style no. / title / category..."
-              aria-label="Search gallery"
-              className="border border-brand-lightgold/60 px-3 py-2 text-xs focus:outline-none focus:border-brand-coffee"
+              placeholder="Image Title (e.g., Pure Cotton Floral Anarkali)"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+              maxLength={150}
+              className={fieldCls}
             />
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              aria-label="Filter by category"
-              className="border border-brand-lightgold/60 px-3 py-2 text-xs focus:outline-none focus:border-brand-coffee"
-            >
-              <option value="All">All categories</option>
-              {existingCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            {selected.length > 0 && (
-              <button
-                type="button"
-                onClick={handleBulkDelete}
-                disabled={saving}
-                className="px-3 py-2 text-[10px] font-bold tracking-[0.1em] uppercase border border-red-200 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white transition-colors rounded disabled:opacity-60"
+
+            {!isCustomCategory ? (
+              <select
+                value={category}
+                onChange={(e) => {
+                  if (e.target.value === "___ADD_NEW___") {
+                    setIsCustomCategory(true);
+                    setCategory("");
+                  } else {
+                    setCategory(e.target.value);
+                  }
+                }}
+                className={fieldCls}
               >
-                Delete selected ({selected.length})
-              </button>
+                {/* keep an edited item's category selectable even if unusual */}
+                {category && !existingCategories.includes(category) && (
+                  <option value={category}>{category}</option>
+                )}
+                {existingCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option disabled>──────────</option>
+                <option
+                  value="___ADD_NEW___"
+                  className="font-bold text-brand-terracotta"
+                >
+                  + Add New Category
+                </option>
+              </select>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Type new category name..."
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  required
+                  autoFocus
+                  maxLength={80}
+                  className="flex-1 border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomCategory(false);
+                    setCategory(
+                      editingItem?.category ||
+                        existingCategories[0] ||
+                        "Anarkali",
+                    );
+                  }}
+                  className="px-4 py-3 border border-brand-lightgold/60 text-[10px] tracking-[0.2em] uppercase text-brand-mud hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
             )}
-          </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <select
+                value={badge}
+                onChange={(e) => setBadge(e.target.value)}
+                aria-label="Badge"
+                className="border border-brand-lightgold/60 px-4 py-3 text-sm focus:outline-none focus:border-brand-coffee"
+              >
+                {BADGES.map((b) => (
+                  <option key={b} value={b}>
+                    {b === "None" ? "No badge" : b}
+                  </option>
+                ))}
+              </select>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isFeatured}
+                  onChange={(e) => setIsFeatured(e.target.checked)}
+                />
+                Pin to top (Featured)
+              </label>
+            </div>
+
+            {editingItem && (
+              <div className="flex items-center gap-4 bg-brand-parchment border border-brand-lightgold/60 p-3">
+                <img
+                  src={`${BACKEND_URL}${editingItem.image}`}
+                  alt={editingItem.title}
+                  width={64}
+                  height={80}
+                  className="w-16 h-20 object-cover rounded border border-brand-lightgold/30"
+                />
+                <p className="font-sans text-xs text-brand-mud">
+                  Current image. Choose a file below only if you want to replace
+                  it.
+                </p>
+              </div>
+            )}
+
+            <input
+              key={fileInputKey}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleFileChange}
+              required={!editingId}
+              className={fieldCls}
+            />
+            <p className="font-sans text-[11px] text-brand-mud/70 -mt-2">
+              JPEG, PNG, WEBP or GIF — max 2 MB.
+            </p>
+
+            {message && (
+              <p className="font-sans text-xs bg-brand-parchment border border-brand-lightgold/60 text-brand-coffee px-4 py-3">
+                {message}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="submit"
+                disabled={saving}
+                className="bg-brand-coffee text-brand-cream px-5 py-3 font-sans text-xs tracking-[0.3em] uppercase disabled:opacity-60 hover:bg-brand-bark transition-colors"
+              >
+                {saving
+                  ? editingId
+                    ? "Saving..."
+                    : "Uploading..."
+                  : editingId
+                    ? "Save Changes"
+                    : "Upload Image"}
+              </button>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  disabled={saving}
+                  className="px-5 py-3 border border-brand-lightgold/60 font-sans text-xs tracking-[0.3em] uppercase text-brand-mud hover:bg-gray-50 transition-colors"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+          </form>
         </div>
 
-        {loading ? (
-          <p className="font-sans text-sm text-brand-mud">Loading...</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table
-              className="w-full text-left border-collapse"
-              aria-label="Lookbook gallery management"
-            >
-              <thead>
-                <tr className="border-b border-brand-lightgold/60 text-[10px] uppercase tracking-[0.2em] text-brand-mud/70">
-                  <th className="py-3 px-2 w-8">
-                    <input
-                      type="checkbox"
-                      checked={allFilteredSelected}
-                      onChange={toggleSelectAll}
-                      aria-label="Select all shown items"
-                    />
-                  </th>
-                  <th className="py-3 px-2">Image</th>
-                  <th className="py-3 px-2">Style No.</th>
-                  <th className="py-3 px-2">Title</th>
-                  <th className="py-3 px-2">Category</th>
-                  <th className="py-3 px-2">Badge</th>
-                  <th className="py-3 px-2 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredItems.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan="7"
-                      className="py-8 text-center text-sm text-brand-mud italic"
-                    >
-                      {items.length === 0
-                        ? "No images found. Upload your first image above."
-                        : "No items match your search / filter."}
-                    </td>
+        {/* GALLERY TABLE */}
+        <div className="bg-white border border-brand-lightgold/50 shadow-sm p-6">
+          <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+            <div>
+              <h2 className="font-display text-2xl text-brand-african">
+                Manage Gallery
+              </h2>
+              <p className="font-sans text-xs text-brand-mud mt-1">
+                {items.length} total · {featuredCount} pinned
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search style no. / title / category..."
+                aria-label="Search gallery"
+                className="border border-brand-lightgold/60 px-3 py-2 text-xs focus:outline-none focus:border-brand-coffee"
+              />
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                aria-label="Filter by category"
+                className="border border-brand-lightgold/60 px-3 py-2 text-xs focus:outline-none focus:border-brand-coffee"
+              >
+                <option value="All">All categories</option>
+                {existingCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              {selected.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  disabled={saving}
+                  className="px-3 py-2 text-[10px] font-bold tracking-[0.1em] uppercase border border-red-200 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white transition-colors rounded disabled:opacity-60"
+                >
+                  Delete selected ({selected.length})
+                </button>
+              )}
+            </div>
+          </div>
+
+          {loading ? (
+            <p className="font-sans text-sm text-brand-mud">Loading...</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table
+                className="w-full text-left border-collapse"
+                aria-label="Lookbook gallery management"
+              >
+                <thead>
+                  <tr className="border-b border-brand-lightgold/60 text-[10px] uppercase tracking-[0.2em] text-brand-mud/70">
+                    <th className="py-3 px-2 w-8">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all shown items"
+                      />
+                    </th>
+                    <th className="py-3 px-2">Image</th>
+                    <th className="py-3 px-2">Style No.</th>
+                    <th className="py-3 px-2">Title</th>
+                    <th className="py-3 px-2">Category</th>
+                    <th className="py-3 px-2">Badge</th>
+                    <th className="py-3 px-2 text-right">Action</th>
                   </tr>
-                ) : (
-                  filteredItems.map((item) => (
-                    <tr
-                      key={item._id}
-                      className={`border-b border-brand-lightgold/20 hover:bg-gray-50/50 ${
-                        editingId === item._id ? "bg-brand-parchment" : ""
-                      }`}
-                    >
-                      <td className="py-3 px-2">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(item._id)}
-                          onChange={() => toggleSelect(item._id)}
-                          aria-label={`Select ${item.title}`}
-                        />
-                      </td>
-                      <td className="py-3 px-2">
-                        <img
-                          src={`${BACKEND_URL}${item.image}`}
-                          alt={item.title}
-                          width={64}
-                          height={64}
-                          className="w-16 h-16 object-cover border border-brand-lightgold/30 rounded"
-                        />
-                      </td>
-                      <td className="py-3 px-2 font-sans text-xs font-bold tracking-wider text-brand-coffee whitespace-nowrap">
-                        {item.styleNumber || "—"}
-                      </td>
-                      <td className="py-3 px-2 font-sans text-sm font-medium text-brand-african">
-                        {item.title}
-                      </td>
-                      <td className="py-3 px-2 font-sans text-xs text-brand-mud">
-                        <span className="bg-brand-parchment px-2 py-1 rounded border border-brand-lightgold/30">
-                          {item.category}
-                        </span>
-                      </td>
-                      <td className="py-3 px-2 font-sans text-xs text-brand-mud">
-                        {item.badge && item.badge !== "None" ? item.badge : "—"}
-                        {item.isFeatured ? " ★" : ""}
-                      </td>
-                      <td className="py-3 px-2 text-right whitespace-nowrap">
-                        <div className="inline-flex gap-2">
-                          <button
-                            onClick={() => togglePin(item)}
-                            disabled={busyId === item._id}
-                            title={item.isFeatured ? "Unpin from top" : "Pin to top"}
-                            className="px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] uppercase border border-brand-lightgold text-brand-coffee bg-brand-parchment hover:bg-brand-coffee hover:text-white transition-colors rounded disabled:opacity-60"
-                          >
-                            {item.isFeatured ? "Unpin" : "Pin"}
-                          </button>
-                          <button
-                            onClick={() => startEdit(item)}
-                            disabled={busyId === item._id}
-                            className="px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] uppercase border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white transition-colors rounded disabled:opacity-60"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleDelete(item._id)}
-                            disabled={busyId === item._id}
-                            className="px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] uppercase border border-red-200 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white transition-colors rounded disabled:opacity-60"
-                          >
-                            Delete
-                          </button>
-                        </div>
+                </thead>
+                <tbody>
+                  {filteredItems.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan="7"
+                        className="py-8 text-center text-sm text-brand-mud italic"
+                      >
+                        {items.length === 0
+                          ? "No images found. Upload your first image above."
+                          : "No items match your search / filter."}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </section>
-    <LookbookQuestionsManager token={token} showToast={showToast} />
-    <LookbookInquiriesManager token={token} showToast={showToast} />
+                  ) : (
+                    filteredItems.map((item) => (
+                      <tr
+                        key={item._id}
+                        className={`border-b border-brand-lightgold/20 hover:bg-gray-50/50 ${
+                          editingId === item._id ? "bg-brand-parchment" : ""
+                        }`}
+                      >
+                        <td className="py-3 px-2">
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(item._id)}
+                            onChange={() => toggleSelect(item._id)}
+                            aria-label={`Select ${item.title}`}
+                          />
+                        </td>
+                        <td className="py-3 px-2">
+                          <img
+                            src={`${BACKEND_URL}${item.image}`}
+                            alt={item.title}
+                            width={64}
+                            height={64}
+                            className="w-16 h-16 object-cover border border-brand-lightgold/30 rounded"
+                          />
+                        </td>
+                        <td className="py-3 px-2 font-sans text-xs font-bold tracking-wider text-brand-coffee whitespace-nowrap">
+                          {item.styleNumber || "—"}
+                        </td>
+                        <td className="py-3 px-2 font-sans text-sm font-medium text-brand-african">
+                          {item.title}
+                        </td>
+                        <td className="py-3 px-2 font-sans text-xs text-brand-mud">
+                          <span className="bg-brand-parchment px-2 py-1 rounded border border-brand-lightgold/30">
+                            {item.category}
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 font-sans text-xs text-brand-mud">
+                          {item.badge && item.badge !== "None"
+                            ? item.badge
+                            : "—"}
+                          {item.isFeatured ? " ★" : ""}
+                        </td>
+                        <td className="py-3 px-2 text-right whitespace-nowrap">
+                          <div className="inline-flex gap-2">
+                            <button
+                              onClick={() => togglePin(item)}
+                              disabled={busyId === item._id}
+                              title={
+                                item.isFeatured
+                                  ? "Unpin from top"
+                                  : "Pin to top"
+                              }
+                              className="px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] uppercase border border-brand-lightgold text-brand-coffee bg-brand-parchment hover:bg-brand-coffee hover:text-white transition-colors rounded disabled:opacity-60"
+                            >
+                              {item.isFeatured ? "Unpin" : "Pin"}
+                            </button>
+                            <button
+                              onClick={() => startEdit(item)}
+                              disabled={busyId === item._id}
+                              className="px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] uppercase border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white transition-colors rounded disabled:opacity-60"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleDelete(item._id)}
+                              disabled={busyId === item._id}
+                              className="px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] uppercase border border-red-200 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white transition-colors rounded disabled:opacity-60"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+      <LookbookQuestionsManager token={token} showToast={showToast} />
+      <LookbookInquiriesManager token={token} showToast={showToast} />
     </>
   );
 }

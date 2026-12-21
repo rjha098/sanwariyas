@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
+import { randomUUID } from "node:crypto";
 import ShippingRate from "../models/ShippingRate.js";
 import ShippingQuote from "../models/ShippingQuote.js";
 import ShippingSettings from "../models/ShippingSettings.js";
@@ -284,22 +285,18 @@ describe("shipping rates, chargeable weight and GST", () => {
     expect(await Order.countDocuments()).toBe(0);
   });
 
-  it("international: configured country charges, unconfigured country needs a quote, export stays zero-rated", async () => {
+  it("international: even a live legacy per-piece rate cannot skip review", async () => {
     const p = await makeProduct();
     await enableShipping();
     await liveRate("international", "united states", "United States", {
       perPieceCharge: 350.25,
     });
-    const ok = await createOrder(
-      uid(),
-      buyer,
-      cart(p),
-      addr("New York", "United States"),
-    );
-    expect(ok.tax.treatment).toBe("export_lut");
-    expect(ok.tax.totalTax).toBe(0);
-    expect(ok.shipping.charge).toBe(3502.5);
-    expect(ok.totalAmount).toBe(13503);
+    const us = addr("New York", "United States");
+    await expect(createOrder(uid(), buyer, cart(p), us)).rejects.toMatchObject({ code: "SHIPPING_QUOTE_REQUIRED" });
+    const preview = await quoteOrder(cart(p), us);
+    expect(preview.treatment).toBe("export_lut");
+    expect(preview.totalTax).toBe(0);
+    expect(preview.totalAmount).toBeNull();
     await expect(
       createOrder(uid(), buyer, cart(p), addr("Berlin", "Germany")),
     ).rejects.toMatchObject({
@@ -331,30 +328,39 @@ describe("shipping rates, chargeable weight and GST", () => {
 });
 
 describe("manual shipping quote flow", () => {
+  const binding = { checkoutId: randomUUID(), shippingAddressId: uid() };
+  const price = async (id, actualKg, revision = 0, extra = {}) => {
+    const parcel = { actualKg, revision };
+    const { preview } = await respondToQuote(id, { ...parcel, preview: true }, "admin");
+    return respondToQuote(id, { ...parcel, reviewed: preview, amountInr: 500, ...extra }, "admin");
+  };
   const setup = async () => {
     const p = await makeProduct();
     await enableShipping();
     const userId = uid();
     const items = await buildOrderItemsForShipping(cart(p));
     const address = addr("Berlin", "Germany");
+    await liveRate("international", "germany", "Germany", {
+      mode: "quote", currency: "EUR", incrementKg: 0.5, volumetricDivisor: 5000, perKgCharge: 20,
+    });
     return { p, userId, items, address };
   };
 
   it("request -> admin price -> customer approve -> order uses the approved INR amount", async () => {
     const { p, userId, items, address } = await setup();
-    const requested = await requestQuote({
+    const requested = await requestQuote({ ...binding,
       userId,
       items,
       address,
       note: "Need DHL",
     });
     expect(requested.status).toBe("requested");
-    const again = await requestQuote({ userId, items, address });
+    const again = await requestQuote({ ...binding, userId, items, address });
     expect(again._id).toBe(requested._id);
 
     await expect(
       createOrder(userId, buyer, cart(p), address, {
-        shippingQuoteId: requested._id,
+        ...binding, shippingQuoteId: requested._id,
       }),
     ).rejects.toThrow(/not been approved/);
     await expect(
@@ -362,10 +368,10 @@ describe("manual shipping quote flow", () => {
     ).rejects.toThrow(/priced/);
 
     await expect(
-      respondToQuote(requested._id, { amount: 90, currency: "EUR" }, "admin"),
+      price(requested._id, 4.1, 0, { amountInr: undefined }),
     ).rejects.toThrow(/equivalent amount in INR/);
-    await respondToQuote(
-      requested._id,
+    await price(
+      requested._id, 4.1, 0,
       {
         amount: 90,
         currency: "EUR",
@@ -373,7 +379,6 @@ describe("manual shipping quote flow", () => {
         estimatedDays: "8-10 days",
         validDays: 5,
       },
-      "admin@x.com",
     );
     const priced = await getMyQuote({ userId, quoteId: requested._id });
     expect(priced).toMatchObject({
@@ -385,13 +390,23 @@ describe("manual shipping quote flow", () => {
 
     await expect(
       createOrder(userId, buyer, cart(p), address, {
-        shippingQuoteId: requested._id,
+        ...binding, shippingQuoteId: requested._id,
       }),
     ).rejects.toThrow(/not been approved/);
     await decideQuote({ userId, quoteId: requested._id, approve: true, revision: priced.revision });
 
+    const fresh = { ...binding, checkoutId: randomUUID() };
+    const untouched = await quoteOrder(cart(p), address, { userId, ...fresh });
+    expect(untouched.shipping.quote).toBeNull();
+    const other = await Promise.all([1, 2].map(() => requestQuote({ userId, items, address, ...fresh })));
+    expect(other[0]._id).toBe(other[1]._id);
+    expect(other[0]._id).not.toBe(requested._id);
+    await expect(createOrder(userId, buyer, cart(p), address, {
+      ...fresh, shippingQuoteId: requested._id,
+    })).rejects.toMatchObject({ statusCode: 409 });
+    await ShippingRate.updateOne({ key: "germany" }, { $set: { perKgCharge: 40 } });
     const order = await createOrder(userId, buyer, cart(p), address, {
-      shippingQuoteId: requested._id,
+      ...binding, shippingQuoteId: requested._id,
     });
     expect(order.shipping).toMatchObject({
       method: "quote",
@@ -400,33 +415,34 @@ describe("manual shipping quote flow", () => {
       quoteAmount: 90,
       estimatedDays: "8-10 days",
     });
+    expect(order.shipping.calculation).toMatchObject({ actualKg: 4.1, chargeableKg: 4.5, perKgCharge: 20 });
     expect(order.totalAmount).toBe(10000 + 8100);
     expect((await ShippingQuote.findById(requested._id)).status).toBe("used");
 
     const retry = await createOrder(userId, buyer, cart(p), address, {
-      shippingQuoteId: requested._id,
+      ...binding, shippingQuoteId: requested._id,
     });
     expect(String(retry._id)).toBe(String(order._id));
   });
 
   it("rejects a quote after the cart or address changes, once expired, or for another customer", async () => {
     const { p, userId, items, address } = await setup();
-    const q = await requestQuote({ userId, items, address });
-    const { after } = await respondToQuote(q._id, { amount: 500 }, "admin");
+    const q = await requestQuote({ ...binding, userId, items, address });
+    const { after } = await price(q._id, 5);
     await decideQuote({ userId, quoteId: q._id, revision: after.revision, approve: true });
 
     await expect(
       createOrder(userId, buyer, cart(p, 15), address, {
-        shippingQuoteId: q._id,
+        ...binding, shippingQuoteId: q._id,
       }),
     ).rejects.toThrow(/changed after/);
     await expect(
       createOrder(userId, buyer, cart(p), addr("Paris", "France"), {
-        shippingQuoteId: q._id,
+        ...binding, shippingQuoteId: q._id,
       }),
     ).rejects.toThrow(/changed after|not found/);
     await expect(
-      createOrder(uid(), buyer, cart(p), address, { shippingQuoteId: q._id }),
+      createOrder(uid(), buyer, cart(p), address, { ...binding, shippingQuoteId: q._id }),
     ).rejects.toThrow(/not found/);
     await expect(getMyQuote({ userId: uid(), quoteId: q._id })).rejects.toThrow(
       /not found/,
@@ -437,7 +453,7 @@ describe("manual shipping quote flow", () => {
       { $set: { validUntil: new Date(Date.now() - 1000) } },
     );
     await expect(
-      createOrder(userId, buyer, cart(p), address, { shippingQuoteId: q._id }),
+      createOrder(userId, buyer, cart(p), address, { ...binding, shippingQuoteId: q._id }),
     ).rejects.toThrow(/expired/);
     expect((await ShippingQuote.findById(q._id)).status).toBe("expired");
   });
@@ -491,14 +507,14 @@ describe("manual shipping quote flow", () => {
 
   it("binds the approved revision, destination and one order across competing retries", async () => {
     const { p, userId, items, address } = await setup();
-    const { _id: quoteId } = await requestQuote({ userId, items, address });
-    const first = await respondToQuote(quoteId, { amount: 100 }, "admin");
-    const next = await respondToQuote(quoteId, { amount: 125 }, "admin");
+    const { _id: quoteId } = await requestQuote({ ...binding, userId, items, address });
+    const first = await price(quoteId, 5);
+    const next = await price(quoteId, 6.2, first.after.revision, { amountInr: 625 });
     const decide = (revision) => decideQuote({ userId, quoteId, approve: true, revision });
     await expect(decide(first.after.revision)).rejects.toMatchObject({ statusCode: 409 });
     await decide(next.after.revision);
     await expect(respondToQuote(quoteId, { amount: 1 }, "admin")).rejects.toMatchObject({ statusCode: 409 });
-    const submit = (a = address) => createOrder(userId, buyer, cart(p), a, { shippingQuoteId: quoteId });
+    const submit = (a = address) => createOrder(userId, buyer, cart(p), a, { ...binding, shippingQuoteId: quoteId });
     await expect(submit({ ...address, city: "Other" })).rejects.toThrow(/changed after/);
     await expect(submit({ ...address, addressLine1: "2 Road" })).rejects.toThrow(/changed after/);
     const pair = await Promise.allSettled([submit(), submit()]);
@@ -520,11 +536,11 @@ describe("manual shipping quote flow", () => {
 
   it("a declined quote can never be used", async () => {
     const { p, userId, items, address } = await setup();
-    const q = await requestQuote({ userId, items, address });
-    const { after } = await respondToQuote(q._id, { amount: 500 }, "admin");
+    const q = await requestQuote({ ...binding, userId, items, address });
+    const { after } = await price(q._id, 5);
     await decideQuote({ userId, quoteId: q._id, revision: after.revision, approve: false });
     await expect(
-      createOrder(userId, buyer, cart(p), address, { shippingQuoteId: q._id }),
+      createOrder(userId, buyer, cart(p), address, { ...binding, shippingQuoteId: q._id }),
     ).rejects.toThrow(/not been approved/);
   });
 });

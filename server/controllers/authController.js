@@ -29,6 +29,7 @@ import {
 } from "../utils/authUtils.js";
 import { removeStoredInquiryImages } from "../middlewares/inquiryUpload.js";
 
+import Presence from "../models/Presence.js";
 import Order from "../models/Order.js";
 import PushSubscription from "../models/PushSubscription.js";
 // In-memory presence state for the pure ENV-based root admin (no DB user
@@ -902,9 +903,54 @@ export const deleteAccount = async (req, res) => {
   }
 };
 
+const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+const keyOf = (value) => crypto.createHash("sha256").update(value).digest("hex");
+
+async function recordPresence(req, res, now) {
+  const { browser, tab, sequence, slug = "", leave = false } = req.body.presence;
+  if (![browser, tab].every(id => typeof id === "string" && uuid.test(id)) ||
+      typeof slug !== "string" || slug.length > 250 || /[/?#]/.test(slug) ||
+      !Number.isSafeInteger(sequence) || sequence < 1 || typeof leave !== "boolean")
+    return res.status(400).json({ success: false });
+  const user = req.authUser;
+  const kind = user?.role === "customer" ? (user.hasCompany ? "vendor" : "customer") :
+    user ? "team" : "guest";
+  const viewer = keyOf(user?.id ? "account:" + user.id : "browser:" + browser);
+  const _id = keyOf(browser + ":" + tab);
+  // A slow response from the previous page must not resurrect a closed tab.
+  try {
+    await Presence.updateOne({ _id, sequence: { $lt: sequence } }, { $set: {
+      sequence, active: !leave && kind !== "team", viewer, kind, slug,
+      expiresAt: new Date(now.getTime() + 60000),
+    } }, { upsert: true });
+  } catch (e) {
+    if (e.code !== 11000) throw e;
+  }
+  if (leave || kind === "team") return res.json({ success: true });
+  const [counts] = await Presence.aggregate([
+    { $match: { active: true, expiresAt: { $gt: now } } },
+    { $group: { _id: "$viewer", kind: { $last: "$kind" },
+      here: { $max: { $cond: [{ $eq: ["$slug", { $literal: slug }] }, 1, 0] } } } },
+    { $group: { _id: null,
+      vendors: { $sum: { $cond: [{ $eq: ["$kind", "vendor"] }, 1, 0] } },
+      customers: { $sum: { $cond: [{ $eq: ["$kind", "customer"] }, 1, 0] } },
+      others: { $sum: { $cond: [{ $ne: ["$_id", viewer] }, "$here", 0] } },
+    } },
+  ]);
+  return res.json({ success: true, vendors: counts?.vendors || 0,
+    customers: counts?.customers || 0, others: slug ? counts?.others || 0 : 0 });
+}
+
 export const heartbeat = async (req, res) => {
   try {
     const now = new Date();
+    if (req.body?.presence) {
+      if (req.authUser?.id && !req.body.presence.leave)
+        await User.updateOne({ _id: req.authUser.id, $or: [
+          { lastActiveAt: null }, { lastActiveAt: { $lt: new Date(now.getTime() - 45000) } },
+        ] }, { $set: { lastActiveAt: now } });
+      return await recordPresence(req, res, now);
+    }
 
     if (req.authUser.id) {
       await User.updateOne(

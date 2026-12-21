@@ -6,17 +6,18 @@ import { useEffect, useRef, useState } from "react";
 
 const STYLES = {
   success: {
-    box: "bg-[#FDF7F2]/95 border-[#BE6E5B]/20 text-[#5C3120]",
-    bar: "bg-gradient-to-r from-[#BE6E5B] to-[#7A3D2A]",
-    icon: "border-[#BE6E5B]/20 bg-[#BE6E5B]/10 text-[#7A3D2A]",
-    close: "text-[#7A3D2A]/60 hover:text-[#7A3D2A] hover:bg-[#BE6E5B]/10",
+    box: "bg-brand-blush/95 border-brand-terracotta/20 text-brand-espresso",
+    bar: "bg-gradient-to-r from-brand-terracotta to-brand-rust",
+    icon: "border-brand-terracotta/20 bg-brand-terracotta/10 text-brand-rust",
+    close:
+      "text-brand-rust/60 hover:text-brand-rust hover:bg-brand-terracotta/10",
     glyph: "✓",
   },
   info: {
-    box: "bg-[#FAF6EC]/95 border-[#C9A84C]/30 text-[#574325]",
-    bar: "bg-gradient-to-r from-[#C9A84C] to-[#A07F61]",
-    icon: "border-[#C9A84C]/30 bg-[#C9A84C]/10 text-[#7A5A1E]",
-    close: "text-[#574325]/60 hover:text-[#574325] hover:bg-[#C9A84C]/10",
+    box: "bg-[#FAF6EC]/95 border-brand-honey/30 text-brand-bark",
+    bar: "bg-gradient-to-r from-brand-honey to-brand-tan",
+    icon: "border-brand-honey/30 bg-brand-honey/10 text-[#7A5A1E]",
+    close: "text-brand-bark/60 hover:text-brand-bark hover:bg-brand-honey/10",
     glyph: "i",
   },
   error: {

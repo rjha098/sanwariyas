@@ -6,6 +6,7 @@ import crypto from "crypto";
 import ShippingSettings from "../models/ShippingSettings.js";
 import ShippingRate from "../models/ShippingRate.js";
 import ShippingQuote from "../models/ShippingQuote.js";
+import Notification from "../models/Notification.js";
 import Order from "../models/Order.js";
 import { COUNTRY_DIAL_CODES } from "../utils/countryDialCodes.js";
 import { canonicalCountry } from "../utils/internationalRules.js";
@@ -169,9 +170,6 @@ export const ensureSeeded = async () => {
             mode: "quote",
             active: false,
             isDemo: true,
-            baseCharge: 1500,
-            baseWeightKg: 1,
-            perKgCharge: 600,
             estimatedDays: "7-14 days",
           },
         },
@@ -231,7 +229,21 @@ export const updateRate = async (id, patch, actor) => {
     set.mode = patch.mode;
   }
 
-  if (patch.perPieceCharge !== undefined) {
+  if (existing.scope === "international") {
+    if (patch.perPieceCharge !== undefined || patch.mode === "rate")
+      throw fail("International shipping requires a weight-based quote.");
+    set.mode = "quote";
+    const currency = String(patch.currency ?? existing.currency ?? "").trim().toUpperCase();
+    if (patch.active !== false || patch.perKgCharge !== undefined) {
+      if (!/^[A-Z]{3}$/.test(currency)) throw fail("Enter the three-letter rate currency.");
+      set.currency = currency;
+      set.perKgCharge = Number(scaled(patch.perKgCharge, 100, "per-kg rate")) / 100;
+      set.incrementKg = Number(scaled(patch.incrementKg, 1000, "weight increment in kg")) / 1000;
+      set.volumetricDivisor = patch.volumetricDivisor === "" || patch.volumetricDivisor == null
+        ? null : Number(scaled(patch.volumetricDivisor, 1, "volumetric divisor"));
+      set.isDemo = false;
+    }
+  } else if (patch.perPieceCharge !== undefined) {
     const n = toNumber(patch.perPieceCharge, {
       min: 0,
       max: 1e6,
@@ -266,7 +278,7 @@ export const updateRate = async (id, patch, actor) => {
   set.updatedBy = String(actor || "admin");
   const after = await ShippingRate.findOneAndUpdate(
     { _id: id, active: existing.active, mode: existing.mode,
-      perPieceCharge: existing.perPieceCharge ?? null },
+      perPieceCharge: existing.perPieceCharge ?? null, updatedAt: existing.updatedAt ?? null },
     { $set: set },
     { new: true },
   ).lean();
@@ -293,7 +305,7 @@ export const cartWeightKg = (items, settings) => {
           : settings.defaultPieceWeightGrams),
     0,
   );
-  return round2(grams / 1000);
+  return grams / 1000;
 };
 
 export const cartSignature = (items, address) => {
@@ -310,6 +322,105 @@ export const cartSignature = (items, address) => {
   ];
   return crypto.createHash("sha256").update(JSON.stringify([lines, dest])).digest("hex");
 };
+
+// International rates are explicitly configured per destination. Ignore old demo
+// values and per-piece rates. Use integers through slab ceiling and money rounding.
+function scaled(value, scale, label) {
+  const n = toNumber(value);
+  const units = Math.round(n * scale);
+  if (!n || !Number.isSafeInteger(units) || units / scale !== n)
+    throw fail("Invalid " + label + ". Enter a positive value with supported precision.");
+  return BigInt(units);
+}
+
+function parcelRate(rate, body) {
+  if (!rate?.active || rate.isDemo || rate.mode !== "quote" || !rate.incrementKg ||
+      !/^[A-Z]{3}$/.test(rate.currency || ""))
+    throw fail("Configure a live international rate for this destination first.", 409);
+  const grams = scaled(body.actualKg, 1000, "parcel weight (kg, up to three decimals)");
+  const increment = scaled(rate.incrementKg, 1000, "weight increment");
+  const cost = scaled(rate.perKgCharge, 100, "per-kg rate");
+  const dims = [body.lengthCm, body.widthCm, body.heightCm];
+  let volume = 0n, divisor = 1n;
+  if (dims.some(d => d !== "" && d != null)) {
+    // mm³ / (cm³/kg) = grams.
+    volume = dims.reduce((v, d) => v * scaled(d, 10, "dimension (cm, one decimal)"), 1n);
+    divisor = scaled(rate.volumetricDivisor, 1, "volumetric divisor (cm³/kg)");
+  }
+  const higher = grams * divisor > volume ? grams * divisor : volume;
+  const step = increment * divisor;
+  const chargeable = ((higher + step - 1n) / step) * increment;
+  const cents = (chargeable * cost + 500n) / 1000n;
+  if (!cents || cents > 10000000000n || chargeable > BigInt(Number.MAX_SAFE_INTEGER))
+    throw fail("Check the parcel dimensions and shipping charge.");
+  return {
+    actualKg: Number(grams) / 1000,
+    ...(volume ? {
+      lengthCm: Number(body.lengthCm), widthCm: Number(body.widthCm), heightCm: Number(body.heightCm),
+      volumetricDivisor: rate.volumetricDivisor,
+    } : {}),
+    volumetricKg: Number(volume) / Number(divisor) / 1000,
+    incrementKg: rate.incrementKg, chargeableKg: Number(chargeable) / 1000,
+    perKgCharge: rate.perKgCharge, currency: rate.currency, amount: Number(cents) / 100,
+  };
+}
+
+const validCheckout = value => typeof value === "string" &&
+  /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(value);
+
+function boundTo(q, checkoutId, shippingAddressId) {
+  return validCheckout(checkoutId) && q.checkoutId === checkoutId &&
+    q.shippingAddressId && String(q.shippingAddressId) === String(shippingAddressId);
+}
+
+// Only gate session initiation. A payment already received must still be
+// reconciled even after expiry or cancellation.
+export async function requirePayableShipping(order) {
+  if (isIndiaCountry(order.shippingAddress?.country)) return;
+  const s = order.shipping;
+  const invalid = () => fail("A fresh approved shipping quote is required before payment.", 409);
+  if (s?.method !== "quote" || !s.quoteId || !s.calculation || !s.checkoutId) throw invalid();
+  const q = await ShippingQuote.findOne({
+    _id: s.quoteId, orderId: order._id, userId: order.userId, status: "used",
+    validUntil: { $gt: new Date() }, approvedAt: { $type: "date" },
+    signature: cartSignature(order.items, order.shippingAddress),
+    amountInr: s.charge, amount: s.quoteAmount, currency: s.quoteCurrency,
+    __v: s.quoteRevision,
+  }).read("primary").lean();
+  if (!q || !boundTo(q, s.checkoutId, s.shippingAddressId) || !(q.amountInr > 0) ||
+      q.amountInr !== order.tax?.shippingAmount ||
+      JSON.stringify(q.calculation) !== JSON.stringify(s.calculation)) throw invalid();
+  return q.validUntil;
+}
+
+// The outbox flag is committed with the reviewed quote. A deterministic
+// notification id lets concurrent delivery and retry share one save hook.
+export async function deliverShippingNotices(userId, quoteId) {
+  if (!userId) return;
+  const rows = await ShippingQuote.find({
+    userId, ...(quoteId ? { _id: quoteId } : {}), noticePending: true,
+    status: "quoted", validUntil: { $gt: new Date() },
+  }).limit(10).lean();
+  for (const q of rows) {
+    const key = crypto.createHash("sha256").update("shipping-ready:" + q._id + ":" + q.__v)
+      .digest("hex").slice(0, 24);
+    const notice = {
+      _id: key, recipientId: q.userId, type: "system",
+      title: "Your shipping quote is ready.",
+      message: q.currency + " " + q.amount.toFixed(2) +
+        (q.currency === "INR" ? "" : " (INR " + q.amountInr.toFixed(2) + " payable)") +
+        " · Expires " + q.validUntil.toUTCString() + ". Review and approve to pay.",
+      link: "/checkout?shippingQuote=" + q._id,
+    };
+    try { await Notification.create(notice); }
+    catch (error) {
+      if (!await Notification.exists(notice)) throw error;
+    }
+    await ShippingQuote.updateOne({ _id: q._id, userId, __v: q.__v, noticePending: true },
+      { $unset: { noticePending: 1 } }, { timestamps: false });
+  }
+}
+
 
 const findRate = async (address) => {
   if (isIndiaCountry(address.country)) {
@@ -332,14 +443,15 @@ const NO_SHIPPING = {
 
 // Decides the shipping for a cart + destination.
 // -> { enabled, method: none|rate|quote, charge, requiresQuote, message, ... }
-export const resolveShipping = async ({ items, address, userId, quoteId }) => {
+export const resolveShipping = async ({ items, address, userId, quoteId, checkoutId, shippingAddressId }) => {
   const settings = await getSettings();
-  if (!settings.enabled) return NO_SHIPPING;
+  const domestic = isIndiaCountry(address.country);
+  if (domestic && !settings.enabled) return NO_SHIPPING;
 
   const totalWeightKg = cartWeightKg(items, settings);
-  const chargeableKg = chargeableWeightKg(totalWeightKg, settings.slabKg);
+  const chargeableKg = domestic ? chargeableWeightKg(totalWeightKg, settings.slabKg) : 0;
   const base = { enabled: true, totalWeightKg, chargeableKg, currency: "INR" };
-  const rate = await findRate(address);
+  const rate = domestic ? await findRate(address) : null;
 
   if (rate?.active && rate.mode === "rate" && Number.isFinite(rate.perPieceCharge) && rate.perPieceCharge > 0) {
     const totalPieces = items.reduce(
@@ -365,7 +477,7 @@ export const resolveShipping = async ({ items, address, userId, quoteId }) => {
   // No live rate: only an approved, unexpired quote for THIS cart and destination can unlock payment.
   if (quoteId) {
     const quote = await validateApprovedQuote({
-      quoteId,
+      quoteId, checkoutId, shippingAddressId,
       userId,
       items,
       address,
@@ -381,6 +493,11 @@ export const resolveShipping = async ({ items, address, userId, quoteId }) => {
       signature: quote.signature,
       quoteCurrency: quote.currency,
       quoteAmount: quote.amount,
+      ...(!domestic ? {
+        checkoutId, shippingAddressId: quote.shippingAddressId, quoteRevision: quote.__v,
+        calculation: quote.calculation, perKgCharge: quote.calculation.perKgCharge,
+        chargeableKg: quote.calculation.chargeableKg, totalWeightKg: quote.totalWeightKg,
+      } : {}),
       rateName: "Approved shipping quote",
     };
   }
@@ -414,7 +531,7 @@ const linkedOrder = (q) => q.orderId && Order.exists({
   "shipping.charge": q.amountInr, "shipping.method": "quote",
 });
 
-const validateApprovedQuote = async ({ quoteId, userId, items, address }) => {
+const validateApprovedQuote = async ({ quoteId, userId, items, address, checkoutId, shippingAddressId }) => {
   if (!userId || !/^[a-f0-9]{24}$/i.test(String(quoteId)))
     throw fail("Shipping quote not found.", 404);
   const quote = await ShippingQuote.findOne({ _id: quoteId, userId }).lean();
@@ -430,6 +547,10 @@ const validateApprovedQuote = async ({ quoteId, userId, items, address }) => {
   } else if (quote.status !== "approved" || quote.orderId) {
     throw fail("This shipping quote has not been approved yet.", 409);
   }
+  if (!isIndiaCountry(address.country) &&
+      (!boundTo(quote, checkoutId, shippingAddressId) || !quote.approvedAt ||
+       quote.calculation?.amount !== quote.amount || quote.calculation.currency !== quote.currency))
+    throw fail("Please request a fresh shipping quote for this checkout.", 409);
   if (!Number.isFinite(quote.amountInr) || quote.amountInr <= 0 ||
       !Number.isFinite(quote.amount) || quote.amount <= 0 ||
       (quote.currency === "INR" && quote.amount !== quote.amountInr))
@@ -441,6 +562,8 @@ const validateApprovedQuote = async ({ quoteId, userId, items, address }) => {
 export const markQuoteUsed = async (ship, userId, orderId) => {
   const result = await ShippingQuote.updateOne(
     { _id: ship.quoteId, userId, signature: ship.signature, status: "approved", orderId: null,
+      ...(ship.checkoutId ? { checkoutId: ship.checkoutId, __v: ship.quoteRevision,
+        shippingAddressId: ship.shippingAddressId, approvedAt: { $type: "date" } } : {}),
       amountInr: ship.charge, amount: ship.quoteAmount, currency: ship.quoteCurrency,
       validUntil: { $gt: new Date() } },
     { $set: { status: "used", orderId } },
@@ -460,6 +583,9 @@ const publicQuote = (q) => ({
   _id: String(q._id),
   status: q.status,
   revision: q.__v ?? 0,
+  checkoutId: q.checkoutId,
+  calculation: q.calculation,
+  international: !isIndiaCountry(q.destination?.country),
   destination: q.destination,
   lines: q.lines,
   checkoutItems: q.checkoutItems,
@@ -481,21 +607,32 @@ export const requestQuote = async ({
   items,
   address,
   shippingAddressId,
+  checkoutId,
   note = "",
 }) => {
   const settings = await getSettings();
   const signature = cartSignature(items, address);
-  const open = await ShippingQuote.findOne({
+  const international = !isIndiaCountry(address.country);
+  if (international && (!validCheckout(checkoutId) || !/^[a-f0-9]{24}$/i.test(String(shippingAddressId))))
+    throw fail("Start a fresh checkout and choose a saved shipping address.");
+  const key = international ? { userId, checkoutId } : {
     userId, signature, $or: [
       { status: "requested" },
       { status: { $in: ["quoted", "approved"] }, validUntil: { $gt: new Date() } },
     ],
-  }).sort({ createdAt: -1 }).lean();
-  if (open) return publicQuote(open);
-  const quote = await ShippingQuote.create({
-    userId,
-    signature,
-    shippingAddressId,
+  };
+  const reuse = async (open) => {
+    if (international && (!boundTo(open, checkoutId, shippingAddressId) ||
+        open.signature !== signature || !["requested", "quoted", "approved"].includes(open.status)
+        || (open.status !== "requested" && !unexpired(open))))
+      throw fail("Checkout changed or closed. Please request a new quote.", 409);
+    return publicQuote(open);
+  };
+  const open = await ShippingQuote.findOne(key).sort({ createdAt: -1 }).lean();
+  if (open) return reuse(open);
+  const row = {
+    userId, signature, shippingAddressId,
+    ...(international ? { checkoutId } : {}),
     checkoutItems: items.map((i) => ({
       productId: String(i.product),
       name: i.name,
@@ -522,8 +659,17 @@ export const requestQuote = async ({
     totalPieces: items.reduce((s, i) => s + i.pieces, 0),
     totalWeightKg: cartWeightKg(items, settings),
     customerNote: String(note || "").slice(0, 500),
-  });
-  return { ...publicQuote(quote), created: true };
+  };
+  try {
+    const quote = await ShippingQuote.create(row);
+    return { ...publicQuote(quote), created: true };
+  } catch (error) {
+    if (international && error.code === 11000) {
+      const winner = await ShippingQuote.findOne(key).lean();
+      if (winner) return reuse(winner);
+    }
+    throw error;
+  }
 };
 
 export const getMyQuote = async ({ userId, quoteId }) => {
@@ -532,11 +678,16 @@ export const getMyQuote = async ({ userId, quoteId }) => {
   return publicQuote(await currentQuote(quote));
 };
 
-export const findMyQuoteForCart = async ({ userId, items, address }) => {
+export const findMyQuoteForCart = async ({ userId, items, address, checkoutId, shippingAddressId }) => {
   if (!userId) return null;
+  const intl = !isIndiaCountry(address.country);
+  if (intl && !validCheckout(checkoutId)) return null;
   const quote = await ShippingQuote.findOne({
-    userId, signature: cartSignature(items, address),
+    userId, ...(intl ? { checkoutId } : { signature: cartSignature(items, address) }),
   }).sort({ createdAt: -1 }).lean();
+  if (quote && intl && (quote.signature !== cartSignature(items, address) ||
+      !boundTo(quote, checkoutId, shippingAddressId)))
+    throw fail("The address or cart changed. Request a new shipping quote.", 409);
   if (!quote) return null;
   if (quote.status === "used" && (!await linkedOrder(quote) || !unexpired(quote))) return null;
   return publicQuote(await currentQuote(quote));
@@ -547,12 +698,19 @@ export const respondToQuote = async (id, body, actor) => {
   if (!quote) throw fail("Shipping quote not found.", 404);
   if (!["requested", "quoted"].includes(quote.status))
     throw fail(`A ${quote.status} quote can no longer be changed.`, 409);
-  const amount = toNumber(body.amount, { min: 0.01, max: 1e8 });
-  if (amount === null)
-    throw fail("Enter the shipping charge as a number above zero.");
-  const currency = String(body.currency || "INR")
-    .trim()
-    .toUpperCase();
+  const intl = !isIndiaCountry(quote.destination.country);
+  if (quote.status === "quoted" && !unexpired(quote)) throw fail("This quote expired.", 409);
+  if (intl && !boundTo(quote, quote.checkoutId, quote.shippingAddressId))
+    throw fail("A fresh international checkout is required.", 409);
+  if ((intl || quote.status === "quoted") && body.revision !== quote.__v)
+    throw fail("The quote changed. Refresh and retry.", 409);
+  const calculation = intl ? parcelRate(await findRate(quote.destination), body) : undefined;
+  if (intl && body.preview === true) return { preview: calculation };
+  if (intl && JSON.stringify(calculation) !== JSON.stringify(body.reviewed))
+    throw fail("Preview the current weight calculation before sending.", 409);
+  const amount = calculation?.amount ?? toNumber(body.amount, { min: 0.01, max: 1e8 });
+  if (amount === null) throw fail("Enter the shipping charge as a number above zero.");
+  const currency = calculation?.currency ?? String(body.currency || "INR").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency))
     throw fail("Currency must be a 3-letter code such as INR or USD.");
   let amountInr = amount;
@@ -571,24 +729,34 @@ export const respondToQuote = async (id, body, actor) => {
       : toNumber(body.validDays, { min: 1, max: 90 });
   if (days === null || !Number.isInteger(days))
     throw fail("Quote validity must be 1 to 90 whole days.");
+  const estimatedDays = String(body.estimatedDays || "").trim().slice(0, 60);
+  const adminNote = String(body.adminNote || "").trim().slice(0, 500);
+  if (quote.status === "quoted" && quote.amount === round2(amount) && quote.currency === currency &&
+      quote.amountInr === round2(amountInr) && estimatedDays === quote.estimatedDays &&
+      adminNote === quote.adminNote && quote.validUntil - quote.quotedAt === days * 86400000 &&
+      JSON.stringify(quote.calculation) === JSON.stringify(calculation))
+    throw fail("This quote was already sent.", 409);
+  const now = new Date();
   const before = publicQuote(quote);
   const after = await ShippingQuote.findOneAndUpdate(
     { _id: id, status: quote.status, __v: quote.__v ?? 0, orderId: null },
     { $inc: { __v: 1 }, $set: {
       amount: round2(amount), currency, amountInr: round2(amountInr),
-      estimatedDays: String(body.estimatedDays || "").trim().slice(0, 60),
-      adminNote: String(body.adminNote || "").trim().slice(0, 500),
-      validUntil: new Date(Date.now() + days * 86400000),
-      status: "quoted", quotedBy: String(actor || "admin"), quotedAt: new Date(),
+      estimatedDays, adminNote, calculation, noticePending: true,
+      validUntil: new Date(+now + days * 86400000),
+      status: "quoted", quotedBy: String(actor || "admin"), quotedAt: now,
     } }, { new: true },
   ).lean();
   if (!after) throw fail("The quote changed. Refresh and retry.", 409);
+  await deliverShippingNotices(after.userId, after._id).catch(() => {});
   return { before, after: publicQuote(after) };
 };
 
 export const decideQuote = async ({ userId, quoteId, approve, revision }) => {
   const quote = await ShippingQuote.findOne({ _id: quoteId, userId }).lean();
   if (!quote) throw fail("Shipping quote not found.", 404);
+  if (approve && !isIndiaCountry(quote.destination.country) && !quote.checkoutId)
+    throw fail("Please request a fresh shipping quote.", 409);
   if (quote.status !== "quoted")
     throw fail("Only a quote that has been priced can be approved or declined.", 409);
   if (!unexpired(quote)) throw fail("This shipping quote has expired.", 409);

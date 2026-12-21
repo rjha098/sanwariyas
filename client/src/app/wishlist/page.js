@@ -19,7 +19,7 @@ export default function WishlistPage() {
     <main className="sw-page pt-32 pb-20 px-4">
       <div className="wl-page">
         <h1
-          className="font-display text-3xl text-[#392A21]"
+          className="font-display text-3xl text-brand-african"
           style={{ marginBottom: 20 }}
         >
           My Wishlist

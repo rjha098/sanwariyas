@@ -19,6 +19,8 @@ import DispatchBadge from "@/components/product/DispatchBadge";
 import "@/components/wishlist/wishlist.css";
 import "../shop-catalog.css";
 
+export const revalidate = 30;
+
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://sanwariyas.com";
 
 export async function generateMetadata({ params }) {
@@ -91,12 +93,12 @@ export default async function ProductDetailPage({ params }) {
     return (
       <>
         {/* <Navbar /> */}
-        <main className="min-h-screen bg-[#FAF7F0] flex items-center justify-center px-4 pt-32 pb-20">
+        <main className="min-h-screen bg-brand-cream flex items-center justify-center px-4 pt-32 pb-20">
           <div className="text-center max-w-md">
-            <h1 className="font-display text-2xl text-[#392A21] mb-3">
+            <h1 className="font-display text-2xl text-brand-african mb-3">
               Unable to load this product
             </h1>
-            <p className="font-sans text-sm text-[#76543E]">
+            <p className="font-sans text-sm text-brand-coffee">
               Network Error. Please check your internet connection and try
               again.
             </p>
@@ -118,16 +120,6 @@ export default async function ProductDetailPage({ params }) {
       category: product.category,
       url: `${BASE_URL}/products/${product.slug}`,
       brand: { "@type": "Brand", name: "SANWARIYAS" },
-      offers: {
-        "@type": "Offer",
-        url: `${BASE_URL}/products/${product.slug}`,
-        price: product.price,
-        priceCurrency: "INR",
-        availability: product.isAvailable
-          ? "https://schema.org/InStock"
-          : "https://schema.org/OutOfStock",
-        seller: { "@type": "Organization", name: "SANWARIYAS Ethnic Luxury" },
-      },
     },
     {
       "@context": "https://schema.org",
@@ -164,12 +156,6 @@ export default async function ProductDetailPage({ params }) {
       ],
     },
   ];
-
-  const discount = product.originalPrice
-    ? Math.round(
-        ((product.originalPrice - product.price) / product.originalPrice) * 100,
-      )
-    : null;
 
   // Related products — same category first, filled up with other
   // available products if the category doesn't have enough on its own.
@@ -219,7 +205,7 @@ export default async function ProductDetailPage({ params }) {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <nav
             aria-label="Breadcrumb"
-            className="font-sans text-xs text-[#FAF7F0]/60"
+            className="font-sans text-xs text-brand-cream/60"
           >
             <ol className="flex items-center gap-2 list-none p-0 m-0 flex-wrap">
               <li>
@@ -241,7 +227,7 @@ export default async function ProductDetailPage({ params }) {
                 </>
               )}
               <li>
-                <span aria-current="page" className="text-[#FAF7F0]">
+                <span aria-current="page" className="text-brand-cream">
                   {product.name}
                 </span>
               </li>
@@ -304,40 +290,7 @@ export default async function ProductDetailPage({ params }) {
                 </div>
 
                 {/* MOQ + Price block */}
-                <div className="sw-panel sw-panel--pad space-y-4">
-                  {/* MOQ badge */}
-                  <div className="sw-badge" style={{ padding: "6px 14px" }}>
-                    <span>Minimum Order:&nbsp;</span>
-                    <strong className="text-[#392A21]">2 Sets</strong>
-                  </div>
-
-                  {/* Price row */}
-                  <div className="flex items-baseline gap-3 flex-wrap">
-                    <span className="sw-eyebrow">Wholesale Price:</span>
-                    <span className="sw-pdp-price">
-                      <span className="sr-only">Current Price: </span>₹
-                      {product.price.toLocaleString("en-IN")}
-                      <span className="text-sm font-sans text-[#76543E] font-medium ml-1">
-                        / piece
-                      </span>
-                    </span>
-                    {product.originalPrice && (
-                      <div className="flex items-center gap-2 ml-2">
-                        <span className="font-sans text-lg text-[#76543E]/60 line-through">
-                          ₹{product.originalPrice.toLocaleString("en-IN")}
-                        </span>
-                        <span className="sw-badge sw-badge--gold">
-                          {discount}% OFF
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Smart Set Calculator */}
-                <div className="w-full">
-                  <AddToCartBox product={product} />
-                </div>
+                <AddToCartBox product={product} />
 
                 {/* Short description */}
                 {product.shortDescription && (
@@ -415,7 +368,7 @@ export default async function ProductDetailPage({ params }) {
                   </h2>
                   <hr className="sw-rule mb-4" />
 
-                  <div className="font-sans text-sm text-[#392A21] leading-relaxed whitespace-pre-wrap break-words">
+                  <div className="font-sans text-sm text-brand-african leading-relaxed whitespace-pre-wrap break-words">
                     {product.description}
                   </div>
                 </section>

@@ -80,7 +80,7 @@ export default function FaqPage() {
 
       <main
         id="main-content"
-        className="flex min-h-screen flex-col bg-[#FDF7F2]"
+        className="flex min-h-screen flex-col bg-brand-blush"
       >
         {/* 1. Navbar */}
         {/* <Navbar /> */}
@@ -92,7 +92,7 @@ export default function FaqPage() {
 
         {/* 3. Footer */}
         <Footer />
-      </main>    
+      </main>
     </>
   );
 }

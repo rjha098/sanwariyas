@@ -10,6 +10,8 @@ import {
   MIN_SETS,
   MIN_PIECES,
 } from "@/hooks/useCart";
+import Link from "next/link";
+import { useProductPrice } from "@/hooks/useProductPrices";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { getAddError, parseQuantity } from "@/lib/quantityRules";
@@ -25,11 +27,58 @@ const ADDED_MS = 1800;
 
 // Products imported with set composition + colours use SetOrderBox;
 // older piece-based products keep the original calculator below.
-export default function AddToCartBox({ product }) {
-  return hasSets(product) ? (
-    <SetOrderBox product={product} />
-  ) : (
-    <LegacyAddToCartBox product={product} />
+export default function AddToCartBox({ product: details }) {
+  const { isAuthenticated } = useAuth();
+  const { price, message } = useProductPrice(details);
+  if (!price) return (
+    <div className="sw-panel sw-panel--pad space-y-4">
+      <p className="sw-eyebrow">Minimum order · 2 sets</p>
+      {isAuthenticated ? <p role="status">{message}</p> :
+        <Link className="sw-btn sw-btn--primary" href={"/login?mode=signin&redirect=" + encodeURIComponent("/products/" + details.slug)}>
+          Sign in to see prices
+        </Link>}
+    </div>
+  );
+  const product = { ...details, ...price };
+  const discount = product.originalPrice > product.price ?
+    Math.round((1 - product.price / product.originalPrice) * 100) : 0;
+  return (
+    <>
+      <div className="sw-panel sw-panel--pad space-y-4">
+        {/* MOQ badge */}
+        <div className="sw-badge" style={{ padding: "6px 14px" }}>
+          <span>Minimum Order:&nbsp;</span>
+          <strong className="text-brand-african">2 Sets</strong>
+        </div>
+
+        {/* Price row */}
+        <div className="flex items-baseline gap-3 flex-wrap">
+          <span className="sw-eyebrow">Wholesale Price:</span>
+          <span className="sw-pdp-price">
+            <span className="sr-only">Current Price: </span>₹
+            {product.price.toLocaleString("en-IN")}
+            <span className="text-sm font-sans text-brand-coffee font-medium ml-1">
+              / piece
+            </span>
+          </span>
+          {discount > 0 && (
+            <div className="flex items-center gap-2 ml-2">
+              <span className="font-sans text-lg text-brand-coffee/60 line-through">
+                ₹{product.originalPrice.toLocaleString("en-IN")}
+              </span>
+              <span className="sw-badge sw-badge--gold">
+                {discount}% OFF
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="w-full">
+        {hasSets(product) ? <SetOrderBox product={product} /> :
+          <LegacyAddToCartBox product={product} />}
+      </div>
+    </>
   );
 }
 

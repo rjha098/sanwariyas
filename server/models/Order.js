@@ -197,7 +197,7 @@ const orderSchema = new mongoose.Schema(
         message: "Invalid, repeated or excessive payment failure receipts.",
       },
     },
-    // Set lines that could not be deducted at payment time (flagged for a human); never restored on cancel.
+    // Short set lines and legacy undebited piece lines. Never credit these on cancel.
     stockShortLines: { type: [String], default: [] },
 
     // Customer-provided GST details for the invoice. Empty gstin => the invoice prints "URP".
@@ -228,6 +228,10 @@ const orderSchema = new mongoose.Schema(
         ref: "ShippingQuote",
         default: undefined,
       },
+      checkoutId: String,
+      shippingAddressId: mongoose.Schema.Types.ObjectId,
+      quoteRevision: Number,
+      calculation: { type: mongoose.Schema.Types.Mixed, default: undefined },
       quoteCurrency: { type: String, default: "" },
       quoteAmount: { type: Number, default: 0 },
     },
@@ -268,6 +272,8 @@ const orderSchema = new mongoose.Schema(
     cfPaymentAmount: { type: Number },
     cfInternational: { type: Boolean },
     paidAt: { type: Date, default: null },
+    confirmedAt: { type: Date, select: false },
+    confirmedBy: { type: String, select: false },
     // Stock is only decremented once, at the moment payment is confirmed.
     // This flag makes that step idempotent even if the webhook fires twice.
     stockDeducted: { type: Boolean, default: false },

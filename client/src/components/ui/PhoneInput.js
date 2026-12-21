@@ -253,7 +253,7 @@ export default function PhoneInput({
 
   const boxClass =
     className ||
-    "flex items-stretch w-full border border-[#a07f61]/30 bg-[#f8f4ec] rounded-md focus-within:border-[#BE6E5B] transition-colors";
+    "flex items-stretch w-full border border-brand-tan/30 bg-[#f8f4ec] rounded-md focus-within:border-brand-terracotta transition-colors";
 
   return (
     <div ref={wrapperRef} className="relative w-full min-w-0">

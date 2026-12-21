@@ -15,6 +15,20 @@ import { logMovement } from "./inventoryService.js";
 import Order from "../models/Order.js";
 import { isStockMasterZoho } from "./zohoService.js";
 
+import { removePrintedPrice } from "../utils/pageLabel.js";
+
+// Shared pages, metadata and search never carry financial data, even for signed-in browsers.
+const catalogueFields = "name slug sku category image images tags description shortDescription metaTitle metaDescription fabric occasion isFeatured isAvailable dispatchEligible stock lowStockThreshold lowStockSets setConfigs colourImages createdAt updatedAt";
+function catalogueProduct(row) {
+  for (const key of ["name", "description", "shortDescription", "metaTitle", "metaDescription", "fabric", "occasion", "category"]) {
+    if (typeof row[key] === "string" && /₹|\b(?:inr|rs\.?|price|mrp|rate|cost)\s*[:= -]*\d|\d\s*\/-/i.test(row[key]))
+      row[key] = removePrintedPrice(row[key]);
+  }
+  if (row.tags) row.tags = row.tags.map(t => removePrintedPrice(t)).filter(Boolean);
+  for (const set of row.setConfigs || []) if (set.label) set.label = removePrintedPrice(set.label);
+  return row;
+}
+
 // Fetch products with optional filters and pagination
 // Default: page 1, 12 products per page
 
@@ -52,14 +66,14 @@ const getAllProducts = async ({
   const skip = (pageNum - 1) * limitNum;
 
   const total = await Product.countDocuments(query);
-  const products = await Product.find(query)
+  const products = await Product.find(query).select(catalogueFields)
     .sort({ isFeatured: -1, createdAt: -1 })
     .skip(skip)
     .limit(limitNum)
     .lean();
 
   return {
-    products,
+    products: products.map(catalogueProduct),
     pagination: {
       total,
       page: pageNum,
@@ -74,9 +88,9 @@ const getProductBySlug = async (slug) => {
   // Returns: ["Sarees", "Lehengas", "Suits", "Gowns"]
   // No duplicates even if 20 products have category "Sarees"
 
-  const product = await Product.findOne({ slug, isAvailable: true }).lean();
+  const product = await Product.findOne({ slug, isAvailable: true }).select(catalogueFields).lean();
   if (!product) throw new Error("Product not found");
-  return product;
+  return catalogueProduct(product);
 };
 
 const getCategories = async () => {
@@ -521,16 +535,18 @@ const deleteProduct = async (id) => {
 // Used by the cart page to detect deleted/unavailable products WITHOUT
 // depending on pagination limits — this works correctly no matter how
 // large the product catalog grows.
-export const checkProductsAvailability = async (ids) => {
-  if (!Array.isArray(ids) || ids.length === 0) return [];
+export const checkProductsAvailability = async (ids, priced = false) => {
   const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
   const products = await Product.find({
     _id: { $in: validIds },
     isAvailable: true,
   })
-    .select("_id")
+    .select(priced ? "_id price originalPrice bulkDiscountTiers" : "_id")
     .lean();
-  return products.map((p) => String(p._id));
+  return {
+    availableIds: products.map((p) => String(p._id)),
+    ...(priced ? { prices: products } : {}),
+  };
 };
 
 // Add sample products to empty database — for testing only

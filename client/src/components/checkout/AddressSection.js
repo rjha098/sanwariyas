@@ -4,7 +4,7 @@
 // The server re-checks that the chosen address belongs to the signed-in customer.
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useToast } from "@/hooks/useToast";
 import {
   fetchAddresses,
@@ -61,6 +61,10 @@ const INDIAN_STATES = [
   "Jammu and Kashmir",
   "Ladakh",
   "Chandigarh",
+  "Andaman and Nicobar Islands",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Lakshadweep",
+  "Puducherry",
 ];
 
 const LABELS = ["Home", "Office", "Other"];
@@ -99,6 +103,102 @@ function validate(f) {
   if (phoneErr) e.alternatePhone = phoneErr;
   return e;
 }
+
+// GeoNames cities500, India only. City names and states, ordered by population.
+// CC BY 4.0, https://www.geonames.org/ and https://creativecommons.org/licenses/by/4.0/
+const aliases = {
+  bangalore: "Bengaluru", bombay: "Mumbai", calcutta: "Kolkata",
+  madras: "Chennai", gurgaon: "Gurugram", allahabad: "Prayagraj",
+};
+function CityInput({ india, value, state, invalid, onChange }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState(null);
+  const [active, setActive] = useState(-1);
+  const query = india && open ? value.trim().toLowerCase() : "";
+  const searching = query.length >= 2;
+  const ready = searching && result?.query === query && result.state === state;
+  const options = ready ? result.options : [];
+
+  useEffect(() => {
+    if (!searching) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { default: cities } = await import("@/utils/indianCities.json");
+        const names = Object.entries(aliases)
+          .filter(([key]) => key.startsWith(query)).map(([, name]) => name);
+        const matches = cities.filter(([city]) =>
+          city.toLowerCase().startsWith(query) || names.includes(city));
+        if (state) matches.sort((a, b) => Number(b[1] === state) - Number(a[1] === state));
+        if (current) setResult({ query, state, options: matches.slice(0, 7) });
+      } catch {
+        if (current) setResult({ query, state, options: [], failed: true });
+      }
+    }, 220);
+    return () => { current = false; clearTimeout(timer); };
+  }, [query, searching, state]);
+
+  const choose = (city) => {
+    onChange(city);
+    setOpen(false);
+    setActive(-1);
+  };
+  const input = {
+    type: "text", placeholder: "City *", value, className: inputCls,
+    "aria-label": "City", "aria-invalid": invalid,
+    onChange: (e) => onChange(e.target.value),
+  };
+  if (!india) return <input {...input} autoComplete="address-level2" />;
+
+  return (
+    <div className="relative">
+      <input {...input} role="combobox" aria-autocomplete="list" autoComplete="off"
+        aria-expanded={options.length > 0} aria-controls={options.length ? id : undefined}
+        aria-activedescendant={options[active] ? id + "-" + active : undefined}
+        onFocus={() => setOpen(true)}
+        onBlur={() => { setOpen(false); setActive(-1); }}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(-1); }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Escape" && open) {
+            e.preventDefault(); setOpen(false); setActive(-1);
+          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+            if (!options.length) return;
+            const i = e.key === "ArrowDown" ? (active + 1) % options.length :
+              (active <= 0 ? options.length - 1 : active - 1);
+            setActive(i);
+            document.getElementById(id + "-" + i)?.scrollIntoView({ block: "nearest" });
+          } else if (e.key === "Enter" && options[active]) {
+            e.preventDefault(); choose(options[active][0]);
+          }
+        }} />
+      {options.length > 0 && (
+        <ul role="listbox" id={id} aria-label="Indian cities"
+          className="absolute z-30 left-0 right-0 max-h-56 overflow-y-auto rounded-md border border-brand-terracotta/25 bg-white shadow-lg">
+          {options.map(([name, region], i) => (
+            <li role="option" aria-selected={i === active} key={name + region} id={id + "-" + i}
+              className="cursor-pointer px-3 py-3 text-sm text-brand-rust hover:bg-brand-blush aria-selected:bg-brand-blush"
+              onMouseDown={(e) => e.preventDefault()} onClick={() => choose(name)}>
+              {name} <span className="text-xs text-brand-tan">· {region}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {searching && !options.length && (
+        <p role="status" className="text-xs mt-1 text-brand-coffee">
+          {!ready ? "Finding cities…" : result.failed ?
+            "Suggestions unavailable. Type your city manually." :
+            "No match. You can enter your city manually."}
+        </p>
+      )}
+      {searching && <small className="text-[10px] text-brand-coffee">City data © GeoNames · CC BY 4.0</small>}
+    </div>
+  );
+}
+
 
 export default function AddressSection({ token, selectedId, onSelect }) {
   const toast = useToast();
@@ -200,6 +300,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
       if (editingId) {
         const res = await updateAddress(token, editingId, payload);
         setAddresses(res.addresses);
+        if (selectedId === editingId) onSelect(null);
         toast.success("Address updated.");
       } else {
         const res = await createAddress(token, payload);
@@ -294,26 +395,26 @@ export default function AddressSection({ token, selectedId, onSelect }) {
                 key={a._id}
                 className={`rounded-lg border p-4 transition-all duration-300 ${
                   selected
-                    ? "border-[#76543E] bg-[#FAF7F0] ring-1 ring-[#C6A56B] shadow-md"
-                    : "border-[#C6A56B]/25 bg-white hover:border-[#C6A56B]"
+                    ? "border-brand-coffee bg-brand-cream ring-1 ring-brand-gold shadow-md"
+                    : "border-brand-gold/25 bg-white hover:border-brand-gold"
                 }`}
               >
                 <label className="flex gap-3 cursor-pointer">
                   <input
                     type="radio"
                     name="delivery-address"
-                    className="mt-1 accent-[#392A21]"
+                    className="mt-1 accent-brand-african"
                     checked={selected}
                     onChange={() => onSelect(a._id)}
                     disabled={busy}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="font-sans text-xs font-bold text-[#392A21] uppercase tracking-widest">
+                      <span className="font-sans text-xs font-bold text-brand-african uppercase tracking-widest">
                         {a.label}
                       </span>
                       {a.isDefault && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#C6A56B]/20 text-[#7A5A1E] font-sans font-bold">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-gold/20 text-[#7A5A1E] font-sans font-bold">
                           Default
                         </span>
                       )}
@@ -323,15 +424,15 @@ export default function AddressSection({ token, selectedId, onSelect }) {
                         </span>
                       )}
                     </span>
-                    <span className="block font-sans text-sm text-[#392A21] break-words">
+                    <span className="block font-sans text-sm text-brand-african break-words">
                       {a.addressLine1}
                       {a.addressLine2 ? `, ${a.addressLine2}` : ""}
                     </span>
-                    <span className="block font-sans text-xs text-[#76543E] break-words">
+                    <span className="block font-sans text-xs text-brand-coffee break-words">
                       {a.city}, {a.state} {a.pincode}, {a.country}
                     </span>
                     {a.alternatePhone && (
-                      <span className="block font-sans text-xs text-[#76543E]">
+                      <span className="block font-sans text-xs text-brand-coffee">
                         Phone: {a.alternatePhone}
                       </span>
                     )}
@@ -341,7 +442,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
                 <div className="flex flex-wrap items-center gap-1 mt-2 pl-7">
                   <button
                     type="button"
-                    className={`${smallBtn} text-[#392A21]`}
+                    className={`${smallBtn} text-brand-african`}
                     onClick={() => openEdit(a)}
                     disabled={busy}
                   >
@@ -350,7 +451,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
                   {!a.isDefault && (
                     <button
                       type="button"
-                      className={`${smallBtn} text-[#392A21]`}
+                      className={`${smallBtn} text-brand-african`}
                       onClick={() => makeDefault(a._id)}
                       disabled={busy}
                     >
@@ -369,7 +470,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
                       </button>
                       <button
                         type="button"
-                        className={`${smallBtn} text-[#76543E]`}
+                        className={`${smallBtn} text-brand-coffee`}
                         onClick={() => setConfirmDeleteId(null)}
                         disabled={busy}
                       >
@@ -393,7 +494,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
         </div>
 
         {!selectedId && (
-          <p className="font-sans text-xs text-[#76543E] mt-3" role="status">
+          <p className="font-sans text-xs text-brand-coffee mt-3" role="status">
             Select the address where this order should be delivered.
           </p>
         )}
@@ -409,7 +510,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
             + Add new address
           </button>
         ) : (
-          <p className="font-sans text-[11px] text-[#76543E] mt-3">
+          <p className="font-sans text-[11px] text-brand-coffee mt-3">
             You have saved the maximum of {MAX_ADDRESSES} addresses. Delete one
             to add another.
           </p>
@@ -435,7 +536,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
           </button>
         </p>
       )}
-      <p className="font-sans text-sm font-bold text-[#392A21] mb-3">
+      <p className="font-sans text-sm font-bold text-brand-african mb-3">
         {editingId
           ? "Edit address"
           : addresses.length === 0
@@ -482,13 +583,13 @@ export default function AddressSection({ token, selectedId, onSelect }) {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <input
-              type="text"
-              placeholder="City *"
+            <CityInput
+              key={india ? "india" : "manual"}
+              india={india}
               value={form.city}
-              onChange={(e) => setField("city", e.target.value)}
-              className={inputCls}
-              aria-invalid={Boolean(errors.city)}
+              state={form.state}
+              invalid={Boolean(errors.city)}
+              onChange={(city) => setField("city", city)}
             />
             {errors.city && <p className={errorCls}>{errors.city}</p>}
           </div>
@@ -516,7 +617,9 @@ export default function AddressSection({ token, selectedId, onSelect }) {
             >
               <option value="">Select country *</option>
               {form.country && !findCountry(form.country) && (
-                <option value={form.country}>{form.country} (not supported)</option>
+                <option value={form.country}>
+                  {form.country} (not supported)
+                </option>
               )}
               {COUNTRY_NAMES.map((c) => (
                 <option key={c} value={c}>
@@ -612,7 +715,7 @@ export default function AddressSection({ token, selectedId, onSelect }) {
               type="button"
               onClick={cancelForm}
               disabled={busy}
-              className="px-5 border border-[#C6A56B]/40 text-[#392A21] font-sans text-xs tracking-[0.2em] uppercase font-bold rounded-md hover:bg-[#FAF7F0] disabled:opacity-40"
+              className="px-5 border border-brand-gold/40 text-brand-african font-sans text-xs tracking-[0.2em] uppercase font-bold rounded-md hover:bg-brand-cream disabled:opacity-40"
             >
               Cancel
             </button>

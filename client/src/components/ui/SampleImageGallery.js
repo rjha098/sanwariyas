@@ -32,7 +32,7 @@ export default function SampleImageGallery({
             src={getImageUrl(path)}
             alt={`Sample image ${index + 1}`}
             loading="lazy"
-            className="w-10 h-10 object-cover border border-[#E8D5A3] bg-gray-50"
+            className="w-10 h-10 object-cover border border-brand-sand bg-gray-50"
           />
         ))}
       </div>
@@ -48,7 +48,7 @@ export default function SampleImageGallery({
           target="_blank"
           rel="noopener noreferrer"
           title="Open full size in a new tab"
-          className={`block ${SIZE_CLASSES[size] || SIZE_CLASSES.md} border border-[#E8D5A3] bg-gray-50 overflow-hidden hover:border-[#7A3D2A] transition-colors`}
+          className={`block ${SIZE_CLASSES[size] || SIZE_CLASSES.md} border border-brand-sand bg-gray-50 overflow-hidden hover:border-brand-rust transition-colors`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- backend-hosted upload */}
           <img
