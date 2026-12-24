@@ -331,9 +331,13 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
     let active = true;
     const timer = setTimeout(async () => {
       try {
-        await api.patch("/inquiry/" + inquiryId + "/viewed", {}, {
-          headers: { Authorization: "Bearer " + token },
-        });
+        await api.patch(
+          "/inquiry/" + inquiryId + "/viewed",
+          {},
+          {
+            headers: { Authorization: "Bearer " + token },
+          },
+        );
         if (!active) return;
         await deleteNotificationByInquiry(token, inquiryId).catch(() => {});
         if (active) onRefresh();
@@ -341,7 +345,10 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
         // Leave unread on failure. Reopening the conversation retries.
       }
     }, 0);
-    return () => { active = false; clearTimeout(timer); };
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [inquiryId, unread, token, onRefresh]);
 
   return (
@@ -563,14 +570,25 @@ function PaymentBadge({ paymentStatus }) {
 
 // ── Main Dashboard ────────────────────────────────────────────────────────────
 export default function UserDashboard() {
-  return <Suspense fallback={null}><DashboardRoute /></Suspense>;
+  return (
+    <Suspense fallback={null}>
+      <DashboardRoute />
+    </Suspense>
+  );
 }
 
 function DashboardRoute() {
   const { user } = useAuth();
   const tab = useSearchParams().get("tab");
-  const initial = ["orders", "profile", "wishlist"].includes(tab) ? tab : "inquiries";
-  return <Dashboard key={JSON.stringify([user?.id || user?._id || user?.email, initial])} initial={initial} />;
+  const initial = ["orders", "profile", "wishlist"].includes(tab)
+    ? tab
+    : "inquiries";
+  return (
+    <Dashboard
+      key={JSON.stringify([user?.id || user?._id || user?.email, initial])}
+      initial={initial}
+    />
+  );
 }
 
 function Dashboard({ initial }) {
@@ -646,16 +664,33 @@ function Dashboard({ initial }) {
     if (retryingOrderId) return;
     setRetryingOrderId(order._id);
     try {
-      const { paymentSessionId } = await createPaymentSession(token, order._id);
+      // const { paymentSessionId } = await createPaymentSession(token, order._id);
+      // setPay({ status: "opening" });
+      // const final = await runPaymentFlow({
+      //   token,
+      //   orderId: order._id,
+      //   paymentSessionId,
+      //   onUpdate: setPay,
+      // });
+
+      const { paymentSessionId, requiresRedirect } = await createPaymentSession(
+        token,
+        order._id,
+      );
       setPay({ status: "opening" });
       const final = await runPaymentFlow({
         token,
         orderId: order._id,
         paymentSessionId,
+        requiresRedirect,
         onUpdate: setPay,
       });
+
       if (final === "paid") {
-        showToast("Payment received. Check your order for admin confirmation.", "success");
+        showToast(
+          "Payment received. Check your order for admin confirmation.",
+          "success",
+        );
         setPay(null);
         loadOrders();
       }
@@ -675,27 +710,33 @@ function Dashboard({ initial }) {
   };
 
   const inquiryRequest = useRef(null);
-  const loadInquiries = useCallback(async (silent = true) => {
-    if (!token) return;
-    inquiryRequest.current?.abort();
-    const request = new AbortController();
-    inquiryRequest.current = request;
-    if (!silent) setLoading(true);
-    try {
-      const res = await api.get("/inquiry/my-inquiries", {
-        headers: { Authorization: "Bearer " + token },
-        signal: request.signal,
-      });
-      if (request.signal.aborted) return;
-      const rows = res.data.inquiries || [];
-      setInquiries(rows);
-      setSelectedInquiry(prev => prev && (rows.find(i => i._id === prev._id) || null));
-    } catch {
-      if (!silent && !request.signal.aborted) showToast("Failed to load inquiries.", "error");
-    } finally {
-      if (!request.signal.aborted) setLoading(false);
-    }
-  }, [token]);
+  const loadInquiries = useCallback(
+    async (silent = true) => {
+      if (!token) return;
+      inquiryRequest.current?.abort();
+      const request = new AbortController();
+      inquiryRequest.current = request;
+      if (!silent) setLoading(true);
+      try {
+        const res = await api.get("/inquiry/my-inquiries", {
+          headers: { Authorization: "Bearer " + token },
+          signal: request.signal,
+        });
+        if (request.signal.aborted) return;
+        const rows = res.data.inquiries || [];
+        setInquiries(rows);
+        setSelectedInquiry(
+          (prev) => prev && (rows.find((i) => i._id === prev._id) || null),
+        );
+      } catch {
+        if (!silent && !request.signal.aborted)
+          showToast("Failed to load inquiries.", "error");
+      } finally {
+        if (!request.signal.aborted) setLoading(false);
+      }
+    },
+    [token],
+  );
 
   // Orders are only displayed on this tab. Never start two initial reads.
   useEffect(() => {
@@ -720,41 +761,47 @@ function Dashboard({ initial }) {
   }, [token, loadInquiries]);
 
   // Fetch Profile Data from DB
-  const fetchProfile = useCallback(async (signal) => {
-    if (!token) return;
-    setProfileLoading(true);
-    try {
-      const res = await api.get("/auth/me", {
-        signal,
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (signal?.aborted) return;
-      const userData = res.data.user || res.data.data || res.data;
-      setProfileData({
-        name: userData.name || user?.name || "",
-        phone: userData.phone || "",
-        company: userData.company || "",
-        country: userData.country || "",
-      });
-    } catch (err) {
-      if (signal?.aborted) return;
+  const fetchProfile = useCallback(
+    async (signal) => {
+      if (!token) return;
+      setProfileLoading(true);
+      try {
+        const res = await api.get("/auth/me", {
+          signal,
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (signal?.aborted) return;
+        const userData = res.data.user || res.data.data || res.data;
+        setProfileData({
+          name: userData.name || user?.name || "",
+          phone: userData.phone || "",
+          company: userData.company || "",
+          country: userData.country || "",
+        });
+      } catch (err) {
+        if (signal?.aborted) return;
 
-      setProfileData({
-        name: user?.name || "",
-        phone: user?.phone || "",
-        company: user?.company || "",
-        country: user?.country || "",
-      });
-    } finally {
-      if (!signal?.aborted) setProfileLoading(false);
-    }
-  }, [token, user]);
+        setProfileData({
+          name: user?.name || "",
+          phone: user?.phone || "",
+          company: user?.company || "",
+          country: user?.country || "",
+        });
+      } finally {
+        if (!signal?.aborted) setProfileLoading(false);
+      }
+    },
+    [token, user],
+  );
 
   useEffect(() => {
     if (activeTab !== "profile" || !token) return;
     const request = new AbortController();
     const timer = setTimeout(() => fetchProfile(request.signal), 0);
-    return () => { clearTimeout(timer); request.abort(); };
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
   }, [activeTab, token, fetchProfile]);
 
   // Update Profile Data
@@ -1112,9 +1159,14 @@ function Dashboard({ initial }) {
                                 )}
                               </p>
                             </div>
-                            {order.status === "pending" && order.paymentStatus === "paid"
-                              ? <span className="text-sm font-medium text-brand-rust">Awaiting admin confirmation</span>
-                              : <StatusBadge status={order.status} />}
+                            {order.status === "pending" &&
+                            order.paymentStatus === "paid" ? (
+                              <span className="text-sm font-medium text-brand-rust">
+                                Awaiting admin confirmation
+                              </span>
+                            ) : (
+                              <StatusBadge status={order.status} />
+                            )}
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -1488,8 +1540,13 @@ function Dashboard({ initial }) {
                       </div>
 
                       <div className="mt-6 border-t border-red-100 pt-6 text-sm">
-                        <h4 className="font-semibold">Privacy and account management</h4>
-                        <a href="/account/security#privacy" className="mt-2 inline-block text-red-800 underline">
+                        <h4 className="font-semibold">
+                          Privacy and account management
+                        </h4>
+                        <a
+                          href="/account/security#privacy"
+                          className="mt-2 inline-block text-red-800 underline"
+                        >
                           Delete account and review recovery options
                         </a>
                       </div>
