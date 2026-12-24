@@ -1,7 +1,7 @@
 // FILE: client/src/lib/api.js
 
 import axios from "axios";
-import { tokenStorage } from "./tokenStorage";
+import { tokenStorage, orderSignIn } from "./tokenStorage";
 
 const rawApiUrl =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
@@ -24,6 +24,39 @@ api.interceptors.request.use((config) => {
 let isRateLimitPaused = false;
 let rateLimitQueue = [];
 let isRedirecting = false;
+let replaceRoute;
+
+// The app shell owns the router. Expiry before mount still fails closed.
+export function registerSignInRouter(replace) {
+  isRedirecting = false;
+  replaceRoute = replace;
+  return () => { if (replaceRoute === replace) replaceRoute = undefined; };
+}
+
+function signInAgain(message) {
+  if (typeof window === "undefined") return;
+  tokenStorage.clear();
+  if (window.location.pathname === "/login" || isRedirecting) return;
+  isRedirecting = true;
+  try { sessionStorage.setItem("pending_toast", JSON.stringify({ message, type: "error" })); }
+  catch {}
+  const { pathname, search } = window.location;
+  let login = orderSignIn(pathname, search);
+  // A legacy emailed secret must first become a tab-local handle.
+  if (pathname.startsWith("/order-view/") && login === "/login") {
+    window.location.reload();
+    return;
+  }
+  if (pathname === "/checkout") {
+    const params = new URLSearchParams(search);
+    const id = params.get("shippingQuote");
+    const back = /^[a-f0-9]{24}$/.test(id) ? "/checkout?shippingQuote=" + id :
+      params.get("buynow") === "1" ? "/checkout?buynow=1" : "/checkout";
+    login = "/login?mode=signin&redirect=" + encodeURIComponent(back);
+  }
+  if (replaceRoute) replaceRoute(login);
+  else window.location.replace(login);
+}
 
 // Refresh Token Lock Mechanism
 let isRefreshing = false;
@@ -78,34 +111,10 @@ api.interceptors.response.use(
       }
     }
 
-    // if (error.isLocalPreflightReject) {
-    //   if (typeof window !== "undefined") {
-    //     tokenStorage.clear();
-    //     localStorage.removeItem("sanwariyas_user");
-    //     if (window.location.pathname !== "/login" && !isRedirecting) {
-    //       isRedirecting = true;
-    //       window.location.href = `/login?session_expired=true&reason=Session+Expired`;
-    //     }
-    //   }
-    //   return Promise.reject(error);
-    // }
+    if (config?.signal?.aborted) return Promise.reject(error);
 
     if (error.isLocalPreflightReject) {
-      if (typeof window !== "undefined") {
-        tokenStorage.clear();
-        localStorage.removeItem("sanwariyas_user");
-        if (window.location.pathname !== "/login" && !isRedirecting) {
-          isRedirecting = true;
-          sessionStorage.setItem(
-            "pending_toast",
-            JSON.stringify({
-              message: "Session Expired. Please log in again.",
-              type: "error",
-            }),
-          );
-          window.location.href = "/login";
-        }
-      }
+      signInAgain("Session expired. Please log in again.");
       return Promise.reject(error);
     }
 
@@ -181,7 +190,7 @@ api.interceptors.response.use(
           if (!data?.token || sessionOf(tokenStorage.get()) !== sessionOf(previous) ||
               sessionOf(data.token) !== sessionOf(previous)) {
             processRefreshQueue(error);
-            if (tokenStorage.get() === previous) tokenStorage.clear();
+            if (tokenStorage.get() === previous) signInAgain("Your session has expired. Please log in again.");
             return Promise.reject(error);
           }
           if (data.token) {
@@ -206,33 +215,7 @@ api.interceptors.response.use(
         }
       }
 
-      // // If we reach here, both access and refresh tokens are dead. Hard logout.
-      // if (typeof window !== "undefined") {
-      //   tokenStorage.clear();
-      //   localStorage.removeItem("sanwariyas_user");
-      //   if (window.location.pathname !== "/login" && !isRedirecting) {
-      //     isRedirecting = true;
-      //     const backendMessage = response.data?.message || "Your session has expired. Please log in again.";
-      //     window.location.href = `/login?session_expired=true&reason=${encodeURIComponent(backendMessage)}`;
-      //   }
-      // }
-
-      // If we reach here, both access and refresh tokens are dead. Hard logout.
-      if (typeof window !== "undefined") {
-        tokenStorage.clear();
-        localStorage.removeItem("sanwariyas_user");
-        if (window.location.pathname !== "/login" && !isRedirecting) {
-          isRedirecting = true;
-          const backendMessage =
-            response.data?.message ||
-            "Your session has expired. Please log in again.";
-          sessionStorage.setItem(
-            "pending_toast",
-            JSON.stringify({ message: backendMessage, type: "error" }),
-          );
-          window.location.href = "/login";
-        }
-      }
+      signInAgain("Your session has expired. Please log in again.");
     }
 
     return Promise.reject(error);
@@ -270,8 +253,8 @@ export const deleteStaffAccount = (token, id) =>
   api.delete(`/auth/staff/${id}`, withAuth(token)).then((r) => r.data);
 
 // PRODUCTS
-export const fetchProducts = (params = {}) =>
-  api.get("/products", { params }).then((r) => r.data);
+export const fetchProducts = (params = {}, signal) =>
+  api.get("/products", { params, signal }).then((r) => r.data);
 export const fetchProductBySlug = (slug) =>
   api.get(`/products/${slug}`).then((r) => r.data);
 export const fetchProductCategories = () =>
@@ -411,9 +394,9 @@ export const fetchAuditLogs = (token, params = {}) =>
   api.get("/audit", { ...withAuth(token), params }).then((r) => r.data);
 
 // SET COMPOSITION + COLOUR-WISE INVENTORY (admin)
-export const fetchColourInventory = (token, params = {}) =>
+export const fetchColourInventory = (token, params = {}, signal) =>
   api
-    .get("/inventory/sets", { ...withAuth(token), params })
+    .get("/inventory/sets", { ...withAuth(token), params, signal })
     .then((r) => r.data);
 export const updateColourStock = (token, productId, data) =>
   api
@@ -520,7 +503,7 @@ export const updateAdminInquiryStatus = (token, id, data) =>
 
 // LOOKBOOK
 
-export const fetchLookbook = async () => {
+export const fetchLookbook = async (signal) => {
   const PAGE_SIZE = 60;
   let page = 1;
   let allItems = [];
@@ -528,7 +511,7 @@ export const fetchLookbook = async () => {
 
   while (true) {
     const { data } = await api.get("/lookbook", {
-      params: { page, limit: PAGE_SIZE },
+      signal, params: { page, limit: PAGE_SIZE },
     });
     if (!data.success) return data;
 
@@ -568,10 +551,10 @@ export const bulkDeleteLookbookItems = (token, ids) =>
     .then((r) => r.data);
 
 // NOTIFICATIONS
-export const fetchUnreadCount = (token) =>
-  api.get("/notification/unread-count", withAuth(token)).then((r) => r.data);
-export const fetchNotifications = (token) =>
-  api.get("/notification", withAuth(token)).then((r) => r.data);
+export const fetchUnreadCount = (token, signal) =>
+  api.get("/notification/unread-count", { ...withAuth(token), signal, skipRateLimitRetry: true }).then((r) => r.data);
+export const fetchNotifications = (token, signal) =>
+  api.get("/notification", { ...withAuth(token), signal, skipRateLimitRetry: true }).then((r) => r.data);
 export const markNotificationsRead = (token) =>
   api.patch("/notification/mark-read", {}, withAuth(token)).then((r) => r.data);
 export const deleteNotifications = (token) =>
@@ -605,12 +588,12 @@ export const createBlog = (token, formData) =>
 // ORDERS — Wholesale Ordering System
 export const placeOrder = (token, data) =>
   api.post("/orders", data, withAuth(token)).then((r) => r.data);
-export const quoteOrder = (token, data) =>
-  api.post("/orders/quote", data, withAuth(token)).then((r) => r.data);
+export const quoteOrder = (token, data, signal) =>
+  api.post("/orders/quote", data, { ...withAuth(token), signal }).then((r) => r.data);
 export const requestShippingQuote = (token, data) =>
   api.post("/shipping/quotes", data, withAuth(token)).then((r) => r.data);
-export const getShippingQuote = (token, id) =>
-  api.get(`/shipping/quotes/${id}`, withAuth(token)).then((r) => r.data);
+export const getShippingQuote = (token, id, signal) =>
+  api.get(`/shipping/quotes/${id}`, { ...withAuth(token), signal }).then((r) => r.data);
 export const decideShippingQuote = (token, id, approve, revision) =>
   api
     .post(
@@ -619,10 +602,15 @@ export const decideShippingQuote = (token, id, approve, revision) =>
       withAuth(token),
     )
     .then((r) => r.data);
+export const submitCancellation = (token, id, data) =>
+  api.post("/orders/" + encodeURIComponent(id) + "/cancellation", data, withAuth(token)).then(r => r.data);
+export const fetchRefundStatus = (token, id) =>
+  api.get("/payments/refunds/" + encodeURIComponent(id), withAuth(token)).then(r => r.data);
 export const fetchMyOrders = (token) =>
   api.get("/orders/my-orders", withAuth(token)).then((r) => r.data);
-export const fetchOrderById = (token, id) =>
-  api.get(`/orders/${id}`, withAuth(token)).then((r) => r.data);
+export const fetchOrderById = (token, id, adminMail = false, signal) =>
+  api.get(`/orders/${encodeURIComponent(id)}${adminMail ? "?admin=1" : ""}`,
+    { ...withAuth(token), signal }).then((r) => r.data);
 export const downloadInvoicePdf = (token, id) =>
   api
     .get(`/orders/${id}/invoice`, { ...withAuth(token), responseType: "blob" })
@@ -649,9 +637,11 @@ export const setDefaultAddress = (token, id) =>
     .then((r) => r.data);
 
 // PAYMENTS — Cashfree
-export const createPaymentSession = (token, orderId) =>
+export const reviewOrderAmount = (token, id, body) =>
+  api.post("/orders/"+encodeURIComponent(id)+"/amount",body,withAuth(token)).then(r=>r.data);
+export const createPaymentSession = (token, orderId, review) =>
   api
-    .post(`/payments/session/${orderId}`, {}, withAuth(token))
+    .post(`/payments/session/${orderId}`, review ? {revision:review.revision,amount:review.amount} : {}, withAuth(token))
     .then((r) => r.data);
 export const verifyPayment = (token, orderId) =>
   api.get(`/payments/verify/${orderId}`, withAuth(token)).then((r) => r.data);

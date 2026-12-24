@@ -8,6 +8,7 @@
 // public reference links are included in the message instead.
 "use client";
 
+import NextImage from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getImageUrl } from "@/lib/imageUrl";
 import {
@@ -18,7 +19,7 @@ import {
 } from "@/lib/lookbookWhatsApp";
 import { itemCaption } from "@/components/lookbook/LookbookGrid";
 
-const CONTACT_KEY = "sanwariyas_lookbook_contact";
+
 
 const fallback = (e) => {
   e.currentTarget.onerror = null;
@@ -47,24 +48,13 @@ export default function LookbookInquirySheet({
   const [confirmClear, setConfirmClear] = useState(false);
   const closeRef = useRef(null);
 
-  // restore remembered contact details (same storage key as before)
+  // Contact details stay in this inquiry only, never in persistent storage.
   useEffect(() => {
     if (!open) return;
     setStage("form");
     setErrors({});
     setConfirmClear(false);
-    try {
-      const saved = JSON.parse(localStorage.getItem(CONTACT_KEY) || "{}");
-      setForm((f) => ({
-        ...f,
-        name: saved.name || f.name,
-        businessName: saved.companyName || f.businessName,
-        phone: saved.whatsapp || f.phone,
-        state: saved.state || f.state,
-      }));
-    } catch {
-      // ignore corrupted storage
-    }
+    setForm({ name: "", businessName: "", phone: "", state: "" });
   }, [open]);
 
   useEffect(() => {
@@ -126,28 +116,12 @@ export default function LookbookInquirySheet({
     return Object.keys(next).length === 0;
   };
 
-  const rememberContact = () => {
-    try {
-      localStorage.setItem(
-        CONTACT_KEY,
-        JSON.stringify({
-          name: form.name.trim(),
-          companyName: form.businessName.trim(),
-          whatsapp: form.phone.trim(),
-          state: form.state.trim(),
-        }),
-      );
-    } catch {
-      // storage blocked - fine
-    }
-  };
-
   const onWhatsAppClick = (e) => {
     if (!items.length || !href || !validate()) {
       e.preventDefault();
       return;
     }
-    rememberContact();
+
     setStage("opened");
   };
 
@@ -189,7 +163,7 @@ export default function LookbookInquirySheet({
               <ul className="lb-sel-list">
                 {items.map((it) => (
                   <li key={it._id} className="lb-sel-item">
-                    <img
+                    <NextImage width={48} height={64} unoptimized
                       src={getImageUrl(it.thumb || it.image)}
                       alt=""
                       loading="lazy"
@@ -387,6 +361,7 @@ export default function LookbookInquirySheet({
         </div>
 
         <footer className="lb-sheet-foot">
+          <p className="text-xs">Continuing shares your inquiry with WhatsApp. <a className="underline" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
           {!number && (
             <p className="lb-err" role="alert">
               WhatsApp inquiries are temporarily unavailable. Please try again

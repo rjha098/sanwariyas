@@ -1,8 +1,9 @@
+import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/services/orderStockEvidence.js
 // Read-only. Movement history alone never authorises a stock change.
 
 function movementTypes(number) {
-  if (typeof number !== "string" || !/^ORD-\d+$/.test(number)) return null;
+  if (typeof number !== "string" || !isOrderNumber(number)) return null;
 
   const types = new Map([
     [`Held for ${number}`, "order_reserve"],

@@ -185,6 +185,7 @@ export default function OrderManager({ token, showToast }) {
       >
         {[
           "",
+          "requests",
           "pending",
           "confirmed",
           "processing",
@@ -204,7 +205,7 @@ export default function OrderManager({ token, showToast }) {
                 : "bg-white text-brand-mud border-brand-lightgold/50 hover:border-brand-coffee"
             }`}
           >
-            {status || "All Orders"}
+            {status === "requests" ? "Cancellations & returns" : status || "All Orders"}
           </button>
         ))}
       </div>
@@ -270,7 +271,8 @@ export default function OrderManager({ token, showToast }) {
                         "bg-gray-100 text-gray-600 border-gray-300"
                       }`}
                     >
-                      {order.status === "pending" && order.paymentStatus === "paid" ? "Awaiting admin confirmation" : order.status}
+                      {order.cancellation?.state === "requested" ? "Request pending" : order.review && order.status==="pending" && order.paymentStatus!=="paid" ?
+                        (order.review.expired ? "Window closed" : order.review.approved ? "Confirmed · Payment pending" : "Review unpaid order") : order.status === "pending" && order.paymentStatus === "paid" ? "Awaiting admin confirmation" : order.status}
                     </span>
                   </td>
                   <td className="py-4">

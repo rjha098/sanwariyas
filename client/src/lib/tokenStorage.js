@@ -78,9 +78,43 @@ export const tokenStorage = {
       window.sessionStorage.removeItem("sanwariyas_buynow");
       window.sessionStorage.removeItem("sanwariyas_buynow_order");
       window.sessionStorage.removeItem("sanwariyas_session_verified");
+      window.sessionStorage.removeItem("sw_reset_flow");
+      for (const key of Object.keys(window.sessionStorage))
+        if (key.startsWith("order:")) window.sessionStorage.removeItem(key);
+      for (const key of Object.keys(window.localStorage))
+        if (key.startsWith("sanwariyas_lookbook_") || key === "sanwariyas_presence")
+          window.localStorage.removeItem(key);
       window.dispatchEvent(new Event("sanwariyas:session-ended"));
     } catch {
       // ignore
     }
   },
 };
+
+// Only approved application routes can survive sign-in. Never forward a supplied URL,
+// a payment-return flag (which can clear a cart), or a legacy order link secret.
+const adminMail = /^\/operations-center\/orders\/[a-f0-9]{24}\?from=email$/;
+const customerOrder = /^\/my-orders(?:\/[a-f0-9]{24}(?:\?view=summary)?)?$/;
+const resumeLink = /^\/order-view\/resume-[a-f0-9-]{36}$/;
+
+export function loginTarget(path, role) {
+  if (typeof path !== "string" || path.length > 512 || /[\s\\%]/.test(path)) path = "";
+  if (adminMail.test(path)) return role === "admin" ? path : null;
+  if (resumeLink.test(path)) return role === "admin" || role === "customer" ? path : null;
+  if (customerOrder.test(path)) return role === "customer" ? path : null;
+  if (role === "admin" || role === "staff") return "/operations-center";
+  if (/^\/(?:cart|wishlist|account\/security(?:#(?:claim|privacy))?|products(?:\/[a-zA-Z0-9_-]+)?|checkout(?:\?(?:buynow=1|shippingQuote=[a-f0-9]{24}))?)$/.test(path))
+    return path;
+  return "/";
+}
+
+export function orderSignIn(path, search = "") {
+  const params = new URLSearchParams(search);
+  if (/^\/operations-center\/orders\/[a-f0-9]{24}$/.test(path) && params.get("from") === "email")
+    path += "?from=email";
+  if (/^\/my-orders\/[a-f0-9]{24}$/.test(path) && params.get("view") === "summary")
+    path += "?view=summary";
+  return adminMail.test(path) || customerOrder.test(path) || resumeLink.test(path)
+    ? "/login?mode=signin&redirect=" + encodeURIComponent(path)
+    : "/login";
+}

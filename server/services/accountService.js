@@ -109,7 +109,7 @@ export const linkGoogleWithPassword = async (linkToken, password) => {
   let claims;
   try {
     claims = jwt.verify(linkToken, signingSecret(), { algorithms: ["HS256"] });
-    if (claims.type !== "google_link") throw new Error("wrong type");
+    if (claims.type !== "google_link" || !claims.account) throw new Error("wrong type");
   } catch {
     throw httpError(
       400,
@@ -125,42 +125,35 @@ export const linkGoogleWithPassword = async (linkToken, password) => {
   const attempts = await countAttempt(key);
 
   const user = await User.findOne({
-    email: claims.email,
-    isActive: true,
-    role: "customer",
-  });
+    _id: claims.account, email: claims.email,
+    isActive: true, role: "customer",
+  }).collation({ locale: "en", strength: 2 });
   const ok =
     !!user && !!user.password && !user.googleId
       ? await bcrypt.compare(password, user.password)
       : (await bcrypt.compare(password, DUMMY_HASH), false);
   if (!ok) await failAttempt(key, attempts, "Incorrect password.");
 
-  const clash = await User.findOne({ googleId: claims.sub }).select("_id");
-  if (clash && String(clash._id) !== String(user._id)) {
-    throw httpError(
-      409,
-      "This Google account is already connected to another account.",
-    );
-  }
-
-  user.googleId = claims.sub;
-  try {
-    await user.save();
-  } catch (error) {
-    if (error?.code === 11000) {
-      throw httpError(
-        409,
-        "This Google account is already connected to another account.",
-      );
-    }
-    throw error;
-  }
+  const linked = await attachGoogle(user, claims.sub, { password: user.password });
   await clearAttempts(key);
-  return user;
+  return linked;
 };
 
+async function attachGoogle(user, sub, match) {
+  try {
+    const linked = await User.findOneAndUpdate({
+      _id: user._id, isActive: true, role: "customer", googleId: null,
+      currentSessionId: user.currentSessionId ?? null, ...match,
+    }, { $set: { googleId: sub, isVerified: true } }, { new: true });
+    if (linked) return linked;
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+  }
+  throw httpError(409, "Sign-in details changed or Google is already linked. Please sign in again.");
+}
+
 // Logged-in link: the verified session proves ownership of the account.
-export const linkGoogleToCurrentUser = async (userId, credential) => {
+export const linkGoogleToCurrentUser = async (userId, credential, sessionId) => {
   const user = await loadCustomer(userId);
   const g = await verifyGoogleCredential(credential);
 
@@ -176,32 +169,11 @@ export const linkGoogleToCurrentUser = async (userId, credential) => {
   if (normalizeEmail(g.email) !== normalizeEmail(user.email)) {
     throw httpError(
       400,
-      `This Google account (${g.email}) uses a different email than your account. ` +
-        `Please choose the Google account with the same email as your account (${user.email}).`,
+      "Please choose the Google account that uses your account email.",
     );
   }
-  
-  const clash = await User.findOne({ googleId: g.sub }).select("_id");
-  if (clash) {
-    throw httpError(
-      409,
-      "This Google account is already connected to another account.",
-    );
-  }
-
-  user.googleId = g.sub;
-  try {
-    await user.save();
-  } catch (error) {
-    if (error?.code === 11000) {
-      throw httpError(
-        409,
-        "This Google account is already connected to another account.",
-      );
-    }
-    throw error;
-  }
-  return user;
+  if (!sessionId || sessionId !== user.currentSessionId) throw httpError(403, "Sign in again.");
+  return attachGoogle(user, g.sub, { currentSessionId: sessionId });
 };
 
 // ── Set password (Google-first accounts) ─────────────────────────────────
@@ -308,6 +280,7 @@ export const confirmSetPassword = async (
 
   // Hashed by the User pre-save hook. Same _id, same googleId: Google AND
   // email/password login now both work for this one account.
+  user.$where = { isActive: true, role: "customer", password: null, currentSessionId: user.currentSessionId ?? null };
   user.password = newPassword;
   await user.save();
   await clearAttempts(key);

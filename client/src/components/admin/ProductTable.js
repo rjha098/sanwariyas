@@ -1,5 +1,6 @@
 // FILE: client/src/components/admin/ProductTable.js
 
+import NextImage from "next/image";
 import { getImageUrl } from "@/lib/imageUrl";
 import { colourStatus, hasSets } from "@/lib/setRules";
 
@@ -138,8 +139,7 @@ export default function ProductTable({
                 <tr key={product._id}>
                   <td className="py-4 pr-4">
                     <div className="flex items-center gap-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <NextImage unoptimized
                         src={getImageUrl(product.image)}
                         alt={`Thumbnail for ${product.name}`}
                         width={56}

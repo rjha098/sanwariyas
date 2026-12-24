@@ -2,7 +2,8 @@
 
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import NextImage from "next/image";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import LookbookQuestionsManager from "@/components/admin/LookbookQuestionsManager";
 import LookbookInquiriesManager from "@/components/admin/LookbookInquiriesManager";
 import {
@@ -69,17 +70,26 @@ export default function LookbookManager({ token, showToast }) {
 
   const editingItem = editingId ? items.find((i) => i._id === editingId) : null;
 
+  const toast = useRef(showToast);
+  useEffect(() => { toast.current = showToast; }, [showToast]);
+  const flashTimer = useRef(null);
+  const currentRequest = useRef(null);
   const flash = (text) => {
+    clearTimeout(flashTimer.current);
     setMessage(text);
-    setTimeout(() => setMessage(""), 4000);
+    flashTimer.current = setTimeout(() => setMessage(""), 4000);
   };
 
   const errorText = (error, fallback) =>
     error.response?.data?.message || error.userMessage || fallback;
 
-  const loadLookbook = async () => {
+  const loadLookbook = useCallback(async () => {
+    currentRequest.current?.abort();
+    const request = new AbortController();
+    currentRequest.current = request;
     try {
-      const data = await fetchLookbook();
+      const data = await fetchLookbook(request.signal);
+      if (request.signal.aborted) return;
       if (data.success) {
         setItems(data.items);
         setCategory((c) => c || "Anarkali");
@@ -89,19 +99,22 @@ export default function LookbookManager({ token, showToast }) {
         );
       }
     } catch (error) {
-      if (error.response && error.response.status === 404) {
-        setItems([]);
-      } else if (typeof showToast === "function") {
-        showToast(errorText(error, "Failed to load lookbook"), "error");
-      }
+      if (request.signal.aborted) return;
+      if (error.response?.status === 404) setItems([]);
+      else toast.current?.(errorText(error, "Failed to load lookbook"), "error");
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadLookbook();
-  }, []);
+    const timer = setTimeout(loadLookbook, 0);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(flashTimer.current);
+      currentRequest.current?.abort();
+    };
+  }, [loadLookbook]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -387,7 +400,7 @@ export default function LookbookManager({ token, showToast }) {
 
             {editingItem && (
               <div className="flex items-center gap-4 bg-brand-parchment border border-brand-lightgold/60 p-3">
-                <img
+                <NextImage unoptimized
                   src={`${BACKEND_URL}${editingItem.image}`}
                   alt={editingItem.title}
                   width={64}
@@ -549,7 +562,7 @@ export default function LookbookManager({ token, showToast }) {
                           />
                         </td>
                         <td className="py-3 px-2">
-                          <img
+                          <NextImage unoptimized
                             src={`${BACKEND_URL}${item.image}`}
                             alt={item.title}
                             width={64}

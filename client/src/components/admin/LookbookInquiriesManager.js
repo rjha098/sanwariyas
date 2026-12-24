@@ -3,7 +3,8 @@
 // Shows every selected style (style number + name + photo) and the answers.
 "use client";
 
-import { useState, useEffect } from "react";
+import NextImage from "next/image";
+import { useState, useEffect, useEffectEvent } from "react";
 import {
   fetchLookbookInquiries,
   updateLookbookInquiryStatus,
@@ -41,28 +42,32 @@ export default function LookbookInquiriesManager({ token, showToast }) {
     typeof showToast === "function" && showToast(m, k);
   const errText = (e, fb) => e.response?.data?.message || e.userMessage || fb;
 
-  const load = async (status = filter) => {
-    try {
-      const d = await fetchLookbookInquiries(token, status);
-      if (d.success) {
-        setList(d.inquiries || []);
-        setNewCount(d.newCount || 0);
-      }
-    } catch (e) {
-      toast(errText(e, "Failed to load lookbook inquiries"), "error");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [revision, setRevision] = useState(0);
+  const reportFailure = useEffectEvent(e =>
+    toast(errText(e, "Failed to load lookbook inquiries"), "error"));
   useEffect(() => {
-    load(filter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+    if (!token) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const d = await fetchLookbookInquiries(token, filter);
+        if (active && d.success) {
+          setList(d.inquiries || []);
+          setNewCount(d.newCount || 0);
+        }
+      } catch (e) {
+        if (active) reportFailure(e);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [token, filter, revision]);
 
   const setStatus = async (inq, status) => {
     try {
       await updateLookbookInquiryStatus(token, inq._id, status);
-      await load();
+      setRevision(n => n + 1);
       say(`Marked as ${status}`);
     } catch (e) {
       say(errText(e, "Failed to update"), "error");
@@ -79,7 +84,7 @@ export default function LookbookInquiriesManager({ token, showToast }) {
       await deleteLookbookInquiry(token, inq._id);
       setConfirmId(null);
       setOpenId(null);
-      await load();
+      setRevision(n => n + 1);
       say(`Inquiry from ${inq.name} deleted`);
     } catch (e) {
       setConfirmId(null);
@@ -210,7 +215,7 @@ export default function LookbookInquiriesManager({ token, showToast }) {
                           className="border border-brand-lightgold/40 bg-white"
                         >
                           {it.image && (
-                            <img
+                            <NextImage width={180} height={240} unoptimized
                               src={`${BACKEND_URL}${it.image}`}
                               alt={it.title}
                               loading="lazy"

@@ -1980,6 +1980,22 @@ for (const replica of [false, true]) {
       }, opts(45000));
     }
 
+    it("X04 preserves the stock hold if support claims the order before the expiry write", async () => {
+      const f = await fixture();
+      const count = await hook(Order.collection, "updateOne", async (write, hit, q, u) => {
+        if (u.$set?.["setReservation.releaseKey"] && q._id.equals(f.key._id) && hit() === 1)
+          await f.edit({ cancellation: { state: "requested", requestedAt: old } });
+        return write();
+      });
+      assert.equal(count, 0);
+      const order = await f.read();
+      assert.equal(order.status, "pending");
+      assert.equal(order.setStockReserved, true);
+      assert.deepEqual(order.setReservation, f.initial.setReservation);
+      assert.equal((await f.product()).stock, 20);
+      assert.equal((await f.moves()).length, 0);
+    });
+
     it("unused hold - a competing attempt or renewal wins before claim", async () => {
       const a = await fixture(), b = await fixture(), c = await fixture();
       const renewal = new Date(Date.now() + 7200000);

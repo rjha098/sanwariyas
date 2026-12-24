@@ -67,7 +67,6 @@ export async function generateMetadata({ params, searchParams }) {
 }
 
 const ARTICLE_STYLES = `
-  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Jost:wght@300;400;500;600&display=swap');
 
   @keyframes swFadeUp {
     from { opacity: 0; transform: translateY(18px); }

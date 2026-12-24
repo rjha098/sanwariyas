@@ -27,10 +27,9 @@ import {
   getAdminSession,
   deleteAdminSession,
 } from "../utils/authUtils.js";
-import { removeStoredInquiryImages } from "../middlewares/inquiryUpload.js";
+import * as closure from "../services/accountClosure.js";
 
 import Presence from "../models/Presence.js";
-import Order from "../models/Order.js";
 import PushSubscription from "../models/PushSubscription.js";
 // In-memory presence state for the pure ENV-based root admin (no DB user
 // row to store this on). Declared here, at the top, since several
@@ -73,7 +72,6 @@ const clearRefreshTokenCookie = (res) => {
 import * as authService from "../services/authService.js";
 import * as accountService from "../services/accountService.js";
 import User from "../models/User.js";
-import Inquiry from "../models/Inquiry.js";
 
 export const customerSignup = async (req, res) => {
   try {
@@ -91,7 +89,7 @@ export const customerSignup = async (req, res) => {
     }
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || "Server error during signup.",
+      message: error.statusCode ? error.message : "Server error during signup.",
     });
   }
 };
@@ -106,7 +104,7 @@ export const verifyEmail = async (req, res) => {
   } catch (error) {
     return res
       .status(error.statusCode || 500)
-      .json({ success: false, message: error.message || "Server error." });
+      .json({ success: false, message: error.statusCode ? error.message : "Server error." });
   }
 };
 
@@ -144,7 +142,7 @@ export const login = async (req, res) => {
       (adminPhone !== "" && cleanPhoneInput === adminPhone);
 
     if (isAdminId) {
-      if (safeCompare(password.trim(), adminPassword)) {
+      if (adminPassword && adminEmail && safeCompare(password.trim(), adminPassword)) {
         const emailHint = await authService.initiateAdminLogin(adminEmail);
         return res.json({
           success: true,
@@ -177,7 +175,9 @@ export const login = async (req, res) => {
     // CUSTOMER DIRECT LOGIN (RFC 4122 Standard UUID)
     const sessionId = crypto.randomUUID();
 
-    await User.findByIdAndUpdate(user.id, { currentSessionId: sessionId });
+    const won = await User.updateOne({ _id: user.id, isActive: true, role: "customer",
+      ...user.loginMatch }, { $set: { currentSessionId: sessionId } });
+    if (!won.modifiedCount) return res.status(409).json({ success: false, message: "Sign-in changed. Try again." });
 
     // Guest inquiries are NOT auto-linked here any more (matching email/phone
     // is not proof of ownership). They are claimed with an emailed code:
@@ -450,7 +450,10 @@ export const resetPassword = async (req, res) => {
 const issueCustomerSession = async (res, user) => {
   const id = String(user._id || user.id);
   const sessionId = crypto.randomUUID();
-  await User.findByIdAndUpdate(id, { currentSessionId: sessionId });
+  const won = await User.updateOne({ _id: id, role: "customer", isActive: true,
+    googleId: user.googleId, currentSessionId: user.currentSessionId ?? null,
+    password: user.password ?? null }, { $set: { currentSessionId: sessionId } });
+  if (!won.modifiedCount) throw accountService.httpError(409, "Sign-in changed. Please choose your account again.");
 
   const payload = {
     role: user.role,
@@ -481,7 +484,9 @@ const googleError = (res, error) =>
     message: error.statusCode
       ? error.message
       : "Server error during Google sign-in. Please try again.",
-    ...(error.meta?.fieldErrors ? { errors: error.meta.fieldErrors } : {}),
+    ...(error.code === "GOOGLE_LINK_REQUIRED" && error.linkToken
+      ? { code: error.code, linkToken: error.linkToken } : {}),
+    ...(error.fieldErrors ? { errors: error.fieldErrors } : {}),
     ...(error.meta || {}),
   });
 
@@ -641,7 +646,7 @@ export const session = async (req, res) => {
 export const getMe = async (req, res) => {
   try {
     const user = await User.findById(req.authUser.id).select(
-      "-password -currentSessionId -verifyToken -verifyExpiry -loginOtpHash -loginOtpExpiry " +
+      "-googleId -password -currentSessionId -verifyToken -verifyExpiry -loginOtpHash -loginOtpExpiry " +
       "-adminOtpHash -adminOtpExpiry -resetOtpHash -resetOtpExpiry -resetOtpAttempts -resetTokenHash -resetTokenExpiry",
     );
     if (!user)
@@ -650,7 +655,7 @@ export const getMe = async (req, res) => {
         .json({ success: false, message: "User not found" });
     res.json({ success: true, user });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Could not load the account." });
   }
 };
 
@@ -721,6 +726,7 @@ export const updateProfile = async (req, res) => {
 
     user.name = name || user.name;
     user.company = company || user.company;
+    user.$where = { isActive: true, currentSessionId: req.authUser.sessionId };
     await user.save();
 
     res.json({
@@ -742,7 +748,7 @@ export const updateProfile = async (req, res) => {
         message: "This phone number is already linked to another account.",
       });
     }
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Could not save changes. Check your session." });
   }
 };
 
@@ -811,97 +817,20 @@ export const logout = async (req, res) => {
   }
 };
 
-// export const deleteAccount = async (req, res) => {
-//   try {
-//     const user = await User.findById(req.authUser.id);
-//     if (!user)
-//       return res
-//         .status(404)
-//         .json({ success: false, message: "User not found" });
-
-//     await Inquiry.deleteMany({
-//       $or: [{ userId: user._id }, { email: user.email }],
-//     });
-//     await User.findByIdAndDelete(user._id);
-
-//     return res.json({ success: true, message: "Account deleted." });
-//   } catch (error) {
-//     return res
-//       .status(500)
-//       .json({ success: false, message: "Failed to delete account." });
-//   }
-// };
-
-export const deleteAccount = async (req, res) => {
+const lifecycle = (run) => async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   try {
-    // Self-service deletion is for customers. Staff/admin accounts are
-    // managed by an admin (DELETE /auth/staff/:id).
-    if (req.authUser.role !== "customer") {
-      return res.status(403).json({
-        success: false,
-        message: "Staff and admin accounts are managed by an administrator.",
-      });
-    }
-
-    const user = await User.findById(req.authUser.id);
-    if (!user)
-      return res
-        .status(404)
-        .json({ success: false, message: "User not found" });
-
-    // If this account has any orders, we must NOT hard-delete it — every
-    // Order document keeps a `userId` pointing at this account, and those
-    // orders are also financial/tax records the business needs to keep.
-    // Hard-deleting the user would leave those orders pointing at nothing
-    // (broken in the admin dashboard, and un-attributable for tax purposes).
-    const hasOrders = await Order.exists({ userId: user._id });
-
-    if (hasOrders) {
-      // Soft delete: deactivate the account and strip personal info, but
-      // keep the document (and therefore every order's userId) intact.
-      // email/phone are unique-indexed, so we can't just blank them out —
-      // each needs a unique placeholder or the save would fail if this
-      // person, or anyone else, is soft-deleted again later.
-      user.name = "Deleted User";
-      user.email = `deleted-${user._id}@deleted.sanwariyas.local`;
-      user.phone = String(parseInt(user._id.toString().slice(-8), 16)).padStart(
-        8,
-        "0",
-      ); // digits-only, derived from this user's own unique ObjectId
-      user.company = "";
-      user.country = "";
-      user.isActive = false; // loginUser() already filters on isActive: true, so this alone blocks login
-      user.currentSessionId = null;
-      await user.save();
-
-      return res.json({
-        success: true,
-        message: "Account deleted. Your past orders are kept for our records.",
-      });
-    }
-
-    // No order history — safe to fully remove, same as before.
-
-    // Only inquiries that belong to THIS account id. Matching by email would
-    // also delete other people's guest inquiries that reuse the address.
-    const inquiryFilter = { userId: user._id };
-
-    const doomedInquiries = await Inquiry.find(inquiryFilter)
-      .select("sampleImages")
-      .lean();
-    await Inquiry.deleteMany(inquiryFilter);
-    await removeStoredInquiryImages(
-      doomedInquiries.flatMap((i) => i.sampleImages || []),
-    );
-    await User.findByIdAndDelete(user._id);
-
-    return res.json({ success: true, message: "Account deleted." });
+    const result = await run(req.authUser, req.body || {});
+    if (run === closure.closeAccount) clearRefreshTokenCookie(res);
+    return res.json({ success: true, ...result });
   } catch (error) {
-    return res
-      .status(500)
-      .json({ success: false, message: "Failed to delete account." });
+    return accountError(res, error);
   }
 };
+export const requestDeletionCode = lifecycle(closure.requestDeletionCode);
+export const deleteAccount = lifecycle(closure.closeAccount);
+export const startRecovery = lifecycle(closure.startRecovery);
+export const verifyRecovery = lifecycle((_actor, body) => closure.proveRecovery(body));
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const keyOf = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -1338,7 +1267,7 @@ export const googleLinkCurrent = async (req, res) => {
         .status(400)
         .json({ success: false, message: "Google credential is required." });
     }
-    await accountService.linkGoogleToCurrentUser(userId, credential);
+    await accountService.linkGoogleToCurrentUser(userId, credential, req.authUser.sessionId);
     const security = await accountService.getSecurityInfo(userId);
     return res.json({ success: true, message: "Google connected.", security });
   } catch (error) {

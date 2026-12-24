@@ -19,7 +19,7 @@ import DispatchBadge from "@/components/product/DispatchBadge";
 import "@/components/wishlist/wishlist.css";
 import "../shop-catalog.css";
 
-export const revalidate = 30;
+export const dynamic = "force-dynamic";
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://sanwariyas.com";
 
@@ -70,15 +70,6 @@ export async function generateMetadata({ params }) {
     };
   } catch {
     return { title: "Product Not Found | SANWARIYAS" };
-  }
-}
-
-export async function generateStaticParams() {
-  try {
-    const data = await fetchProducts({ limit: 100 });
-    return (data.products || []).map((p) => ({ slug: p.slug }));
-  } catch {
-    return [];
   }
 }
 
@@ -240,7 +231,7 @@ export default async function ProductDetailPage({ params }) {
       <main id="main-content" className="sw-page sw-page-enter">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
           {/* ── Top 2-column grid ── */}
-          <ProductVariantProvider product={product}>
+          <ProductVariantProvider key={product._id} product={product}>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14">
               {/* LEFT — Image gallery */}
               <div className="lg:col-span-5 relative">

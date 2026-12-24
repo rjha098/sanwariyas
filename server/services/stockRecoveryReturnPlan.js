@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // server/services/stockRecoveryReturnPlan.js
 import { isDeepStrictEqual } from "node:util";
 import mongoose from "mongoose";
@@ -76,7 +77,7 @@ export function checkPaidJournalIntent(row, j) {
 // Read only. A fresh checkout cannot call beginReturn until its cancellation
 // and refund flag have been committed together.
 export async function preparePaidJournal(snapshot, R, readProduct, validateSet) {
-  check(oid(snapshot?.userId) && /^ORD-\d+$/.test(snapshot.orderNumber) &&
+  check(oid(snapshot?.userId) && isOrderNumber(snapshot.orderNumber) &&
     ["pending", "confirmed", "processing"].includes(snapshot.status) &&
     snapshot.paymentStatus === "paid" && Array.isArray(snapshot.stockShortLines) &&
     !Object.hasOwn(snapshot, "paidReturnKey") &&

@@ -1,13 +1,16 @@
 // FILE: client/src/app/login/page.js
 
 "use client";
+import Link from "next/link";
 
-import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect, useEffectEvent, useRef } from "react";
+import { loginTarget } from "@/lib/tokenStorage";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import Toast from "@/components/ui/Toast";
 import api from "@/lib/api";
 import SignupForm from "@/components/auth/SignupForm";
+import AccountRecovery from "@/components/auth/AccountRecovery";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import GoogleProfileForm from "@/components/auth/GoogleProfileForm";
 import GoogleLinkForm from "@/components/auth/GoogleLinkForm";
@@ -130,16 +133,22 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
     }
   };
 
+  const pendingStatus = useRef(null);
   const fetchStatus = async (e) => {
+    pendingStatus.current?.abort();
+    const request = new AbortController();
+    pendingStatus.current = request;
     try {
-      const res = await api.post("/auth/reset-status", { email: e }, opts);
-      syncFromBackend(res.data);
+      const res = await api.post("/auth/reset-status", { email: e }, { ...opts, signal: request.signal });
+      if (!request.signal.aborted) syncFromBackend(res.data);
     } catch {
       // keep whatever the screen already shows
     }
   };
 
+  const refreshStatus = useEffectEvent(fetchStatus);
   useEffect(() => {
+    let timer;
     try {
       const saved = JSON.parse(
         sessionStorage.getItem(RESET_FLOW_KEY) || "null",
@@ -147,12 +156,12 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
       if (saved?.email && saved.step === 2) {
         setIdentifier(saved.email);
         setStep(2);
-        fetchStatus(saved.email);
+        timer = setTimeout(() => refreshStatus(saved.email), 0);
       }
     } catch {
       // ignore malformed storage
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { clearTimeout(timer); pendingStatus.current?.abort(); };
   }, []);
 
   useEffect(() => {
@@ -172,10 +181,9 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
     }
     if (wasLocked.current) {
       wasLocked.current = false;
-      if (email) fetchStatus(email);
+      if (email) refreshStatus(email);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lockSeconds]);
+  }, [lockSeconds, email]);
 
   const handleApiError = (err, fallback) => {
     const d = err.response?.data || {};
@@ -459,7 +467,7 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
                   <li
                     key={c.key}
                     className={`font-sans text-[11px] leading-snug ${
-                      c.ok ? "text-green-700" : "text-brand-mud/70"
+                      c.ok ? "text-green-700" : "text-brand-mud"
                     }`}
                   >
                     <span aria-hidden="true">{c.ok ? "✓" : "○"}</span> {c.label}
@@ -552,7 +560,7 @@ function SignInForm({ onLogin, loggingIn, onForgot, onSwitchToSignup }) {
         {loggingIn ? "Please wait..." : "Sign In"}
       </button>
 
-      <p className="text-center font-sans text-[11px] text-brand-mud/80">
+      <p className="text-center font-sans text-[11px] text-brand-mud">
         Signed up with Google? Use &ldquo;Forgot Password&rdquo; once to add a
         password, then you can use either way to sign in.
       </p>
@@ -572,6 +580,10 @@ function SignInForm({ onLogin, loggingIn, onForgot, onSwitchToSignup }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function LoginPage() {
+  return <Suspense fallback={null}><LoginForm /></Suspense>;
+}
+
+function LoginForm() {
   const router = useRouter();
   const [mode, setMode] = useState("signin");
   const [toast, setToast] = useState({
@@ -579,10 +591,13 @@ export default function LoginPage() {
     message: "",
     type: "success",
   });
+  const [offerRecovery, setOfferRecovery] = useState(false);
+  const [storageBlocked, setStorageBlocked] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [googleSignup, setGoogleSignup] = useState(null);
   const [googleLink, setGoogleLink] = useState(null);
-  const [returnTo, setReturnTo] = useState("/");
+  const params = useSearchParams();
+  const returnTo = params.getAll("redirect").length === 1 ? params.get("redirect") : "";
   const redirectTimeoutRef = useRef(null);
 
   const showToast = (message, type = "success") =>
@@ -626,6 +641,12 @@ export default function LoginPage() {
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
 
+      try {
+        const probe = "sanwariyas_login_check";
+        localStorage.setItem(probe, "1");
+        localStorage.removeItem(probe);
+      } catch { setStorageBlocked(true); }
+
       const queryMode = urlParams.get("mode");
       if (
         queryMode === "signup" ||
@@ -633,11 +654,6 @@ export default function LoginPage() {
         queryMode === "forgot"
       ) {
         setMode(queryMode);
-      }
-
-      const redirectParam = urlParams.get("redirect");
-      if (redirectParam && redirectParam.startsWith("/")) {
-        setReturnTo(redirectParam);
       }
 
       try {
@@ -656,11 +672,13 @@ export default function LoginPage() {
         const reason = urlParams.get("reason");
         showToast(
           reason
-            ? decodeURIComponent(reason)
+            ? reason
             : "Session expired. Please log in again.",
           "error",
         );
-        const newUrl = queryMode ? `/login?mode=${queryMode}` : "/login";
+        urlParams.delete("session_expired");
+        urlParams.delete("reason");
+        const newUrl = "/login?" + urlParams.toString();
         window.history.replaceState({}, document.title, newUrl);
       }
     }
@@ -696,7 +714,8 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!authChecking && isAuthenticated && !redirecting) {
-      router.replace(isAdmin || isStaff ? "/operations-center" : returnTo);
+      const target = loginTarget(returnTo, isAdmin ? "admin" : isStaff ? "staff" : "customer");
+      if (target) router.replace(target);
     }
   }, [
     authChecking,
@@ -717,8 +736,8 @@ export default function LoginPage() {
   const REDIRECT_DELAY_MS = 700;
 
   const redirectAfterLogin = (role) => {
-    const target =
-      role === "admin" || role === "staff" ? "/operations-center" : returnTo;
+    const target = loginTarget(returnTo, role);
+    if (!target) return;
     if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current);
     redirectTimeoutRef.current = setTimeout(
       () => router.replace(target),
@@ -733,6 +752,7 @@ export default function LoginPage() {
     }
 
     const result = await login(identifier, password);
+    setOfferRecovery(result?.success === false);
 
     if (result?.requires2FA) {
       showToast("OTP sent to your registered email.", "success");
@@ -754,6 +774,7 @@ export default function LoginPage() {
 
   const handleGoogleCredential = async (credential) => {
     const result = await googleLogin(credential);
+    setOfferRecovery(result?.success === false && !result.needsLink && !result.needsProfile);
     if (result?.needsProfile) {
       setGoogleSignup({
         signupToken: result.signupToken,
@@ -796,10 +817,31 @@ export default function LoginPage() {
     showToast("OTP cancelled. Please login again.", "error");
   };
 
+  if (storageBlocked && !isAuthenticated) {
+    return (
+      <main className="sw-page min-h-screen pt-36 px-6 text-center">
+        <h1 className="sw-heading sw-heading--lg">Storage is blocked</h1>
+        <p className="my-5">Open the original link in your browser with cookies and site storage enabled to sign in.</p>
+        <button className="sw-btn sw-btn--outline" onClick={() => window.location.reload()}>Try again</button>
+      </main>
+    );
+  }
+
+  if (!authChecking && isAuthenticated &&
+      !loginTarget(returnTo, isAdmin ? "admin" : isStaff ? "staff" : "customer")) {
+    return (
+      <main className="sw-page min-h-screen pt-36 px-6 text-center">
+        <h1 className="sw-heading sw-heading--lg">This link needs a different account</h1>
+        <p className="my-5">Sign out and reopen the email with the intended account.</p>
+        <Link href="/" className="sw-btn sw-btn--outline">Return to store</Link>
+      </main>
+    );
+  }
+
   if (authChecking) {
     return (
       <main className="min-h-screen bg-brand-beige flex items-center justify-center">
-        <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-mud/50">
+        <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-mud">
           Loading...
         </p>
       </main>
@@ -825,10 +867,10 @@ export default function LoginPage() {
           }`}
         >
           <div className="px-5 sm:px-8 pt-7 sm:pt-8 pb-5 border-b border-brand-lightgold/30">
-            <p className="font-sans text-[10px] tracking-[0.5em] uppercase text-brand-gold">
+            <p className="font-sans text-[10px] tracking-[0.5em] uppercase text-brand-rust">
               Sanwariyas
             </p>
-            <p className="font-sans text-[10px] tracking-[0.15em] uppercase text-brand-mud/40 mt-0.5">
+            <p className="font-sans text-[10px] tracking-[0.15em] uppercase text-brand-mud mt-0.5">
               A True Story of Elegance
             </p>
             {!otpPending && !googleSignup && !googleLink && (
@@ -842,7 +884,9 @@ export default function LoginPage() {
                 </h1>
                 <p className="font-sans text-xs text-brand-mud mt-1">
                   {mode === "signin"
-                    ? "Sign in to your wholesale account."
+                    ? (returnTo?.startsWith("/operations-center/orders/") && loginTarget(returnTo, "admin") === returnTo
+                      ? "Sign in with your administrator account to open this order."
+                      : "Sign in to your wholesale account.")
                     : mode === "signup"
                       ? "Register for B2B wholesale access."
                       : "Securely regain access to your account."}
@@ -907,6 +951,7 @@ export default function LoginPage() {
                   onCredential={handleGoogleCredential}
                   disabled={googleBusy || loggingIn}
                 />
+                <AccountRecovery offered={offerRecovery} />
               </div>
             ) : mode === "signup" ? (
               <div className="space-y-5">
@@ -917,6 +962,7 @@ export default function LoginPage() {
                 />
               </div>
             ) : (
+              <>
               <ForgotPasswordScreen
                 onBack={() => switchMode("signin")}
                 onSwitchToSignup={() => switchMode("signup")}
@@ -925,6 +971,8 @@ export default function LoginPage() {
                   switchMode("signin");
                 }}
               />
+              <AccountRecovery offered />
+              </>
             )}
           </div>
         </div>

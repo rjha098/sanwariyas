@@ -50,7 +50,7 @@ const removeFile = (p) => {
   } catch {}
 };
 
-// Magic-byte check + Sharp (resize, WebP, ~300 KB) + R2 upload.
+// Magic-byte check + Sharp (detail-preserving WebP) + R2 upload.
 export const processProductImages = async (req, res, next) => {
   const files = req.files ? Object.values(req.files).flat() : [];
   if (!files.length) return next();

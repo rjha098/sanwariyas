@@ -1,7 +1,10 @@
 // FILE: client/src/components/layout/AppChrome.js
 "use client";
 
-import { usePathname } from "next/navigation";
+import CookieSettings from "@/components/layout/CookieSettings";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { registerSignInRouter } from "@/lib/api";
 import Navbar from "@/components/layout/Navbar";
 import WhatsAppWidget from "@/components/ui/WhatsAppWidget";
 import InquiryWidget from "@/components/ui/InquiryWidget";
@@ -12,6 +15,8 @@ import MinOrderTicker from "@/components/layout/MinOrderTicker";
 
 export default function AppChrome({ children }) {
   const pathname = usePathname();
+  const router = useRouter();
+  useEffect(() => registerSignInRouter(path => router.replace(path)), [pathname, router]);
   const isAdminRoute = pathname?.startsWith("/operations-center");
   const isConversationPage = /^\/my-inquiries\/[^/]+/.test(pathname || "");
 
@@ -19,6 +24,7 @@ export default function AppChrome({ children }) {
     // Operations Center renders its own AdminHeader + NotificationBell.
     return (
       <>
+        <CookieSettings path={pathname} />
         {children}
         <PushNotificationPrompt />
       </>
@@ -27,6 +33,7 @@ export default function AppChrome({ children }) {
 
   return (
     <>
+      <CookieSettings path={pathname} />
       <Navbar />
       <div className="flex-grow pt-[80px] pb-[var(--sw-ticker-total)]">
         {children}

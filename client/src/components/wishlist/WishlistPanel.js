@@ -1,6 +1,8 @@
 // FILE: client/src/components/wishlist/WishlistPanel.js
 "use client";
 
+import NextImage from "next/image";
+import { canResizePublicImage } from "@/lib/imageUrl";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchWishlist } from "@/lib/api";
@@ -69,23 +71,17 @@ export default function WishlistPanel() {
     <div className="wl-grid">
       {items.map((p) => (
         <article key={p.productId} className="wl-item">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={getImageUrl(p.image)} alt={p.name} loading="lazy" />
+          <NextImage width={420} height={560} sizes="(max-width: 768px) 46vw, 280px" unoptimized={!canResizePublicImage(getImageUrl(p.image))} src={getImageUrl(p.image)} alt={p.name} loading="lazy" />
           <div className="wl-item__body">
             <h3>{p.name}</h3>
             <p style={{ margin: 0, fontSize: 13, color: "#76543e" }}>
-              ₹{Number(p.price).toLocaleString("en-IN")} / piece
-              {p.category ? ` · ${p.category}` : ""}
+              {[Number.isFinite(p.price) && "₹"+p.price.toLocaleString("en-IN")+" / piece",p.category].filter(Boolean).join(" · ")}
             </p>
             <p
               className={`wl-avail wl-avail--${p.availability.status}`}
               style={{ margin: 0 }}
             >
               {p.availability.label}
-              {typeof p.availability.sets === "number" &&
-              p.availability.status !== "out"
-                ? ` · ${p.availability.sets} sets`
-                : ""}
             </p>
             <div className="wl-item__row">
               <Link

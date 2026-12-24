@@ -246,7 +246,7 @@ const place = async ({ userId, addrId }, p, extra = {}, quote = false) => {
       body: {
         items: [{ productId: String(p._id), pieces: 10 }],
         shippingAddressId: addrId,
-        buyerPhone: "1111111111",
+        checkoutId:crypto.randomUUID(), buyerPhone: "1111111111",
         ...extra,
       },
       authUser: {
@@ -371,7 +371,7 @@ describe("Cashfree order creation: phone and currency", () => {
     expect(cf.created).toHaveLength(0);
   });
 
-  it("Indian order keeps its 10-digit number and the old fallback", async () => {
+  it("Indian order keeps its 10-digit number and never sends a fabricated phone", async () => {
     const india = {
       shippingAddress: { country: "India" },
       tax: { customerCountry: "India" },
@@ -380,10 +380,10 @@ describe("Cashfree order creation: phone and currency", () => {
       orderDoc({ ...india, buyerPhone: "919876543210" }),
     );
     expect(cf.created[0].customer_details.customer_phone).toBe("9876543210");
-    await paymentService.createPaymentSession(
+    await expect(paymentService.createPaymentSession(
       orderDoc({ ...india, buyerPhone: "" }),
-    );
-    expect(cf.created[1].customer_details.customer_phone).toBe("9999999999");
+    )).rejects.toThrow(/valid phone/);
+    expect(cf.created).toHaveLength(1);
   });
 
   it("only the bound unexpired international order can initiate Cashfree", async () => {
@@ -393,9 +393,14 @@ describe("Cashfree order creation: phone and currency", () => {
     const placed = await place(u, p, binding);
     expect(placed.code).toBe(201);
     const orderId = placed.body.order._id;
+    const {decideAmount}=await import("../services/orderService.js");
+    const confirm={revision:0,actualKg:4,charge:40,note:"Quoted parcel",action:"confirm",totalAmount:7530};
+    const actor={id:String(new mongoose.Types.ObjectId()),role:"admin"};
+    await expect(decideAmount(orderId,actor,{...confirm,charge:45})).rejects.toMatchObject({statusCode:409});
+    await decideAmount(orderId,actor,confirm);
     const pay = async () => {
       const reply = res();
-      await createSession({ params: { orderId }, authUser: { id: u.userId, role: "customer" } }, reply);
+      await createSession({ body:{revision:1,amount:7530}, params: { orderId }, authUser: { id: u.userId, role: "customer" } }, reply);
       return reply;
     };
     await Order.updateOne({ _id: orderId }, { $unset: { "shipping.checkoutId": 1 } });

@@ -11,7 +11,6 @@ import { linePrice } from "@/lib/setRules";
 import { getImageUrl } from "@/lib/imageUrl";
 import {
   MIN_SETS,
-  colourStatus,
   imagesForColour,
   lineKeyOf,
   parseSets,
@@ -19,20 +18,19 @@ import {
   sizeTotals,
   totalSetsOf,
 } from "@/lib/setRules";
-import { useProductVariant } from "./ProductVariantContext";
+import { useProductVariant, useQuantityCheck } from "./ProductVariantContext";
 import MinimumOrderNote from "./MinimumOrderNote";
 import "@/app/products/shop-catalog.css";
 import "./set-order.css";
-
-const STATUS_TEXT = { in: "In stock", low: "Low stock", out: "Out of stock" };
 
 export default function SetOrderBox({ product }) {
   const router = useRouter();
   const variant = useProductVariant();
   const { items, addSetItem, totalSets: cartSets } = useCart();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const toast = useToast();
 
+  const { checking, check } = useQuantityCheck(token,product,toast);
   const [qty, setQty] = useState(String(MIN_SETS));
   const [added, setAdded] = useState(false);
   const [buying, setBuying] = useState(false);
@@ -40,8 +38,6 @@ export default function SetOrderBox({ product }) {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const { set, setId, colour, colourRow, setSetId, setColour } = variant || {};
-  const threshold = product.lowStockSets ?? 10;
-  const available = colourRow ? colourRow.availableSets : 0;
   const inCart = useMemo(() => {
     if (!set || !colourRow) return 0;
     const key = lineKeyOf({
@@ -55,17 +51,11 @@ export default function SetOrderBox({ product }) {
   if (!variant || !set) return null;
 
   const sets = parseSets(qty);
-  const remaining = Math.max(0, available - inCart);
-  let error = "";
-  if (!colourRow) error = "Choose a colour.";
-  else if (available <= 0) error = "This colour is out of stock.";
-  else if (sets === null || sets < 1) error = "Enter a whole number of sets.";
-  else if (sets > remaining) {
-    error =
-      inCart > 0
-        ? `Only ${available} sets available. You already have ${inCart} in your cart.`
-        : `Only ${available} sets available.`;
-  }
+  let error="";
+  if (!colourRow) error="Choose a colour.";
+  else if (!colourRow.canOrder) error="This colour is out of stock.";
+  else if (!Number.isSafeInteger(sets) || sets<=0 || sets>5000) error="Enter 1 to 5,000 whole sets.";
+  const line={setId,colour,piecesPerSet:set?.piecesPerSet,sizes:set?.sizes};
   const buyNowError =
     error ||
     ((sets ?? 0) < MIN_SETS
@@ -76,9 +66,9 @@ export default function SetOrderBox({ product }) {
   const totals = sizeTotals(set.sizes, sets ?? 0);
   const step = (delta) => setQty(String(Math.max(0, (sets ?? 0) + delta)));
 
-  const handleAdd = () => {
-    if (added) return;
-    const result = addSetItem(product, { setId, colour, sets });
+  const handleAdd = async () => {
+    if (added || error || !(await check({...line,sets:sets+inCart})))return;
+    const result = addSetItem(product, {setId,colour,sets,expectedCurrent:inCart});
     if (!result.ok) {
       toast.error(result.message);
       return;
@@ -90,12 +80,13 @@ export default function SetOrderBox({ product }) {
     );
   };
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (buying) return;
     if (buyNowError) {
       toast.error(buyNowError);
       return;
     }
+    if (!(await check({...line,sets}))) return;
     const saved = saveBuyNow(
       {
         productId: product._id,
@@ -112,7 +103,6 @@ export default function SetOrderBox({ product }) {
         piecesPerSet: set.piecesPerSet,
         sizes: set.sizes.map((s) => ({ size: s.size, qty: s.qty })),
         pieces,
-        available,
       },
       user?.email || "",
     );
@@ -127,10 +117,7 @@ export default function SetOrderBox({ product }) {
     router.push("/checkout?buynow=1");
   };
 
-  const allSoldOut = product.setConfigs.every((s) =>
-    s.colours.every((c) => c.availableSets <= 0),
-  );
-  if (allSoldOut) {
+  if (!product.canOrder) {
     return (
       <div className="sw-calc__soldout">
         <h3>OUT OF STOCK</h3>
@@ -159,11 +146,11 @@ export default function SetOrderBox({ product }) {
                 key={s.setId}
                 type="button"
                 role="radio"
-                aria-checked={s.setId === setId}
+                aria-checked={s.setId === setId} disabled={checking || !s.colours.some(c=>c.canOrder)}
                 className={`so-chip ${s.setId === setId ? "is-active" : ""}`}
                 onClick={() => setSetId(s.setId)}
               >
-                {setLabel(s)}
+                {setLabel(s)}{!s.colours.some(c=>c.canOrder) && " (Out of stock)"}
               </button>
             ))}
           </div>
@@ -191,7 +178,7 @@ export default function SetOrderBox({ product }) {
         </span>
         <div className="so-chips">
           {set.colours.map((c) => {
-            const status = colourStatus(c.availableSets, threshold);
+            const status = (c.canOrder?"in":"out");
             const active = colourRow && c.colour === colourRow.colour;
             return (
               <button
@@ -199,25 +186,20 @@ export default function SetOrderBox({ product }) {
                 type="button"
                 role="radio"
                 aria-checked={Boolean(active)}
-                disabled={status === "out"}
+                disabled={checking || status === "out"}
                 className={`so-chip so-chip--colour ${active ? "is-active" : ""} ${status === "out" ? "is-out" : ""}`}
                 onClick={() => setColour(c.colour)}
               >
                 <span>{c.colour}</span>
                 <small>
-                  {status === "out" ? "Sold out" : `${c.availableSets} sets`}
+                  {status === "out" ? "Sold out" : "In stock"}
                 </small>
               </button>
             );
           })}
         </div>
         {colourRow && (
-          <p
-            className={`so-status so-status--${colourStatus(available, threshold)}`}
-          >
-            {STATUS_TEXT[colourStatus(available, threshold)]} — {available} set
-            {available === 1 ? "" : "s"} ({available * set.piecesPerSet} pieces)
-            available in {colourRow.colour}
+          <p role="status" className="so-status">{colourRow.colour} · {colourRow.canOrder ? "In stock" : "Out of stock"}
           </p>
         )}
       </div>
@@ -235,12 +217,12 @@ export default function SetOrderBox({ product }) {
           <button
             type="button"
             onClick={() => step(-1)}
-            disabled={(sets ?? 0) <= 1}
+            disabled={checking || (sets ?? 0) <= 1}
             aria-label="Decrease sets"
           >
             −
           </button>
-          <input
+          <input disabled={checking}
             type="text"
             inputMode="numeric"
             value={qty}
@@ -250,7 +232,7 @@ export default function SetOrderBox({ product }) {
             aria-label="Number of sets"
             aria-invalid={Boolean(error)}
           />
-          <button
+          <button disabled={checking}
             type="button"
             onClick={() => step(1)}
             aria-label="Increase sets"
@@ -314,7 +296,7 @@ export default function SetOrderBox({ product }) {
         <button
           type="button"
           onClick={handleAdd}
-          disabled={Boolean(error) || added}
+          disabled={checking || Boolean(error) || added}
           className="sw-btn sw-btn--outline"
         >
           {added ? "Added ✓" : "Add to Cart"}
@@ -322,7 +304,7 @@ export default function SetOrderBox({ product }) {
         <button
           type="button"
           onClick={handleBuyNow}
-          disabled={Boolean(buyNowError) || buying}
+          disabled={checking || Boolean(buyNowError) || buying}
           className="sw-btn sw-btn--primary"
         >
           {buying ? "Opening…" : "Buy Now"}

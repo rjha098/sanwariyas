@@ -3,11 +3,9 @@
 //   GET /orders/my-orders  -> every order of the signed-in customer (no server paging/filters,
 //                             so search / filters / "load more" run on that list in the browser)
 //   GET /orders/:id/invoice -> real invoice PDF (downloadInvoicePdf)
-// There is NO customer cancel endpoint and NO refund status beyond the `refundRequired` flag,
-// so neither is faked here.
-
 "use client";
 
+import NextImage from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -147,7 +145,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
         </div>
         <div className="mo-card__badges">
           <span className={`mo-badge mo-badge--${order.status}`}>
-            {waiting ? "Awaiting admin confirmation" : STATUS_LABELS[order.status] || order.status}
+            {unpaid && order.review ? (order.review.expired ? "Window closed" : order.review.approved ? "Confirmed · Payment pending" : "Awaiting admin confirmation") : waiting ? "Awaiting admin confirmation" : STATUS_LABELS[order.status] || order.status}
           </span>
           <span className={`mo-badge mo-badge--pay-${pay.tone}`}>
             {pay.label}
@@ -159,8 +157,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
         <div className="mo-thumbs" aria-label="Items in this order">
           {shown.map((item, i) => (
             <span className="mo-thumb" key={i} title={item.name}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <NextImage width={56} height={56} unoptimized
                 src={getImageUrl(item.image)}
                 alt={item.name}
                 loading="lazy"
@@ -174,7 +171,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
             {items.length} {items.length === 1 ? "item" : "items"} ·{" "}
             {order.totalPieces} pieces ({order.totalSets} sets)
           </p>
-          <p className="mo-card__total">{inr(order.totalAmount)}</p>
+          <p className="mo-card__total">{unpaid && order.review && !order.review.approved ? "Estimate · " : ""}{inr(order.totalAmount)}</p>
         </div>
       </div>
 
@@ -194,12 +191,8 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
         </ol>
       )}
 
-      {order.refundRequired && (
-        <p className="mo-refund" role="status">
-          <strong>Refund pending.</strong> This order has been flagged for a
-          refund. Refunds are handled by our team.
-        </p>
-      )}
+      {order.cancellation && <p className="mo-refund" role="status">{["shipped","delivered"].includes(order.cancellation.stage) ? "Return" : "Cancellation"} {order.cancellation.state}</p>}
+      {order.refundRequired && <p className="mo-refund">Refund review · Open the order to check Cashfree records.</p>}
 
       <div className="mo-actions">
         <button
@@ -215,12 +208,15 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
           </span>
         </button>
 
-        {unpaid && (
+        <Link href={"/my-orders/" + order._id} className="sw-btn sw-btn--outline sw-btn--sm">
+          {order.cancellation ? "Review request" : order.status === "pending" ? "Cancellation & help" : "Order support"}
+        </Link>
+        {unpaid && (!order.review || order.review.canPay) && order.cancellation?.state !== "requested" && (
           <Link
             href={`/my-orders/${order._id}`}
             className="sw-btn sw-btn--gold sw-btn--sm"
           >
-            <Icon name="card" /> Complete payment
+            <Icon name="card" /> Pay Now
           </Link>
         )}
         {order.paymentStatus === "paid" && (
@@ -262,8 +258,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
               {items.map((item, i) => (
                 <li key={i}>
                   <span className="mo-thumb mo-thumb--sm">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={getImageUrl(item.image)} alt="" loading="lazy" />
+                    <NextImage width={40} height={40} unoptimized src={getImageUrl(item.image)} alt="" loading="lazy" />
                   </span>
                   <span className="mo-lines__name">
                     {item.name}
@@ -276,7 +271,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
               ))}
             </ul>
             <p className="mo-panel__total">
-              <span>{order.tax ? "Total payable (incl. GST)" : "Total"}</span>
+              <span>{order.review && !order.review.approved ? "Estimated total" : order.tax ? "Total payable (incl. GST)" : "Total"}</span>
               <strong>{inr(order.totalAmount)}</strong>
             </p>
           </section>
@@ -349,6 +344,11 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
 }
 
 export default function MyOrdersPage() {
+  const { user } = useAuth();
+  return <OrderList key={user?.id || user?._id || "guest"} />;
+}
+
+function OrderList() {
   const { token, isAuthenticated, authChecking } = useAuth();
   const { loadItems } = useCart();
   const toast = useToast();
@@ -369,7 +369,7 @@ const [now] = useState(() => Date.now());
 
   useEffect(() => {
     if (!authChecking && !isAuthenticated) {
-      router.replace("/login");
+      router.replace("/login?mode=signin&redirect=%2Fmy-orders");
     }
   }, [authChecking, isAuthenticated, router]);
 

@@ -19,6 +19,13 @@
 // would silently be truncated. We cap at 72 to keep behaviour honest.
 import { COUNTRY_DIAL_CODES } from "./countryDialCodes.js";
 
+// Historical order IDs remain valid. Never coerce numbers or strip zeros
+// from a provider reference, a ledger note or a retry attempt.
+export const isOrderNumber = value => typeof value === "string" && (
+  /^ORD-\d+$/.test(value) ||
+  (/^(?:\d{5}|[1-9]\d{5,15})$/.test(value) && value !== "00000" && Number.isSafeInteger(Number(value)))
+);
+
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 72;
 

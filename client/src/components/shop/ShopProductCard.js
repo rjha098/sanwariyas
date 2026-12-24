@@ -5,9 +5,12 @@
 // redirect, same JSON-LD / microdata, same Inquire behaviour.
 "use client";
 
+import NextImage from "next/image";
+import { canResizePublicImage } from "@/lib/imageUrl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getImageUrl } from "@/lib/imageUrl";
+import { useState } from "react";
+import { getImageUrl, productPhotos } from "@/lib/imageUrl";
 import { useProductPrice } from "@/hooks/useProductPrices";
 import { useAuth } from "@/hooks/useAuth";
 import WishlistButton from "@/components/wishlist/WishlistButton";
@@ -35,13 +38,11 @@ export default function ShopProductCard({ product }) {
     router.push(`/products/${product.slug}#inquiry-heading`);
   };
 
-  const safeImageUrl = getImageUrl(product.image || product.images?.[0]);
-  // Optional second photo: cross-fades in on hover (purely visual).
-  const altImage = (product.images || []).find(
-    (img) => img && img !== product.image && img !== product.images?.[0],
-  );
-  const altImageUrl = altImage ? getImageUrl(altImage) : null;
-
+  const [broken,setBroken]=useState([]);
+  const [loaded,setLoaded]=useState("");
+  const [primary,altImageUrl]=productPhotos(product).map(u=>getImageUrl(u)).filter(u=>u&&!broken.includes(u));
+  const safeImageUrl=primary||"/images/logooo.png";
+  const failed=url=>setBroken(old=>old.includes(url)?old:[...old,url]);
   return (
     <article itemScope itemType="https://schema.org/Product" className="h-full">
       <script
@@ -71,21 +72,19 @@ export default function ShopProductCard({ product }) {
         <div className="sw-pcard">
           {/* Image */}
           <div className="sw-pcard__media">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={safeImageUrl}
+            <NextImage fill sizes="(max-width: 767px) 50vw, (max-width: 1200px) 33vw, 320px" unoptimized={!canResizePublicImage(safeImageUrl)}
+              src={safeImageUrl} key={safeImageUrl} onError={()=>primary&&failed(primary)}
               alt={`Wholesale ${product.name} - Jaipur Ethnic Wear`}
               className="sw-pcard__img"
               loading="lazy"
               itemProp="image"
             />
             {altImageUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={altImageUrl}
+              <NextImage fill sizes="(max-width: 767px) 50vw, (max-width: 1200px) 33vw, 320px" unoptimized={!canResizePublicImage(altImageUrl)}
+                src={altImageUrl} key={altImageUrl} onLoad={()=>setLoaded(altImageUrl)} onError={()=>failed(altImageUrl)}
                 alt=""
                 aria-hidden="true"
-                className="sw-pcard__img sw-pcard__img--alt"
+                className={"sw-pcard__img sw-pcard__img--alt"+(loaded===altImageUrl?" is-loaded":"")}
                 loading="lazy"
               />
             )}

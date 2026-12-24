@@ -5,7 +5,7 @@ import HeroSection from "@/components/home/HeroSection";
 import MarqueeTicker from "@/components/home/MarqueeTicker";
 import TrustBadges from "@/components/home/TrustBadges";
 import CategoriesSection from "@/components/home/CategoriesSection";
-// import FeaturedProductsSection from "@/components/home/FeaturedProductsSection";
+import FeaturedProductsSection from "@/components/home/FeaturedProductsSection";
 import InstagramReelsSection from "@/components/home/InstagramReelsSection";
 import ManufacturingInfoSections from "@/components/home/ManufacturingInfoSections";
 import WhyUsSection from "@/components/home/WhyUsSection";
@@ -13,7 +13,7 @@ import InquiryCTASection from "@/components/home/InquiryCTASection";
 import DiwaliBanner from "@/components/festival/DiwaliBanner";
 import LookbookTeaser from "@/components/home/LookbookTeaser";
 
-// import { fetchProducts } from "@/lib/api";
+import { SHOP_ENABLED } from "@/lib/shopConfig";
 
 //  Highly optimized Metadata for E-commerce B2B Homepage
 export const metadata = {
@@ -78,18 +78,7 @@ const homepageSchema = {
   ],
 };
 
-// async function getFeaturedProducts() {
-//   try {
-//     const data = await fetchProducts({ featured: "true", limit: 4 });
-//     return data.products || [];
-//   } catch {
-//     return [];
-//   }
-// }
-
 export default async function HomePage() {
-  // const featuredProducts = await getFeaturedProducts();
-
   return (
     <>
       <script
@@ -103,7 +92,7 @@ export default async function HomePage() {
         <LookbookTeaser />
 
         <MarqueeTicker />
-        {/* <FeaturedProductsSection products={featuredProducts} /> */}
+        {SHOP_ENABLED && <FeaturedProductsSection />}
         <InstagramReelsSection />
         <ManufacturingInfoSections />
         <TrustBadges />

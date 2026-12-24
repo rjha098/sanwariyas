@@ -34,7 +34,12 @@ const sortedList = (addresses) =>
     .map(serialize)
     .sort((x, y) => Number(y.isDefault) - Number(x.isDefault));
 
-const loadUser = (req) => User.findById(req.authUser.id).select("addresses");
+const loadUser = async (req) => {
+  const where = { isActive: true, currentSessionId: req.authUser.sessionId ?? null };
+  const user = await User.findOne({ _id: req.authUser.id, ...where }).select("addresses");
+  if (user) user.$where = where;
+  return user;
+};
 
 const fail = (res, status, message, extra = {}) =>
   res.status(status).json({ success: false, message, ...extra });

@@ -19,14 +19,11 @@ import { loadBuyNow, clearBuyNow, markBuyNowOrder } from "@/lib/buyNow";
 
 import {
   placeOrder,
-  createPaymentSession,
   quoteOrder,
   getShippingQuote,
 } from "@/lib/api";
 
 import TaxSummary from "@/components/orders/TaxSummary";
-import { runPaymentFlow } from "@/lib/payFlow";
-import PaymentModal from "@/components/payment/PaymentModal";
 import Toast from "@/components/ui/Toast";
 import AddressSection from "@/components/checkout/AddressSection";
 import ShippingQuoteBox from "@/components/checkout/ShippingQuoteBox";
@@ -42,14 +39,15 @@ export default function CheckoutPage() {
 function CheckoutRoute() {
   const params = useSearchParams();
   const { user } = useAuth();
+  const replaces = params.get("replace") || "";
   const resumeId = params.get("shippingQuote") || "";
   const mode = resumeId ? "quote" : params.get("buynow") === "1" ? "buynow" : "cart";
-  return <Checkout key={JSON.stringify([user?.id, mode, resumeId])} mode={mode} resumeId={resumeId} />;
+  return <Checkout key={JSON.stringify([user?.id || user?._id || user?.email, mode, resumeId, replaces])} replaces={replaces} mode={mode} resumeId={resumeId} />;
 }
 
 const keyFor = (address, lines) => JSON.stringify([address, toOrderItems(lines)]);
 
-function Checkout({ mode, resumeId }) {
+function Checkout({ mode, resumeId, replaces }) {
   const router = useRouter();
   const { token, user, isAuthenticated, authChecking } = useAuth();
   const toastCtx = useToast();
@@ -66,8 +64,11 @@ function Checkout({ mode, resumeId }) {
     if (mode !== "buynow" || authChecking || !isAuthenticated || buyNowLoaded) {
       return;
     }
-    setBuyNowItem(loadBuyNow(user?.email || "")); // null if expired / invalid
-    setBuyNowLoaded(true);
+    const timer = setTimeout(() => {
+      setBuyNowItem(loadBuyNow(user?.email || "")); // null if expired / invalid
+      setBuyNowLoaded(true);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [mode, authChecking, isAuthenticated, buyNowLoaded, user?.email]);
 
   const buyPricing = useProductPrices([mode === "buynow" && buyNowItem?.productId]);
@@ -108,24 +109,17 @@ function Checkout({ mode, resumeId }) {
   const [selectedAddressId, setSelectedAddressId] = useState(null);
 
   useEffect(() => {
-    if (mode !== "quote" || !token || !resumeId) return;
-
-    let cancelled = false;
-
-    getShippingQuote(token, resumeId)
-      .then(({ quote: q }) => {
-        if (cancelled) return;
-
-        if (
-          !q?.checkoutItems?.length ||
-          !q.shippingAddressId || (q.international && !q.checkoutId) ||
-          !["requested", "quoted", "approved"].includes(q.status)
-        ) {
-          throw new Error(
-            "This shipping quote cannot be resumed. Please request a new quote.",
-          );
-        }
-
+    if (mode !== "quote" || !token || resumeLoaded) return;
+    const request = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const invalid = "This shipping quote cannot be resumed. Please request a new quote.";
+        if (!/^[a-f0-9]{24}$/.test(resumeId)) throw new Error(invalid);
+        const { quote: q } = await getShippingQuote(token, resumeId, request.signal);
+        if (request.signal.aborted) return;
+        if (q?._id !== resumeId || !q.checkoutItems?.length || !q.shippingAddressId ||
+            (q.international && !q.checkoutId) || !["requested", "quoted", "approved"].includes(q.status))
+          throw new Error(invalid);
         setBinding({
           key: keyFor(String(q.shippingAddressId), q.checkoutItems),
           id: q.checkoutId || crypto.randomUUID(),
@@ -133,28 +127,18 @@ function Checkout({ mode, resumeId }) {
         });
         setResumeItems(q.checkoutItems);
         setSelectedAddressId(String(q.shippingAddressId));
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setResumeError(
-            error.response?.data?.message ||
-              error.message ||
-              "Unable to load shipping quote.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setResumeLoaded(true);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, token, resumeId]);
+      } catch (error) {
+        if (!request.signal.aborted)
+          setResumeError(error.response?.data?.message || error.message || "Unable to load shipping quote.");
+      } finally {
+        if (!request.signal.aborted) setResumeLoaded(true);
+      }
+    }, 0);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [mode, token, resumeId, resumeLoaded]);
 
   const [preview, setPreview] = useState(null);
-  const [quoteError, setQuoteError] = useState("");
-  const [quoteLoading, setQuoteLoading] = useState(false);
+
 
   // Server-calculated GST breakdown for the selected address (nothing is saved).
   // Keep the identifier only while this address and cart are unchanged.
@@ -162,8 +146,11 @@ function Checkout({ mode, resumeId }) {
   const cartKey = keyFor(selectedAddressId, items);
   const checkoutId = binding?.key === cartKey ? binding.id : "";
   useEffect(() => {
-    if (!selectedAddressId) setBinding(null);
-    else if (!checkoutId) setBinding({ key: cartKey, id: crypto.randomUUID() });
+    if (checkoutId) return;
+    const timer = setTimeout(() => {
+      setBinding(selectedAddressId ? { key: cartKey, id: crypto.randomUUID() } : null);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [cartKey, checkoutId, selectedAddressId]);
   const quoteKey = JSON.stringify([cartKey, checkoutId]);
   const restart = () => {
@@ -181,73 +168,54 @@ function Checkout({ mode, resumeId }) {
   const [quoteTick, setQuoteTick] = useState(0);
   const refreshQuote = () => setQuoteTick((n) => n + 1);
 
-  const quote = preview?.key === quoteKey && preview.tick === quoteTick &&
-    preview.id === shippingQuoteId && allQuantitiesValid ? preview.data : null;
+  const canQuote = Boolean(token && selectedAddressId && checkoutId && allQuantitiesValid);
+  const current = canQuote && preview?.key === quoteKey && preview.tick === quoteTick &&
+    preview.id === shippingQuoteId ? preview : null;
+  const quote = current?.data || null;
+  const quoteError = current?.error || "";
+  const quoteLoading = canQuote && !current;
   const displayItems = quote?.items ?? estimated.lines;
   const totalPieces = displayItems.reduce((n, i) => n + (Number(i.pieces) || 0), 0);
   const totalAmount = quote?.productSubtotal ?? estimated.subtotal;
 
+  const resumedQuote = binding?.resume;
   useEffect(() => {
-    setQuoteError("");
-    if (!token || !selectedAddressId || !checkoutId || !allQuantitiesValid) {
-      setPreview(null);
-      setQuoteLoading(false);
-      return undefined;
-    }
-    let cancelled = false;
-    setQuoteLoading(true);
-    quoteOrder(token, {
-      shippingAddressId: selectedAddressId, checkoutId,
-      items: toOrderItems(items),
-      ...(shippingQuoteId ? { shippingQuoteId } : {}),
-    })
-      .then((res) => {
-        if (cancelled) return;
-        if (binding?.resume && res.quote.shipping?.requiresQuote &&
-            res.quote.shipping.quote?._id !== binding.resume) {
-          setQuoteError("This shipping quote has changed. Start a new request.");
-          setPreview(null);
+    if (!canQuote) return;
+    const request = new AbortController();
+    const snapshot = { key: quoteKey, tick: quoteTick, id: shippingQuoteId };
+    const timer = setTimeout(async () => {
+      try {
+        // Reuse the exact address and lines that identify this checkout.
+        const [shippingAddressId, lines] = JSON.parse(cartKey);
+        const { quote: result } = await quoteOrder(token, {
+          shippingAddressId, checkoutId, items: lines,
+          ...(shippingQuoteId ? { shippingQuoteId } : {}),
+        }, request.signal);
+        if (request.signal.aborted) return;
+        const shipping = result.shipping;
+        const q = shipping?.quote;
+        if (resumedQuote && shipping?.requiresQuote && q?._id !== resumedQuote) {
+          setPreview({ ...snapshot, error: "This shipping quote has changed. Start a new request." });
           return;
         }
-        setPreview({ key: quoteKey, tick: quoteTick, id: shippingQuoteId, data: res.quote });
-        // An approved quote unlocks the price: ask again WITH it so the server includes it.
-        const q = res.quote.shipping?.quote;
-        if (
-          res.quote.shipping?.requiresQuote &&
-          q &&
-          ["approved", "used"].includes(q.status)
-        ) {
+        setPreview({ ...snapshot, data: result });
+        if (shipping?.requiresQuote && q && ["approved", "used"].includes(q.status) &&
+            q._id !== shippingQuoteId) {
           setApproval({ key: quoteKey, id: q._id });
         }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setPreview(null);
-          if (shippingQuoteId && [404, 409].includes(err.response?.status)) {
-            setApproval(null);
-            return;
-          }
-          setQuoteError(
-            err.response?.data?.message ||
-              "Could not calculate the final amount. Please try again.",
-          );
+      } catch (err) {
+        if (request.signal.aborted) return;
+        if (shippingQuoteId && [404, 409].includes(err.response?.status)) {
+          setApproval(null);
+          setPreview({ ...snapshot, id: "", error: "Shipping approval changed. Please refresh your quote." });
+          return;
         }
-      })
-      .finally(() => {
-        if (!cancelled) setQuoteLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    token,
-    selectedAddressId,
-    quoteKey,
-    allQuantitiesValid,
-    shippingQuoteId,
-    quoteTick,
-  ]);
+        setPreview({ ...snapshot, error: err.response?.data?.message ||
+          "Could not calculate the final amount. Please try again." });
+      }
+    }, 0);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [token, canQuote, cartKey, checkoutId, quoteKey, resumedQuote, shippingQuoteId, quoteTick]);
 
   useEffect(() => {
     if (mode !== null && !authChecking && !isAuthenticated) {
@@ -256,14 +224,14 @@ function Checkout({ mode, resumeId }) {
           ? encodeURIComponent(`/checkout?shippingQuote=${resumeId}`)
           : mode === "buynow"
             ? encodeURIComponent("/checkout?buynow=1")
-            : "/checkout";
+            : replaces ? encodeURIComponent("/checkout?replace="+replaces) : "/checkout";
 
       router.replace(`/login?mode=signin&redirect=${back}`);
     }
-  }, [mode, authChecking, isAuthenticated, router, resumeId]);
+  }, [mode, authChecking, isAuthenticated, router, resumeId, replaces]);
 
   useEffect(() => {
-    if (hydrated && items.length === 0 && mode !== "quote") {
+    if (isAuthenticated && hydrated && items.length === 0 && mode !== "quote") {
       if (mode === "buynow") {
         toastCtx.info(
           "Your Buy Now selection has expired. Please choose the product again.",
@@ -273,53 +241,7 @@ function Checkout({ mode, resumeId }) {
         router.replace("/cart");
       }
     }
-  }, [hydrated, items.length, mode, router, toastCtx]);
-
-  const [pay, setPay] = useState(null);
-  const [payOrderId, setPayOrderId] = useState(null);
-
-  // Opens the payment popup on this site; the payment is only called "paid" after the server confirms it.
-  const startPayment = async (orderId) => {
-    setPayOrderId(orderId);
-    setPay({ status: "opening" });
-    let paymentSessionId;
-    try {
-      ({ paymentSessionId } = await createPaymentSession(token, orderId));
-    } catch (sessionError) {
-      if (sessionError.response?.data?.paymentStatus === "paid") {
-        router.replace(`/my-orders/${orderId}?payment=return`);
-        return;
-      }
-      if (!sessionError.response || sessionError.response.status >= 500) {
-        setPay({ status: "pending" });
-        return;
-      }
-      setPay(null);
-      showToast(
-        sessionError.response?.data?.message ||
-          "Could not start payment right now. Your order is saved — you can pay from My Orders.",
-        "error",
-      );
-      router.push(`/my-orders/${orderId}`);
-      return;
-    }
-    try {
-      const final = await runPaymentFlow({
-        token,
-        orderId,
-        paymentSessionId,
-        onUpdate: setPay,
-      });
-      if (final === "paid") router.push(`/my-orders/${orderId}?payment=return`);
-    } catch {
-      setPay(null);
-      showToast(
-        "Could not open the payment page. Your order is saved — you can pay from My Orders.",
-        "error",
-      );
-      router.push(`/my-orders/${orderId}`);
-    }
-  };
+  }, [isAuthenticated, hydrated, items.length, mode, router, toastCtx]);
 
   const handlePlaceOrder = async () => {
     if (!allQuantitiesValid) {
@@ -341,6 +263,7 @@ function Checkout({ mode, resumeId }) {
     setPlacing(true);
     try {
       const payload = {
+        ...(replaces ? {replaces} : {}),
         buyerName: user?.name,
         buyerEmail: user?.email,
         buyerPhone: user?.phone || "",
@@ -371,26 +294,7 @@ function Checkout({ mode, resumeId }) {
         markBuyNowOrder(createdOrderId);
       }
 
-      // The server is the only authority on price (bulk discounts, price changes).
-      const serverTotal = Number(res.order.totalAmount);
-      const shownTotal =
-        quote && quote.totalAmount !== null
-          ? Number(quote.totalAmount)
-          : totalAmount;
-      if (
-        Number.isFinite(serverTotal) &&
-        Math.abs(serverTotal - shownTotal) > 0.5
-      ) {
-        const proceed = window.confirm(
-          `The final amount is ₹${serverTotal.toLocaleString("en-IN")} (checkout showed ₹${shownTotal.toLocaleString("en-IN")}) because prices, discounts or taxes were updated. Continue to payment?`,
-        );
-        if (!proceed) {
-          router.push(`/my-orders/${createdOrderId}`);
-          return;
-        }
-      }
-
-      await startPayment(createdOrderId);
+      router.replace("/my-orders/"+createdOrderId);
     } catch (err) {
       showToast(
         err.response?.data?.message || err.message || "Failed to place order.",
@@ -440,19 +344,6 @@ function Checkout({ mode, resumeId }) {
   }
   return (
     <main className="sw-page co-shell">
-      <PaymentModal
-        state={pay}
-        orderId={payOrderId}
-        onClose={() => {
-          if (payOrderId && ["pending", "cancelled"].includes(pay?.status)) {
-            router.replace(`/my-orders/${payOrderId}?payment=return`);
-            return;
-          }
-          setPay(null);
-          setPlacing(false);
-        }}
-        onRetry={() => startPayment(payOrderId)}
-      />
       <Toast
         isVisible={toast.isVisible}
         message={toast.message}
@@ -463,7 +354,7 @@ function Checkout({ mode, resumeId }) {
         <div className="co-head sw-page-enter">
           <p className="sw-eyebrow">Secure Checkout</p>
           <h1 className="sw-heading sw-heading--xl">
-            Review &amp; Place Order
+            Review &amp; Submit Order
           </h1>
           {mode === "buynow" && (
             <p className="co-note">
@@ -533,13 +424,13 @@ function Checkout({ mode, resumeId }) {
             {quote?.shipping?.enabled && !quote.shipping.requiresQuote && (
               <div className="co-summary__row">
                 <span>
-                  Shipping
+                  Estimated Shipping
                   {quote.shipping.estimatedDays
                     ? ` (${quote.shipping.estimatedDays})`
                     : ""}
                 </span>
                 <span>
-                  ₹{Number(quote.shipping.charge).toLocaleString("en-IN")}
+                  {quote.shipping.estimateUnavailable ? "Estimate unavailable" : "₹"+Number(quote.shipping.charge).toLocaleString("en-IN")}
                 </span>
               </div>
             )}
@@ -549,6 +440,8 @@ function Checkout({ mode, resumeId }) {
                   <span>Shipping</span>
                   <span>Contact for Shipping Quote</span>
                 </div>
+                {quote.shipping.estimate && <p>Estimated Shipping · {quote.shipping.estimate.currency} {quote.shipping.estimate.amount} based on weight. Final quote required.</p>}
+                {quote.shipping.estimateUnavailable && <p>Shipping estimate unavailable. Please request a quote.</p>}
                 <ShippingQuoteBox
                   token={token}
                   shipping={quote.shipping}
@@ -582,7 +475,7 @@ function Checkout({ mode, resumeId }) {
               </p>
             )}
             <div className="co-summary__total">
-              <span>{quote ? "Total payable" : "Total (excl. GST)"}</span>
+              <span>{quote ? (quote.shipping?.estimateUnavailable ? "Subtotal before shipping adjustment" : "Estimated total") : "Total (excl. GST)"}</span>
               <strong>
                 {quote && quote.totalAmount === null
                   ? "Pending shipping quote"
@@ -590,6 +483,14 @@ function Checkout({ mode, resumeId }) {
               </strong>
             </div>
 
+            <div className="my-3 space-y-2 text-sm leading-relaxed text-brand-coffee">
+              <p>Review the INR total and <a className="underline" href="/terms#shipping" target="_blank" rel="noopener noreferrer">shipping terms</a>. International orders require a fresh approved quote. Cashfree shows eligible payment methods.</p>
+              {replaces && <p>Submitting a replacement order. Check the revised items and quantities before submitting.</p>}
+              <p><strong>No payment now.</strong> An administrator will check availability and final shipping. Review the approved amount in My Orders before paying.</p>
+              <p> Before confirmation, request cancellation with a reason in My Orders. After confirmation, contact support. An admin must decide. Refunds are manual.</p>
+              <p>By placing this order you agree to the <a className="underline" href="/terms" target="_blank" rel="noopener noreferrer">terms</a>, including the <a className="underline" href="/terms#cancellation" target="_blank" rel="noopener noreferrer">cancellation</a> and <a className="underline" href="/terms#returns" target="_blank" rel="noopener noreferrer">refund policies</a>.</p>
+            </div>
+            <p className="my-3 text-xs leading-relaxed text-brand-coffee">We use these details to process and deliver your order. <a href="/privacy" className="underline" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
             <button
               type="button"
               onClick={handlePlaceOrder}
@@ -607,7 +508,7 @@ function Checkout({ mode, resumeId }) {
               className="sw-btn sw-btn--primary sw-btn--block co-summary__cta"
               style={{ minHeight: 52 }}
             >
-              {placing ? "Placing Order..." : "Place Order"}
+              {placing ? "Submitting…" : "Submit for admin review"}
             </button>
             {minError && (
               <p className="co-summary__hint" role="alert">

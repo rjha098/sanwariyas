@@ -1,26 +1,19 @@
 // FILE: client/src/components/product/DispatchBadge.js
-import { hasSets } from "@/lib/setRules";
+"use client";
+import { useProductVariant } from "./ProductVariantContext";
 
-// Shown only for products marked dispatch-eligible that actually have stock to dispatch.
-export const isDispatchEligible = (product) => {
-  if (
-    !product ||
-    product.dispatchEligible === false ||
-    product.isAvailable === false
-  )
-    return false;
-  if (hasSets(product)) {
-    return product.setConfigs.some((s) =>
-      s.colours.some((c) => c.availableSets > 0),
-    );
-  }
-  return typeof product.stock === "number" ? product.stock > 0 : true;
-};
-
-export default function DispatchBadge({ product, className = "" }) {
-  if (!isDispatchEligible(product)) return null;
+export const isDispatchEligible=p=>Boolean(p?.isAvailable && p.canOrder && p.dispatchEstimate);
+export default function DispatchBadge({product,className=""}){
+  const selected=useProductVariant();
+  const here=selected?.product?._id===product._id;
+  const current=here?selected.product:product;
+  const choice=here && current.setConfigs?.length;
+  const missing=!current.isAvailable || (choice && !selected.colourRow);
+  const ready=!missing && (choice?selected.colourRow.canOrder:current.canOrder);
   return (
-    <span className={`dispatch-badge ${className}`}>
+    <div className={"sw-readiness "+className}>
+      <span className={ready?"is-ready":""}>{missing?"Unavailable":ready?"In stock":"Out of stock"}</span>
+      {ready && isDispatchEligible(current) && <span className="dispatch-badge">
       <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
         <path
           d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.500 1.500 0 100-3 1.500 1.500 0 000 3zm10 0a1.500 1.500 0 100-3 1.500 1.500 0 000 3z"
@@ -30,7 +23,7 @@ export default function DispatchBadge({ product, className = "" }) {
           strokeLinejoin="round"
         />
       </svg>
-      Dispatch Within 24–48 Hours
-    </span>
+      Dispatch in {current.dispatchEstimate}</span>}
+    </div>
   );
 }

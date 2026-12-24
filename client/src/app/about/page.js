@@ -125,7 +125,7 @@ function WeaveTexture({ opacity = 0.03, size = 14 }) {
 function SectionHeader({ eyebrow, title, subtitle }) {
   return (
     <div className="text-center mb-10 md:mb-14">
-      <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
+      <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-rust font-bold mb-4">
         {eyebrow}
       </p>
       <h2
@@ -138,13 +138,13 @@ function SectionHeader({ eyebrow, title, subtitle }) {
         className="flex items-center justify-center gap-4 mb-8"
       >
         <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
-        <span className="text-brand-terracotta text-xl">✦</span>
+        <span className="text-brand-rust text-xl">✦</span>
         <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
       </div>
 
       {subtitle && (
         <p
-          className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-2xl mx-auto leading-relaxed font-medium`}
+          className={`${cormorant.className} italic text-lg md:text-xl text-brand-mud max-w-2xl mx-auto leading-relaxed font-medium`}
         >
           {subtitle}
         </p>
@@ -194,7 +194,7 @@ export default function AboutPage() {
             <h1
               className={`${cormorant.className} text-5xl md:text-7xl font-bold text-brand-rust leading-tight mb-8`}
             >
-              About <em className="italic text-brand-terracotta">SANWARIYAS</em>
+              About <em className="italic text-brand-rust">SANWARIYAS</em>
               <span className="sr-only">
                 {" "}
                 – Jaipur Ethnic Wear Manufacturer & Wholesale Kurti Supplier
@@ -206,21 +206,21 @@ export default function AboutPage() {
               className="flex items-center justify-center gap-6 mb-12"
             >
               <div className="h-[2px] w-24 bg-gradient-to-r from-transparent to-brand-terracotta" />
-              <span className="text-brand-terracotta text-2xl">✦</span>
+              <span className="text-brand-rust text-2xl">✦</span>
               <div className="h-[2px] w-24 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.65em] uppercase text-brand-terracotta font-extrabold mb-6">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.65em] uppercase text-brand-rust font-extrabold mb-6">
               Where It Started
             </p>
 
             <p
-              className={`${cormorant.className} italic text-xl md:text-2xl text-brand-tan max-w-3xl mx-auto mb-8 leading-relaxed font-medium`}
+              className={`${cormorant.className} italic text-xl md:text-2xl text-brand-mud max-w-3xl mx-auto mb-8 leading-relaxed font-medium`}
             >
               A Story Stitched with Tradition, Quality, and Trust.
             </p>
             <div
-              className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-4xl mx-auto mb-16 leading-relaxed font-medium space-y-6 text-center`}
+              className={`${cormorant.className} italic text-lg md:text-xl text-brand-mud max-w-4xl mx-auto mb-16 leading-relaxed font-medium space-y-6 text-center`}
             >
               <p>
                 Sanganer has always known how to make cloth speak. Long before
@@ -271,7 +271,7 @@ export default function AboutPage() {
             />
 
             <div
-              className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center mt-8`}
+              className={`${cormorant.className} italic text-lg md:text-xl text-brand-mud max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center mt-8`}
             >
               <p>
                 Every SANWARIYAS garment - whether a Kurti, Suit, Anarkali,
@@ -323,7 +323,7 @@ export default function AboutPage() {
                     >
                       {s.v}
                     </span>
-                    <span className="font-sans text-[9px] md:text-[10px] tracking-[0.3em] uppercase text-brand-tan font-bold">
+                    <span className="font-sans text-[9px] md:text-[10px] tracking-[0.3em] uppercase text-brand-mud font-bold">
                       {s.l}
                     </span>
                   </div>
@@ -409,7 +409,7 @@ export default function AboutPage() {
                         <div className="relative w-[14px] h-[14px] rounded-full bg-brand-terracotta ring-4 ring-brand-blush shadow-[0_0_15px_rgba(190,110,91,0.6)] transition-transform duration-500 group-hover:scale-150" />
                       </div>
                       <div className="leading-none">
-                        <span className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-terracotta font-bold block mb-1">
+                        <span className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-rust font-bold block mb-1">
                           Phase 0{i + 1}
                         </span>
 
@@ -435,7 +435,7 @@ export default function AboutPage() {
                       >
                         {item.title}
                       </h3>
-                      <div className="font-sans text-[13px] md:text-[14px] text-brand-tan leading-relaxed font-medium relative z-10">
+                      <div className="font-sans text-[13px] md:text-[14px] text-brand-mud leading-relaxed font-medium relative z-10">
                         {item.desc}
                       </div>
                     </div>
@@ -466,12 +466,12 @@ export default function AboutPage() {
           />
 
           <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 text-center">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-terracotta font-bold mb-6">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.7em] uppercase text-brand-rust font-bold mb-6">
               More Than a Manufacturer
             </p>
 
             <div
-              className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan leading-relaxed font-medium max-w-4xl mx-auto mb-12 space-y-6 text-center`}
+              className={`${cormorant.className} italic text-lg md:text-xl text-brand-mud leading-relaxed font-medium max-w-4xl mx-auto mb-12 space-y-6 text-center`}
             >
               <p>
                 Over the years, SANWARIYAS has grown from a small workshop in
@@ -489,7 +489,7 @@ export default function AboutPage() {
                 className={`${cormorant.className} not-italic text-4xl md:text-5xl lg:text-6xl font-bold text-brand-rust mb-8 leading-tight`}
               >
                 Built for Long-Term{" "}
-                <em className="italic text-brand-terracotta">Partnerships</em>
+                <em className="italic text-brand-rust">Partnerships</em>
               </h2>
 
               <p>
@@ -514,15 +514,13 @@ export default function AboutPage() {
               <Link
                 href="/contact"
                 title="Send a Wholesale Inquiry to Ethnic Wear Manufacturer"
-                aria-label="Send a wholesale inquiry to SANWARIYAS manufacturing support"
-                className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:-translate-y-1 shadow-[0_10px_30px_rgba(122,61,42,0.18)] hover:shadow-[0_15px_40px_rgba(122,61,42,0.28)] bg-gradient-to-r from-brand-terracotta to-brand-tan text-brand-blush font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
+                className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:-translate-y-1 shadow-[0_10px_30px_rgba(122,61,42,0.18)] hover:shadow-[0_15px_40px_rgba(122,61,42,0.28)] bg-gradient-to-r from-brand-rust to-brand-mud text-brand-blush font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
               >
                 Send an Inquiry <span aria-hidden="true">→</span>
               </Link>
               <Link
                 href="/lookbook"
                 title="View Wholesale Ethnic Wear Lookbook"
-                aria-label="View SANWARIYAS B2B wholesale lookbook"
                 className="inline-flex items-center gap-3 rounded-xl font-extrabold transition-all duration-300 hover:bg-white/80 bg-white/50 backdrop-blur-sm text-brand-rust border-2 border-brand-terracotta/40 hover:border-brand-terracotta/80 font-sans text-[10px] md:text-xs tracking-[0.3em] uppercase py-4 px-8"
               >
                 View Lookbook <span aria-hidden="true">↗</span>

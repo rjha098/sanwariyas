@@ -21,9 +21,9 @@ const lbl =
 const btn =
   "w-full bg-brand-coffee text-brand-cream py-3 font-sans text-xs tracking-[0.3em] uppercase hover:bg-brand-african transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
 
-const Err = ({ message }) =>
+const Err = ({ message, id }) =>
   message ? (
-    <p className="mt-1 font-sans text-[11px] text-red-700" role="alert">
+    <p id={id} className="mt-1 font-sans text-[11px] text-red-700" role="alert">
       {message}
     </p>
   ) : null;
@@ -137,8 +137,9 @@ export default function GoogleProfileForm({
       </div>
 
       <div>
-        <label className={lbl}>Country *</label>
+        <label htmlFor="google-country" className={lbl}>Country *</label>
         <CountrySelect
+          errorId="google-country-err"
           id="google-country"
           value={country}
           onChange={(v) => {
@@ -149,9 +150,10 @@ export default function GoogleProfileForm({
           className={inp}
           placeholder="Select country"
         />
-        <Err message={errors.country} />
+        <Err id="google-country-err" message={errors.country} />
       </div>
 
+      <p className="my-3 text-xs leading-relaxed text-brand-coffee">We use these details to complete your account. <a href="/privacy" className="underline" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
       <button type="submit" disabled={submitting} className={btn}>
         {submitting ? "Creating account..." : "Create Account"}
       </button>

@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // server/services/paidStockReturn.js
 // Paid cancellation with unjournaled holds, including a verified piece sale.
 import { createHash } from "node:crypto";
@@ -64,7 +65,7 @@ function lineFor(row, item, cycle, setTarget) {
 // Recover the original versions and balances by subtracting only a verified
 // prefix of this cancellation. A missing movement cannot authorize a repeat.
 export async function planPaidReturn(row, fresh, closing, readProduct, setTarget) {
-  check(oid(row?._id) && oid(row.userId) && /^ORD-\d+$/.test(row.orderNumber) &&
+  check(oid(row?._id) && oid(row.userId) && isOrderNumber(row.orderNumber) &&
     row.status === "cancelled" && row.paymentStatus === "paid" && date(row.paidAt) &&
     row.stockDeducted === true && row.stockRestored === false && row.refundRequired === true &&
     Array.isArray(row.items) &&

@@ -13,41 +13,10 @@ const fail = (message, statusCode = 400) => {
 };
 
 // Current availability of a product, for display only (orders re-check stock on the server).
-export const availabilityOf = (product) => {
-  if (product.isAvailable === false)
-    return { status: "unavailable", label: "Currently unavailable" };
-  if (hasSetConfigs(product)) {
-    const sets = product.setConfigs.reduce((n, s) => n + totalSetsOf(s), 0);
-    const status = stockStatus(sets, product.lowStockSets);
-    return {
-      status,
-      sets,
-      label:
-        status === "out"
-          ? "Out of stock"
-          : status === "low"
-            ? "Low stock"
-            : "In stock",
-    };
-  }
-  if (typeof product.stock === "number") {
-    const status =
-      product.stock <= 0
-        ? "out"
-        : product.stock <= (product.lowStockThreshold ?? 5)
-          ? "low"
-          : "in";
-    return {
-      status,
-      label:
-        status === "out"
-          ? "Out of stock"
-          : status === "low"
-            ? "Low stock"
-            : "In stock",
-    };
-  }
-  return { status: "in", label: "In stock" };
+export const availabilityOf = product => {
+  if(product.isAvailable!==true)return {status:"unavailable",label:"Currently unavailable"};
+  const ready=hasSetConfigs(product)?product.setConfigs.some(s=>s.colours.some(c=>Number.isSafeInteger(c.availableSets) && c.availableSets>0)):product.stock==null || (Number.isSafeInteger(product.stock) && product.stock>=5);
+  return ready?{status:"in",label:"In stock"}:{status:"out",label:"Out of stock"};
 };
 
 export const listWishlist = async (userId) => {
@@ -69,7 +38,7 @@ export const listWishlist = async (userId) => {
       name: p.name,
       slug: p.slug,
       image: p.image || p.images?.[0] || "",
-      price: p.price,
+      ...(p.isAvailable ? { price: p.price } : {}),
       category: p.category || "",
       availability: availabilityOf(p),
       addedAt: entry.addedAt,

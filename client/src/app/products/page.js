@@ -3,7 +3,7 @@
 
 "use client";
 
-import { Suspense, useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 // import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -14,257 +14,114 @@ import { redirect } from "next/navigation";
 import { SHOP_ENABLED } from "@/lib/shopConfig";
 import "./shop-catalog.css";
 
-const FABRICS = ["Cotton", "Georgette", "Silk", "Rayon", "Mixed"];
+function ProductsContent(){
+  const params=useSearchParams();
+  const [options,setOptions]=useState({});
+  useEffect(()=>{
+    let active=true;
+    fetchProductCategories().then(data=>{
+      if(active)setOptions(data || {});
+    }).catch(()=>{if(active)setOptions({failed:true})});
+    return ()=>{active=false};
+  },[]);
+  return <Listing key={params.toString()} params={params} options={options}/>;
+}
 
-function ProductsContent() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [pagination, setPagination] = useState({});
-  const [loading, setLoading] = useState(true);
-
-  const [activeCategory, setActiveCategory] = useState(
-    searchParams.get("category") || "",
-  );
-  const [activeFabric, setActiveFabric] = useState(
-    searchParams.get("fabric") || "",
-  );
-  // Uses the existing `search` query parameter of GET /products.
-  const [activeSearch, setActiveSearch] = useState(
-    searchParams.get("search") || "",
-  );
-  const [searchInput, setSearchInput] = useState(
-    searchParams.get("search") || "",
-  );
-  const [page, setPage] = useState(1);
-
-  const loadCategories = useCallback(async () => {
-    try {
-      const data = await fetchProductCategories();
-      setCategories(data.categories || []);
-    } catch {}
-  }, []);
-
-  const loadProducts = useCallback(async (cat, fab, pg, q) => {
-    setLoading(true);
-    try {
-      const data = await fetchProducts({
-        category: cat || undefined,
-        fabric: fab || undefined,
-        search: q || undefined,
-        page: pg,
-        limit: 12,
-      });
-      setProducts(data.products || []);
-      setPagination(data.pagination || {});
-    } catch {
-      setProducts([]);
-    } finally {
-      setLoading(false);
+function Listing({params,options}){
+  const router=useRouter();
+  const category=(params.get("category")||"").slice(0,100);
+  const fabric=(params.get("fabric")||"").slice(0,100);
+  const search=(params.get("search")||"").slice(0,80).trim();
+  const page=Math.max(1,Math.min(83334,parseInt(params.get("page"),10)||1));
+  const categories=options.categories||[], fabrics=options.fabrics||[];
+  const [draft,setDraft]=useState(search);
+  const [result,setResult]=useState(null);
+  const [retry,setRetry]=useState(0);
+  const [hits,setHits]=useState([]);
+  const [active,setActive]=useState(-1);
+  const [open,setOpen]=useState(false);
+  const box=useRef(null);
+  const term=draft.trim();
+  const loading=!result;
+  const products=result?.products||[];
+  const pagination=result?.pagination||{total:0,pages:0};
+  const pageNumbers=[page-2,page-1,page,page+1,page+2].filter(p=>p>1&&p<pagination.pages);
+  const change=patch=>{
+    const values={category,fabric,search:term,page:1,...patch};
+    const q=new URLSearchParams();
+    for(const [key,value] of Object.entries(values)){
+      if(value && !(key==="page" && value===1))q.set(key,value);
     }
-  }, []);
-
-  useEffect(() => {
-    loadCategories();
-  }, [loadCategories]);
-
-  useEffect(() => {
-    const cat = searchParams.get("category") || "";
-    const fab = searchParams.get("fabric") || "";
-    const q = searchParams.get("search") || "";
-    setActiveCategory(cat);
-    setActiveFabric(fab);
-    setActiveSearch(q);
-    setSearchInput(q);
-    setPage(1);
-    loadProducts(cat, fab, 1, q);
-  }, [searchParams, loadProducts]);
-
-  const updateFilters = (cat, fab, q = activeSearch) => {
-    const params = new URLSearchParams();
-    if (cat) params.set("category", cat);
-    if (fab) params.set("fabric", fab);
-    if (q) params.set("search", q);
-    router.push("/products?" + params.toString());
+    setOpen(false);
+    router.push("/products"+(q.size?"?"+q:""));
   };
-
-  const handleCategoryChange = (cat) => updateFilters(cat, activeFabric);
-  const handleFabricChange = (fab) => updateFilters(activeCategory, fab);
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    updateFilters(activeCategory, activeFabric, searchInput.trim());
-  };
-  const handleSearchClear = () => {
-    setSearchInput("");
-    updateFilters(activeCategory, activeFabric, "");
-  };
-
-  const handlePageChange = (newPage) => {
-    setPage(newPage);
-    loadProducts(activeCategory, activeFabric, newPage, activeSearch);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const hasFilters = Boolean(activeCategory || activeFabric || activeSearch);
-
+  const reset=()=>{setDraft("");change({category:"",fabric:"",search:""})};
+  useEffect(()=>{
+    const controller=new AbortController();
+    const {signal}=controller;
+    fetchProducts({category,fabric,search,page,limit:12},signal)
+      .then(data=>{if(!signal.aborted)setResult(data)})
+      .catch(()=>{if(!signal.aborted)setResult({failed:true})});
+    return ()=>controller.abort();
+  },[category,fabric,search,page,retry]);
+  useEffect(()=>{
+    if(!open || term.length<2)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    const id=setTimeout(()=>{
+      fetchProducts({category,fabric,search:term,limit:5},signal)
+        .then(data=>{if(!signal.aborted)setHits(data.products||[])})
+        .catch(()=>{if(!signal.aborted)setHits([])});
+    },280);
+    return ()=>{clearTimeout(id);controller.abort()};
+  },[category,fabric,term,open]);
+  const show=open && hits.length>0;
+  const choose=p=>router.push("/products/"+encodeURIComponent(p.slug));
+  const update=value=>{setDraft(value);setOpen(true);setHits([]);setActive(-1)};
   return (
     <>
-      <div className="sw-page sw-page-enter pt-[72px] md:pt-[80px]">
-        <header className="sw-hero">
-          <div className="sw-container">
-            <p className="sw-eyebrow">Wholesale Export Catalogue</p>
-
-            {/*  SEO FIX: Enhanced B2B intent on fallback H1 */}
-            <h1 className="sw-heading sw-hero__title">
-              {activeCategory
-                ? `Wholesale ${activeCategory}`
-                : "Wholesale Ethnic Wear Manufacturer Catalog"}
-            </h1>
-
-            {pagination.total > 0 && (
-              <p aria-live="polite" className="sw-hero__count">
-                {pagination.total} wholesale export lots available
-              </p>
-            )}
-            <hr className="sw-rule sw-hero__rule" />
-          </div>
-        </header>
-
+      <div className="sw-page sw-page-enter">
         <main id="main-content" className="min-h-screen">
           <div className="sw-container pb-16">
-            {/* Search + filters */}
-            <div className="sw-toolbar">
-              <form
-                role="search"
-                aria-label="Search wholesale products"
-                onSubmit={handleSearchSubmit}
-                className="sw-search"
-              >
-                <svg
-                  className="sw-search__icon"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M20 20l-3.5-3.5" />
-                </svg>
-                <input
-                  type="search"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search by name or category"
-                  aria-label="Search wholesale products"
-                  maxLength={80}
-                  className="sw-input"
-                />
-                <button type="submit" className="sw-btn sw-btn--primary">
-                  Search
-                </button>
-              </form>
-
-              {/* Categories */}
-              <nav
-                aria-label="Wholesale Product Categories"
-                role="group"
-                className="sw-chiprow"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleCategoryChange("")}
-                  aria-pressed={!activeCategory}
-                  title="View All Wholesale Ethnic Wear"
-                  className={`sw-chip ${!activeCategory ? "is-active" : ""}`}
-                >
-                  All Categories
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    type="button"
-                    key={cat}
-                    onClick={() => handleCategoryChange(cat)}
-                    aria-pressed={activeCategory === cat}
-                    title={`Filter by Wholesale ${cat}`}
-                    className={`sw-chip ${activeCategory === cat ? "is-active" : ""}`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </nav>
-
-              {/* Fabrics */}
-              <nav
-                aria-label="Wholesale Fabric Filters"
-                role="group"
-                className="sw-chiprow"
-              >
-                <span className="sw-filter-label">Filter by Fabric:</span>
-                <button
-                  type="button"
-                  onClick={() => handleFabricChange("")}
-                  aria-pressed={!activeFabric}
-                  title="Any Fabric"
-                  className={`sw-chip sw-chip--sm ${!activeFabric ? "is-active" : ""}`}
-                >
-                  Any
-                </button>
-                {FABRICS.map((fab) => (
-                  <button
-                    type="button"
-                    key={fab}
-                    onClick={() => handleFabricChange(fab)}
-                    aria-pressed={activeFabric === fab}
-                    title={`Filter wholesale products by ${fab} fabric`}
-                    className={`sw-chip sw-chip--sm ${activeFabric === fab ? "is-active" : ""}`}
-                  >
-                    {fab}
-                  </button>
-                ))}
-              </nav>
-
-              {hasFilters && (
-                <div className="sw-active-filters">
-                  <span>Showing results for</span>
-                  {activeSearch && (
-                    <button
-                      type="button"
-                      onClick={handleSearchClear}
-                      className="sw-badge"
-                      aria-label={`Remove search filter ${activeSearch}`}
-                    >
-                      “{activeSearch}” ✕
-                    </button>
-                  )}
-                  {activeCategory && (
-                    <button
-                      type="button"
-                      onClick={() => handleCategoryChange("")}
-                      className="sw-badge"
-                      aria-label={`Remove category filter ${activeCategory}`}
-                    >
-                      {activeCategory} ✕
-                    </button>
-                  )}
-                  {activeFabric && (
-                    <button
-                      type="button"
-                      onClick={() => handleFabricChange("")}
-                      className="sw-badge"
-                      aria-label={`Remove fabric filter ${activeFabric}`}
-                    >
-                      {activeFabric} ✕
-                    </button>
-                  )}
+            <header className="sw-catalog">
+              <h1>Shop the collection</h1>
+              <form role="search" onSubmit={e=>{
+                e.preventDefault();
+                if(show&&hits[active])choose(hits[active]);else change({});
+              }}>
+                <div className="sw-query" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false)}}>
+                  <input type="search" maxLength={80} value={draft} ref={box} role="combobox" aria-label="Search products by name, SKU, colour or fabric" placeholder="Name, SKU, colour or fabric"
+                    aria-expanded={show} aria-controls="sw-results" aria-autocomplete="list" autoComplete="off"
+                    aria-activedescendant={show && active>=0 ? "sw-hit-"+active:undefined}
+                    onChange={e=>update(e.target.value)}
+                    onFocus={()=>setOpen(true)}
+                    onKeyDown={e=>{
+                      if(e.key==="Escape"){e.preventDefault();setOpen(false);setActive(-1)}
+                      if(show && ["ArrowDown","ArrowUp"].includes(e.key)){
+                        e.preventDefault();
+                        setActive(n=>e.key==="ArrowDown"?(n+1)%hits.length:n<=0?hits.length-1:n-1);
+                      }
+                    }}/>
+                  <ul id="sw-results" hidden={!show} role="listbox" aria-label="Matching products">
+                    {hits.map((p,i)=><li key={p._id} role="option" id={"sw-hit-"+i}
+                      aria-selected={i===active} onMouseDown={e=>e.preventDefault()}
+                      onClick={()=>choose(p)}>{p.name} <small>{p.sku}</small></li>)}
+                  </ul>
                 </div>
-              )}
-            </div>
+                <button type="submit">Search</button>
+                {[["category",category,categories],["fabric",fabric,fabrics]].map(([key,value,values])=>
+                  <select key={key} aria-label={key==="category"?"Category":"Fabric"} value={value} onChange={e=>change({[key]:e.target.value})}>
+                    <option value="">{key==="category"?"All categories":"All fabrics"}</option>
+                    {[...new Set([...values,value])].filter(Boolean).map(v=><option key={v} value={v}>{v}</option>)}
+                  </select>)}
+              </form>
+              {options.failed && <p role="status">Filters could not load. Search is still available.</p>}
+              <div className="sw-active">
+                {Object.entries({category,fabric,search}).map(([k,v])=>v&&<button type="button" key={k} aria-label={"Remove "+k+" "+v} onClick={()=>{if(k==="search")update("");change({[k]:""})}}>{v} ×</button>)}
+                {(category||fabric||draft||search)&&<button type="button" onClick={reset}>Clear all</button>}
+                <span role="status">{loading?"Loading…":result.failed?"":pagination.total+" "+(pagination.total===1?"product":"products")}</span>
+              </div>
+            </header>
 
             {/* Product Grid */}
             <section
@@ -274,7 +131,7 @@ function ProductsContent() {
             >
               {loading ? (
                 <ProductGridSkeleton count={12} />
-              ) : products.length === 0 ? (
+              ) : result.failed ? (<div role="alert" className="sw-empty">Products could not load. <button type="button" onClick={()=>{setResult(null);setRetry(n=>n+1)}}>Try again</button></div>) : products.length === 0 ? (
                 <div role="status" className="sw-empty sw-fade-in">
                   <div className="sw-empty__icon" aria-hidden="true">
                     <svg
@@ -299,7 +156,7 @@ function ProductsContent() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => updateFilters("", "", "")}
+                    onClick={reset}
                     aria-label="Clear all product filters"
                     title="Clear Filters"
                     className="sw-btn sw-btn--outline"
@@ -322,12 +179,12 @@ function ProductsContent() {
                 aria-label="Wholesale Catalog Pagination"
                 className="sw-pager"
               >
-                {Array.from({ length: pagination.pages }, (_, i) => i + 1).map(
+                {[...new Set([1,...pageNumbers,pagination.pages])].map(
                   (pg) => (
                     <button
                       type="button"
                       key={pg}
-                      onClick={() => handlePageChange(pg)}
+                      onClick={() => change({search,page:pg})}
                       aria-current={pg === page ? "page" : undefined}
                       aria-label={`Go to wholesale catalog page ${pg}`}
                       title={`Page ${pg}`}

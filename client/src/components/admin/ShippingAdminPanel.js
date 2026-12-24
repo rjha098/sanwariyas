@@ -78,7 +78,7 @@ function SettingsTab({ token, notify }) {
           />
         </label>
         <label>
-          Domestic weight display increment (kg). Indian charges use pieces.
+          Default display increment (kg). Set charge increments per destination.
           <input
             value={form.slabKg}
             inputMode="decimal"
@@ -109,6 +109,7 @@ function SettingsTab({ token, notify }) {
 function RateRow({ token, rate, notify, onSaved }) {
   const intl = rate.scope === "international";
   const original = {
+    byWeight: !intl && rate.mode === "rate" && rate.perPieceCharge === 0 && rate.incrementKg > 0 && rate.currency === "INR",
     currency: rate.currency || "",
     perKgCharge: rate.incrementKg ? String(rate.perKgCharge) : "",
     incrementKg: String(rate.incrementKg ?? ""),
@@ -126,7 +127,7 @@ function RateRow({ token, rate, notify, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
   const dirty =
-    (intl && Object.keys(original).some(k => v[k] !== original[k])) ||
+    Object.keys(original).some(k => v[k] !== original[k]) ||
     v.mode !== rate.mode ||
     v.active !== rate.active ||
     v.perPieceCharge !== String(rate.perPieceCharge ?? "") ||
@@ -142,6 +143,8 @@ function RateRow({ token, rate, notify, onSaved }) {
           perKgCharge: v.perKgCharge,
           incrementKg: v.incrementKg,
           volumetricDivisor: v.volumetricDivisor,
+        } : v.byWeight && v.mode === "rate" ? {
+          byWeight:true, perKgCharge:v.perKgCharge, incrementKg:v.incrementKg
         } : { perPieceCharge: Number(v.perPieceCharge) }),
         estimatedDays: v.estimatedDays,
       });
@@ -163,11 +166,12 @@ function RateRow({ token, rate, notify, onSaved }) {
       </td>
       <td data-label="Mode">
         {intl ? "Quote" : <select
-          value={v.mode}
-          onChange={(e) => set({ mode: e.target.value })}
+          value={v.byWeight ? "weight" : v.mode}
+          onChange={(e) => set({ mode: e.target.value === "weight" ? "rate" : e.target.value, byWeight: e.target.value === "weight" })}
           aria-label={`Mode for ${rate.name}`}
         >
-          <option value="rate">Fixed rate</option>
+          <option value="rate">Per piece</option>
+          <option value="weight">Per kg · INR</option>
           <option value="quote">Manual quote</option>
         </select>}
       </td>
@@ -180,14 +184,14 @@ function RateRow({ token, rate, notify, onSaved }) {
         />
       </td>
 
-      <td data-label={intl ? "Parcel rate" : "Per Piece ₹"}>
-        {intl ? <div style={{display:"grid",gap:"0.5rem",minWidth:"9rem"}}>
+      <td data-label={intl || v.byWeight ? "Parcel rate" : "Per Piece ₹"}>
+        {intl || v.byWeight ? <div style={{display:"grid",gap:"0.5rem",minWidth:"9rem"}}>
           {Object.entries({
             currency: "Currency code",
             perKgCharge: "Rate per kg",
             incrementKg: "Round up to (kg)",
             volumetricDivisor: "Divisor (cm³/kg, optional)",
-          }).map(([field, title]) => (
+          }).filter(([field]) => intl || ["incrementKg","perKgCharge"].includes(field)).map(([field, title]) => (
             <label key={field} style={{display:"grid", gap:3}}>
               {title}
               <input aria-label={title + " for " + rate.name}
@@ -262,9 +266,7 @@ function RatesTab({ token, scope, notify }) {
         />
       </div>
       <p className="ci-note">
-        Only rows that are <strong>Live</strong> and set to{" "}
-        <strong>Fixed rate</strong> charge customers. Everything else shows
-        “Contact for Shipping Quote”. Charge = total pieces × per-piece rate.
+        Live Indian rates estimate shipping by piece or by rounded weight. International destinations require a fresh quote. Confirm final shipping before payment.
       </p>
       <div className="ci-tablewrap">
         <table className="ci-table sa-table">
@@ -274,7 +276,7 @@ function RatesTab({ token, scope, notify }) {
               <th>Mode</th>
               <th>Live</th>
 
-              <th>{scope === "international" ? "Parcel rate" : "Per Piece ₹"}</th>
+              <th>{scope === "international" ? "Parcel rate" : "Rate (₹)"}</th>
 
               <th>Delivery</th>
               <th />

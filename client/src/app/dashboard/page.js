@@ -4,6 +4,7 @@
 import { formatPhone } from "@/utils/formatPhone";
 
 import {
+  Suspense,
   useState,
   useEffect,
   useCallback,
@@ -12,7 +13,7 @@ import {
 } from "react";
 
 import { useAuth } from "@/hooks/useAuth";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import api, {
   deleteNotificationByInquiry,
   createPaymentSession,
@@ -257,7 +258,7 @@ function InquiryCard({ inquiry, onReply, onSelect, isSelected }) {
               Latest reply
             </p>
             <p className="font-sans text-xs text-brand-african line-clamp-2 italic">
-              "{lastReply.message}"
+              &quot;{lastReply.message}&quot;
             </p>
           </div>
         )}
@@ -300,21 +301,12 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
     ...(inquiry.replies || []),
   ].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
-  //  TASK 1: useLayoutEffect — robust scroll, fires after DOM paint, no setTimeout
+  const inquiryId = inquiry._id;
+  const unread = !inquiry.isViewedByUser;
   useLayoutEffect(() => {
-    if (chatContainerRef.current) {
-      chatContainerRef.current.scrollTop =
-        chatContainerRef.current.scrollHeight;
-    }
-  }, [allMessages.length]);
-
-  //  TASK 1: Scroll on inquiry switch (when user clicks a different inquiry card)
-  useLayoutEffect(() => {
-    if (inquiry && chatContainerRef.current) {
-      chatContainerRef.current.scrollTop =
-        chatContainerRef.current.scrollHeight;
-    }
-  }, [inquiry?._id]);
+    const box = chatContainerRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [inquiryId, allMessages.length]);
 
   const handleSend = async () => {
     if (!replyMsg.trim()) return;
@@ -335,19 +327,22 @@ function InquiryDetail({ inquiry, token, onClose, onRefresh }) {
   };
 
   useEffect(() => {
-    if (inquiry && !inquiry.isViewedByUser) {
-      api
-        .patch(
-          `/inquiry/${inquiry._id}/viewed`,
-          {},
-          { headers: { Authorization: `Bearer ${token}` } },
-        )
-        .catch(() => {});
-      deleteNotificationByInquiry(token, inquiry._id)
-        .then(() => onRefresh())
-        .catch(() => {});
-    }
-  }, [inquiry?._id, token]);
+    if (!token || !inquiryId || !unread) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        await api.patch("/inquiry/" + inquiryId + "/viewed", {}, {
+          headers: { Authorization: "Bearer " + token },
+        });
+        if (!active) return;
+        await deleteNotificationByInquiry(token, inquiryId).catch(() => {});
+        if (active) onRefresh();
+      } catch {
+        // Leave unread on failure. Reopening the conversation retries.
+      }
+    }, 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [inquiryId, unread, token, onRefresh]);
 
   return (
     <div className="bg-white rounded-xl border border-brand-lightgold/60 flex flex-col h-[550px] max-h-[75vh]">
@@ -568,10 +563,21 @@ function PaymentBadge({ paymentStatus }) {
 
 // ── Main Dashboard ────────────────────────────────────────────────────────────
 export default function UserDashboard() {
+  return <Suspense fallback={null}><DashboardRoute /></Suspense>;
+}
+
+function DashboardRoute() {
+  const { user } = useAuth();
+  const tab = useSearchParams().get("tab");
+  const initial = ["orders", "profile", "wishlist"].includes(tab) ? tab : "inquiries";
+  return <Dashboard key={JSON.stringify([user?.id || user?._id || user?.email, initial])} initial={initial} />;
+}
+
+function Dashboard({ initial }) {
   const { token, user, isAuthenticated, authChecking, logout } = useAuth();
   const router = useRouter();
 
-  const [activeTab, setActiveTab] = useState("inquiries"); // Temporary default tab  is  the  inquiries
+  const [activeTab, setActiveTab] = useState(initial);
 
   const [inquiries, setInquiries] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -597,10 +603,7 @@ export default function UserDashboard() {
     country: "",
   });
 
-  // ── Delete Account States ──
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const showToast = (message, type = "success") =>
     setToast({ isVisible: true, message, type });
@@ -610,23 +613,29 @@ export default function UserDashboard() {
     if (!authChecking && !isAuthenticated) router.replace("/login");
   }, [authChecking, isAuthenticated, router]);
 
+  const ordersRequest = useRef(null);
   const loadOrders = useCallback(async () => {
     if (!token) return;
+    ordersRequest.current?.abort();
+    const request = new AbortController();
+    ordersRequest.current = request;
     setOrdersLoading(true);
     setOrdersError("");
     try {
       const res = await api.get("/orders/my-orders", {
+        signal: request.signal,
         headers: { Authorization: `Bearer ${token}` },
       });
-      setOrders(res.data.orders || []);
+      if (!request.signal.aborted) setOrders(res.data.orders || []);
     } catch (err) {
+      if (request.signal.aborted) return;
       // Show the failure (and a Retry button) instead of a misleading "No orders yet".
       setOrdersError(
         err.response?.data?.message ||
           "Could not load your orders. Please try again.",
       );
     } finally {
-      setOrdersLoading(false);
+      if (!request.signal.aborted) setOrdersLoading(false);
     }
   }, [token]);
 
@@ -665,78 +674,61 @@ export default function UserDashboard() {
     }
   };
 
-  const loadInquiries = useCallback(async () => {
+  const inquiryRequest = useRef(null);
+  const loadInquiries = useCallback(async (silent = true) => {
     if (!token) return;
-    setLoading(true);
+    inquiryRequest.current?.abort();
+    const request = new AbortController();
+    inquiryRequest.current = request;
+    if (!silent) setLoading(true);
     try {
       const res = await api.get("/inquiry/my-inquiries", {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: "Bearer " + token },
+        signal: request.signal,
       });
-      setInquiries(res.data.inquiries || []);
-    } catch (err) {
-      showToast("Failed to load inquiries.", "error");
+      if (request.signal.aborted) return;
+      const rows = res.data.inquiries || [];
+      setInquiries(rows);
+      setSelectedInquiry(prev => prev && (rows.find(i => i._id === prev._id) || null));
+    } catch {
+      if (!silent && !request.signal.aborted) showToast("Failed to load inquiries.", "error");
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, [token]);
 
-  const silentRefreshInquiries = useCallback(async () => {
-    if (!token) return;
-    try {
-      const res = await api.get("/inquiry/my-inquiries", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setInquiries(res.data.inquiries || []);
-
-      setSelectedInquiry((prev) => {
-        if (!prev) return null;
-        const fresh = (res.data.inquiries || []).find(
-          (i) => i._id === prev._id,
-        );
-        return fresh || prev;
-      });
-    } catch (err) {}
-  }, [token]);
-
-  // Open the tab named in the URL (e.g. /dashboard?tab=orders from the menu link).
+  // Orders are only displayed on this tab. Never start two initial reads.
   useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
-    if (
-      tab === "orders" ||
-      tab === "profile" ||
-      tab === "inquiries" ||
-      tab === "wishlist"
-    ) {
-      setActiveTab(tab);
-    }
-  }, []);
-
-  // Always show fresh order/payment status when the Orders tab is opened.
-  useEffect(() => {
-    if (activeTab === "orders" && token) loadOrders();
+    if (!token || activeTab !== "orders") return;
+    const timer = setTimeout(loadOrders, 0);
+    return () => {
+      clearTimeout(timer);
+      ordersRequest.current?.abort();
+    };
   }, [activeTab, token, loadOrders]);
 
   useEffect(() => {
-    if (token) {
-      loadInquiries();
-      loadOrders();
-
-      // NEW: Listen to global sync
-      window.addEventListener("global_60s_sync", silentRefreshInquiries);
-
-      return () =>
-        window.removeEventListener("global_60s_sync", silentRefreshInquiries);
-    }
-  }, [token, loadInquiries, silentRefreshInquiries]);
+    if (!token) return;
+    const initial = setTimeout(() => loadInquiries(false), 0);
+    const sync = () => loadInquiries();
+    window.addEventListener("global_60s_sync", sync);
+    return () => {
+      clearTimeout(initial);
+      inquiryRequest.current?.abort();
+      window.removeEventListener("global_60s_sync", sync);
+    };
+  }, [token, loadInquiries]);
 
   // Fetch Profile Data from DB
-  const fetchProfile = useCallback(async () => {
+  const fetchProfile = useCallback(async (signal) => {
     if (!token) return;
     setProfileLoading(true);
     try {
       const res = await api.get("/auth/me", {
+        signal,
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (signal?.aborted) return;
       const userData = res.data.user || res.data.data || res.data;
       setProfileData({
         name: userData.name || user?.name || "",
@@ -745,7 +737,7 @@ export default function UserDashboard() {
         country: userData.country || "",
       });
     } catch (err) {
-      // console.error("Failed to fetch profile details", err);
+      if (signal?.aborted) return;
 
       setProfileData({
         name: user?.name || "",
@@ -754,14 +746,15 @@ export default function UserDashboard() {
         country: user?.country || "",
       });
     } finally {
-      setProfileLoading(false);
+      if (!signal?.aborted) setProfileLoading(false);
     }
   }, [token, user]);
 
   useEffect(() => {
-    if (activeTab === "profile" && token) {
-      fetchProfile();
-    }
+    if (activeTab !== "profile" || !token) return;
+    const request = new AbortController();
+    const timer = setTimeout(() => fetchProfile(request.signal), 0);
+    return () => { clearTimeout(timer); request.abort(); };
   }, [activeTab, token, fetchProfile]);
 
   // Update Profile Data
@@ -799,31 +792,6 @@ export default function UserDashboard() {
     setShowLogoutConfirm(false);
     logout();
     router.replace("/login");
-  };
-
-  //  Account Deletion Function
-  const handleDeleteAccount = async () => {
-    setIsDeleting(true);
-    try {
-      const res = await api.delete("/auth/delete-account", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      showToast(res.data.message || "Account deleted successfully.", "success");
-      setShowDeleteModal(false);
-
-      // Auto logout and redirect after successful deletion
-      setTimeout(() => {
-        logout();
-        router.replace("/");
-      }, 2000);
-    } catch (err) {
-      showToast(
-        err.response?.data?.message || "Failed to delete account.",
-        "error",
-      );
-      setIsDeleting(false);
-      setShowDeleteModal(false);
-    }
   };
 
   const unreadCount = inquiries.filter(
@@ -881,38 +849,6 @@ export default function UserDashboard() {
         type={toast.type}
         onClose={hideToast}
       />
-
-      {/*  DELETION CONFIRMATION MODAL */}
-      {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-african/55 backdrop-blur-sm p-4 sw-fade-in">
-          <div className="sw-modal border border-brand-lightgold p-6 max-w-md w-full">
-            <h3 className="font-display text-xl text-red-600 mb-2">
-              Delete Account?
-            </h3>
-            <p className="font-sans text-sm text-brand-coffee mb-6 leading-relaxed">
-              Are you completely sure? This action is permanent. All your
-              personal data and wholesale inquiries will be deleted and cannot
-              be recovered.
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => setShowDeleteModal(false)}
-                disabled={isDeleting}
-                className="px-5 py-2 font-sans text-xs tracking-widest uppercase text-brand-african border border-brand-lightgold rounded-lg hover:bg-brand-cream transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDeleteAccount}
-                disabled={isDeleting}
-                className="px-5 py-2 font-sans text-xs tracking-widest uppercase bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
-              >
-                {isDeleting ? "Deleting..." : "Yes, Delete Permanently"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <div className="sw-page min-h-screen">
         {/* Top bar */}
@@ -1143,7 +1079,7 @@ export default function UserDashboard() {
                       No orders yet.
                     </h3>
                     <p className="font-sans text-sm text-brand-coffee/60 mb-6">
-                      You haven't placed any wholesale orders yet.
+                      You haven&apos;t placed any wholesale orders yet.
                     </p>
                     <button
                       onClick={() => router.push("/products")}
@@ -1303,23 +1239,11 @@ export default function UserDashboard() {
                     {selectedInquiry && (
                       <div className="sticky top-24">
                         <InquiryDetail
+                          key={selectedInquiry._id}
                           inquiry={selectedInquiry}
                           token={token}
                           onClose={() => setSelectedInquiry(null)}
-                          onRefresh={() => {
-                            loadInquiries();
-                            api
-                              .get("/inquiry/my-inquiries", {
-                                headers: { Authorization: `Bearer ${token}` },
-                              })
-                              .then((r) => {
-                                const fresh = (r.data.inquiries || []).find(
-                                  (i) => i._id === selectedInquiry._id,
-                                );
-                                if (fresh) setSelectedInquiry(fresh);
-                              })
-                              .catch(() => {});
-                          }}
+                          onRefresh={loadInquiries}
                         />
                       </div>
                     )}
@@ -1563,24 +1487,11 @@ export default function UserDashboard() {
                         ))}
                       </div>
 
-                      {/*  DELETE ACCOUNT BUTTON */}
-
-                      <div className="pt-6 mt-6 border-t border-red-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <h4 className="font-sans text-sm font-semibold text-red-600">
-                            Danger Zone
-                          </h4>
-                          <p className="font-sans text-xs text-brand-coffee/60 mt-1">
-                            Permanently delete your account and all associated
-                            inquiries.
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => setShowDeleteModal(true)}
-                          className="font-sans text-xs tracking-widest uppercase px-5 py-2.5 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white rounded-lg transition-colors"
-                        >
-                          Delete Account
-                        </button>
+                      <div className="mt-6 border-t border-red-100 pt-6 text-sm">
+                        <h4 className="font-semibold">Privacy and account management</h4>
+                        <a href="/account/security#privacy" className="mt-2 inline-block text-red-800 underline">
+                          Delete account and review recovery options
+                        </a>
                       </div>
                     </div>
                   )}

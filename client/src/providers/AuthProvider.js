@@ -8,6 +8,8 @@ import {
   createContext,
   useMemo,
 } from "react";
+import { useAnalytics } from "@/components/layout/CookieSettings";
+import ActivitySticker from "@/components/ui/ActivitySticker";
 import { usePathname } from "next/navigation";
 import api, {
   unifiedLogin,
@@ -71,7 +73,9 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let isMounted = true;
     const savedToken = tokenStorage.get();
-    const savedUserStr = localStorage.getItem(USER_KEY);
+    let savedUserStr;
+    try { savedUserStr = savedToken && localStorage.getItem(USER_KEY); }
+    catch { setAuthChecking(false); return; }
 
     if (!savedToken) {
       syncPushSession(null);
@@ -98,7 +102,8 @@ export function AuthProvider({ children }) {
         setToken(savedToken);
         setUser(parsedUser);
 
-        const lastVerified = sessionStorage.getItem(CACHE_KEY);
+        let lastVerified;
+        try { lastVerified = sessionStorage.getItem(CACHE_KEY); } catch {}
         if (
           lastVerified &&
           Date.now() - parseInt(lastVerified, 10) < CACHE_TTL_MS
@@ -108,7 +113,7 @@ export function AuthProvider({ children }) {
         }
       } catch (e) {
         tokenStorage.clear();
-        localStorage.removeItem(USER_KEY);
+        try { localStorage.removeItem(USER_KEY); } catch {}
       }
     }
 
@@ -133,12 +138,14 @@ export function AuthProvider({ children }) {
         if (data?.success && data.user && sid && sid === decodeJWTPayload(data.token)?.sessionId) {
           tokenStorage.set(data.token);
           localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-          sessionStorage.setItem(CACHE_KEY, Date.now().toString());
+          try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
           setToken(data.token);
           setUser(data.user);
         } else {
+          setToken(null);
+          setUser(null);
           tokenStorage.clear();
-          localStorage.removeItem(USER_KEY);
+          try { localStorage.removeItem(USER_KEY); } catch {}
         }
       })
       .catch((err) => {
@@ -149,7 +156,7 @@ export function AuthProvider({ children }) {
           err.response?.status === 403
         ) {
           tokenStorage.clear();
-          localStorage.removeItem(USER_KEY);
+          try { localStorage.removeItem(USER_KEY); } catch {}
           setToken(null);
           setUser(null);
         }
@@ -204,7 +211,7 @@ export function AuthProvider({ children }) {
       syncPushSession(null);
       window.dispatchEvent(new Event("sanwariyas:cart-clear"));
       for (const key of [CACHE_KEY, "sanwariyas_buynow", "sanwariyas_buynow_order"])
-        sessionStorage.removeItem(key);
+        try { sessionStorage.removeItem(key); } catch {}
     };
     const handleStorageChange = (e) => {
       if (e.key !== null && !["sanwariyas_token", USER_KEY].includes(e.key)) return;
@@ -249,7 +256,7 @@ export function AuthProvider({ children }) {
       if (data && data.success && data.token && data.user) {
         tokenStorage.set(data.token);
         localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-        sessionStorage.setItem(CACHE_KEY, Date.now().toString());
+        try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
         setToken(data.token);
         setUser(data.user);
         return {
@@ -288,7 +295,7 @@ export function AuthProvider({ children }) {
         if (data && data.success && data.token && data.user) {
           tokenStorage.set(data.token);
           localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-          sessionStorage.setItem(CACHE_KEY, Date.now().toString());
+          try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
           setToken(data.token);
           setUser(data.user);
 
@@ -347,9 +354,16 @@ export function AuthProvider({ children }) {
 
   // Store a finished session exactly like the normal customer login does.
   const applySession = useCallback((data) => {
-    tokenStorage.set(data.token);
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-    sessionStorage.setItem(CACHE_KEY, Date.now().toString());
+    try {
+      tokenStorage.set(data.token);
+      if (tokenStorage.get() !== data.token) throw new Error();
+      localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    } catch {
+      if (tokenStorage.get() === data.token) tokenStorage.clear();
+      authLogout(data.token).catch(() => {});
+      throw new Error("Allow site storage to stay signed in, then retry.");
+    }
+    try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
     setToken(data.token);
     setUser(data.user);
   }, []);
@@ -362,7 +376,7 @@ export function AuthProvider({ children }) {
       setGoogleBusy(true);
       setLoginError("");
       try {
-        const res = await api.post("/auth/google", { credential });
+        const res = await api.post("/auth/google", { credential }, { skipRateLimitRetry: true });
         const data = res.data;
         if (data?.needsProfile) {
           return {
@@ -389,7 +403,7 @@ export function AuthProvider({ children }) {
         }
         const message =
           err.response?.data?.message ||
-          err.message ||
+          err.userMessage || err.message ||
           "Google sign-in failed. Please try again.";
         setLoginError(message);
         return { success: false, error: message };
@@ -435,7 +449,7 @@ export function AuthProvider({ children }) {
     async (payload) => {
       setGoogleBusy(true);
       try {
-        const res = await api.post("/auth/google/complete", payload);
+        const res = await api.post("/auth/google/complete", payload, { skipRateLimitRetry: true });
         const data = res.data;
         if (data?.success && data.token && data.user) {
           applySession(data);
@@ -568,10 +582,13 @@ function Activity({ token, role }) {
   const path = usePathname();
   const slug = path?.match(/^\/products\/([^/]+)\/?$/)?.[1] || "";
   const team = role === "admin" || role === "staff";
+  const analytics = useAnalytics();
+  const countVisitors = analytics && (/^\/(products|lookbook|about|blog|faq)(\/|$)/.test(path) || path === "/");
   const [info, setInfo] = useState(null);
   const [dismissed, dismiss] = useState("");
 
   useEffect(() => {
+    if (!team && !countVisitors) return;
     let stopped = false, active = false, timer, last = 0;
     const interval = team ? 60000 : 25000;
     const headers = token ? { Authorization: "Bearer " + token } : {};
@@ -630,22 +647,25 @@ function Activity({ token, role }) {
       window.removeEventListener("pageshow", sync);
       report(true);
     };
-  }, [path, slug, team, token]);
+  }, [path, slug, team, token, countVisitors]);
 
-  if (!path || team || info?.path !== path || info.token !== token || dismissed === path ||
-      (path !== "/" && path !== "/products" && !slug && path !== "/lookbook")) return null;
-  const { vendors, customers, others } = info.data;
-  const message = slug ? (others === 1 ? "Someone else is viewing this product." :
-    others > 1 ? others + " other people are viewing this product." : "") :
-    vendors || customers ? vendors + " vendor" + (vendors === 1 ? "" : "s") + " · " +
-      customers + " customer" + (customers === 1 ? "" : "s") + " online" : "";
-  if (!message) return null;
+  if (!path || team) return null;
+  const general = path === "/" || path === "/products" || path === "/lookbook";
+  const others = countVisitors && slug && info?.path === path && info.token === token && dismissed !== path
+    ? info.data.others : 0;
+  const message = others === 1 ? "Someone else is viewing this product." :
+    others > 1 ? others + " other people are viewing this product." : "";
   return (
-    <aside className="pointer-events-none fixed left-3 sm:left-6 z-30 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-brand-terracotta/20 bg-white/95 text-brand-coffee shadow-md flex items-center gap-2 pl-4 pr-1 text-xs font-sans"
-      style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}>
-      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-emerald-700" />
-      <span role="status">{message}</span>
-      <button className="pointer-events-auto w-10 h-11 text-lg" type="button" aria-label="Dismiss activity" onClick={() => dismiss(path)}>×</button>
-    </aside>
+    <>
+      <ActivitySticker eligible={general} />
+      {message && (
+        <aside className="pointer-events-none fixed left-3 sm:left-6 z-30 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-brand-terracotta/20 bg-white/95 text-brand-coffee shadow-md flex items-center gap-2 pl-4 pr-1 text-xs font-sans"
+          style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}>
+          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-emerald-700" />
+          <span role="status">{message}</span>
+          <button className="pointer-events-auto w-10 h-11 text-lg" type="button" aria-label="Dismiss activity" onClick={() => dismiss(path)}>×</button>
+        </aside>
+      )}
+    </>
   );
 }

@@ -2,8 +2,10 @@
 
 "use client";
 
+import NextImage from "next/image";
+import { canResizePublicImage } from "@/lib/imageUrl";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { redirect, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -18,7 +20,7 @@ import { getImageUrl } from "@/lib/imageUrl";
 import { parseQuantity } from "@/lib/quantityRules";
 import { lineKeyOf, parseSets } from "@/lib/setRules";
 import { clearBuyNow } from "@/lib/buyNow";
-import { checkProductsAvailability, syncCartLines } from "@/lib/api";
+import { syncCartLines } from "@/lib/api";
 import CartSyncPanel from "@/components/cart/CartSyncPanel";
 import { SHOP_ENABLED } from "@/lib/shopConfig";
 import "./cart.css";
@@ -33,6 +35,7 @@ export default function CartPage() {
   const {
     items,
     pricesLoading,
+    availableProducts,
     priceError,
     updatePieces,
     updateSets,
@@ -47,45 +50,22 @@ export default function CartPage() {
     hydrated,
   } = useCart();
 
-  const [isVerifying, setIsVerifying] = useState(true);
-
   useEffect(() => {
     if (!authChecking && !isAuthenticated) {
       router.replace("/login?mode=signin&redirect=/cart");
     }
   }, [authChecking, isAuthenticated, router]);
 
-  // Check only the exact product IDs that are in the cart (correct for any catalog size).
-  useEffect(() => {
-    async function verifyCartItems() {
-      if (!hydrated) return;
-
-      if (items.length > 0) {
-        try {
-          const cartProductIds = items.map((i) => i.productId);
-          const response = await checkProductsAvailability(cartProductIds);
-          const availableIds = response.availableIds || [];
-
-          items.forEach((cartItem) => {
-            if (!availableIds.includes(cartItem.productId)) {
-              const result = removeProduct(cartItem.productId);
-              if (result.ok) {
-                toast.info(
-                  `${cartItem.name} is no longer available and was removed.`,
-                );
-              }
-            }
-          });
-        } catch (error) {
-          // availability check failed — keep the cart as is; the server re-checks at checkout
-        }
-      }
-      setIsVerifying(false);
+  // CartProvider scopes this response to the current account and product IDs.
+  const pruneUnavailable = useEffectEvent(available => {
+    for (const item of items) {
+      if (!available.has(item.productId) && removeProduct(item.productId).ok)
+        toast.info(`${item.name} is no longer available and was removed.`);
     }
-
-    verifyCartItems();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, items.length]);
+  });
+  useEffect(() => {
+    if (hydrated && availableProducts) pruneUnavailable(availableProducts);
+  }, [hydrated, availableProducts]);
 
   const handleRemove = (item) => {
     const result = removeItem(lineKeyOf(item));
@@ -109,39 +89,47 @@ export default function CartPage() {
     );
   };
 
-  const [syncReport, setSyncReport] = useState(null);
-  const [syncing, setSyncing] = useState(false);
-
-  // Asks the server for the latest product, colour, stock and price for every line.
-  // It only reports; the customer decides what to apply.
-  const runSync = async () => {
+  const snapshot = JSON.stringify(items.map(({ lineKey,productId,name,price,bulkDiscountTiers,setId,colour,sets,piecesPerSet,sizes,pieces }) => ({
+    lineKey:lineKey||productId,productId,name,price,bulkDiscountTiers,setId,colour,sets,piecesPerSet,sizes,pieces
+  })));
+  const [checked,setChecked]=useState(null);
+  const [syncing,setSyncing]=useState(false);
+  const version=useRef(null);
+  const ready=Boolean(token && hydrated && items.length && !pricesLoading && !priceError);
+  const current=ready && checked?.snapshot===snapshot && checked.token===token ? checked : null;
+  const syncReport=current?.report;
+  useEffect(()=>{
+    if(!ready)return;
+    const id=Symbol();
+    version.current=id;
+    const timer=setTimeout(async()=>{
+      if(version.current!==id)return;
+      try {
+        const report=await syncCartLines(token,JSON.parse(snapshot));
+        if(id===version.current)setChecked({token,snapshot,report,auto:true});
+      } catch {
+        if(id===version.current)setChecked({token,snapshot,failed:true});
+      }
+    },400);
+    return ()=>{clearTimeout(timer); version.current=null;};
+  },[ready,token,snapshot]);
+  const runSync=async()=>{
+    if(!ready || syncing)return null;
     setSyncing(true);
+    const id=Symbol();
+    version.current=id;
     try {
-      const report = await syncCartLines(
-        token,
-        items.map((i) => ({
-          lineKey: i.lineKey || i.productId,
-          productId: i.productId,
-          name: i.name,
-          price: i.price,
-          bulkDiscountTiers: i.bulkDiscountTiers,
-          setId: i.setId,
-          colour: i.colour,
-          sets: i.sets,
-          piecesPerSet: i.piecesPerSet,
-          sizes: i.sizes,
-          available: i.available,
-          pieces: i.pieces,
-        })),
-      );
-      setSyncReport(report);
+      const report=await syncCartLines(token,JSON.parse(snapshot));
+      if(id!==version.current)return null;
+      setChecked({token,snapshot,report});
       return report;
     } catch {
-      toast.error("Could not refresh your cart. Please try again.");
+      if(id===version.current){
+        setChecked({token,snapshot,failed:true});
+        toast.error("Could not refresh your cart.");
+      }
       return null;
-    } finally {
-      setSyncing(false);
-    }
+    } finally {setSyncing(false)}
   };
 
   const handleCheckout = async () => {
@@ -166,7 +154,7 @@ export default function CartPage() {
     router.push("/checkout");
   };
 
-  if (authChecking || !hydrated || isVerifying || pricesLoading) {
+  if (authChecking || !hydrated || pricesLoading) {
     return (
       <main className="cart-loading" aria-busy="true">
         <div className="sw-spinner" aria-hidden="true" />
@@ -200,13 +188,13 @@ export default function CartPage() {
             </button>
           </div>
           <CartSyncPanel
-            report={syncReport}
+            report={current?.auto && syncReport?.lines.every(l=>l.status==="ok") ? null : syncReport}
             onApply={() => {
               applySync(syncReport);
-              setSyncReport(null);
+              setChecked(null);
               toast.success("Your cart has been updated.");
             }}
-            onDismiss={() => setSyncReport(null)}
+            onDismiss={() => setChecked(null)}
           />
           <p>
             Minimum order is {MIN_SETS} sets in total across your cart. You can
@@ -255,8 +243,7 @@ export default function CartPage() {
                   <li key={lineKeyOf(item)} className="cart-item">
                     <div className="cart-item__media">
                       {item.image && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        <NextImage width={104} height={139} unoptimized={!canResizePublicImage(getImageUrl(item.image))}
                           src={getImageUrl(item.image)}
                           alt={item.name}
                           loading="lazy"
@@ -274,7 +261,8 @@ export default function CartPage() {
                           <p className="cart-item__hint">
                             ₹{item.unitPrice.toLocaleString("en-IN")} / piece
                           </p>
-                          {isSetLine && item.sizes?.length > 0 && (
+                          <p className="cart-item__hint" role="status">{current?.failed ? "Availability unverified. Refresh cart." : ({ok:"In stock",unavailable:"Unavailable",changed:"Review changes"})[syncReport?.lines.find(l=>l.lineKey===(item.lineKey||item.productId))?.status] || "Check availability at checkout"}</p>
+{isSetLine && item.sizes?.length > 0 && (
                             <p className="cart-item__hint">
                               1 set ({item.piecesPerSet} pieces):{" "}
                               {item.sizes
@@ -387,7 +375,7 @@ export default function CartPage() {
               </p>
               <button
                 type="button"
-                disabled={!allQuantitiesValid}
+                disabled={!allQuantitiesValid || syncing || !ready}
                 onClick={handleCheckout}
                 className="sw-btn sw-btn--primary sw-btn--block"
               >

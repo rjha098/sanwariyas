@@ -2,6 +2,7 @@
 "use client";
 import { useState } from "react";
 
+import { tokenStorage } from "@/lib/tokenStorage";
 import { submitInquiry } from "@/lib/api";
 import Toast from "@/components/ui/Toast";
 import FieldError from "@/components/ui/FieldError";
@@ -96,7 +97,7 @@ export default function InquiryForm({ productId = null, productName = "" }) {
     setStatus("loading");
 
     try {
-      const token = sessionStorage.getItem("sanwariyas_token");
+      const token = tokenStorage.get();
 
       // multipart/form-data: submitInquiry() (lib/api.js) unsets the default JSON
       // Content-Type so the browser sends the FormData with its own boundary.
@@ -465,6 +466,7 @@ export default function InquiryForm({ productId = null, productName = "" }) {
             labelClassName="block font-sans text-[11px] tracking-[0.2em] uppercase text-brand-mud mb-2"
           />
 
+          <p className="my-3 text-xs leading-relaxed text-brand-coffee">We use these details to respond to your inquiry. <a href="/privacy" className="underline" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
           <button
             type="submit"
             disabled={status === "loading"}

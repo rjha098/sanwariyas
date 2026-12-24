@@ -1,4 +1,6 @@
 "use client";
+import NextImage from "next/image";
+import { canResizePublicImage } from "@/lib/imageUrl";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -174,7 +176,7 @@ export function BlogArticle({
           <div className="relative rounded-[28px] p-3 md:p-5 bg-gradient-to-br from-white via-[#FBF4E7] to-[#F3E4C8] ring-1 ring-brand-sand/70 shadow-[0_25px_70px_-20px_rgba(87,67,37,0.35)]">
             <span aria-hidden="true" className="sw-corner sw-corner-tl" />
             <span aria-hidden="true" className="sw-corner sw-corner-br" />
-            <img
+            <NextImage width={1280} height={720} fetchPriority="high" sizes="(max-width: 1024px) 100vw, 1100px" unoptimized={isPreview || !canResizePublicImage(IMAGE_URL + displayImage)}
               src={`${IMAGE_URL}${displayImage}`}
               alt={`${blog.title} - SANWARIYAS Ethnic Wear Manufacturer Journal`}
               loading="eager"

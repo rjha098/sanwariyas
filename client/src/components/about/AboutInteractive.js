@@ -2,6 +2,7 @@
 "use client";
 
 import Image from "next/image";
+import { useState } from "react";
 
 // Cormorant Garamond is loaded globally (globals.css) — no next/font/google fetch needed.
 const cormorant = { className: "font-cormorant" };
@@ -60,6 +61,7 @@ function AvatarFallback({ initial, size = 120 }) {
 }
 
 function TeamCard({ member }) {
+  const [failedImage, setFailedImage] = useState(null);
   return (
     <article className="group relative rounded-[1.75rem] overflow-hidden transition-all duration-500 hover:-translate-y-2 bg-white/70 backdrop-blur-xl border border-brand-terracotta/15 shadow-[0_6px_24px_rgba(122,61,42,0.06)] hover:shadow-[0_28px_60px_rgba(122,61,42,0.16)] h-full">
       {/* Gold hairline that appears on hover */}
@@ -100,9 +102,10 @@ function TeamCard({ member }) {
           <AvatarFallback initial={member.initial} size={120} />
         </div>
 
-        {member.image && (
+        {member.image && failedImage !== member.image && (
           <Image
             src={member.image}
+            onError={() => setFailedImage(member.image)}
             alt={`${member.name}, ${member.role} at SANWARIYAS`}
             fill
             priority={member.name === "Sonali Kanther"}
@@ -135,7 +138,7 @@ function TeamCard({ member }) {
       </div>
 
       <div className="p-6 md:p-8 relative">
-        <p className="font-sans text-[9px] md:text-[10px] tracking-[0.32em] uppercase text-brand-terracotta font-extrabold mb-2">
+        <p className="font-sans text-[9px] md:text-[10px] tracking-[0.32em] uppercase text-brand-rust font-extrabold mb-2">
           {member.role}
         </p>
 
@@ -150,7 +153,7 @@ function TeamCard({ member }) {
           className="h-[2px] w-8 bg-gradient-to-r from-brand-terracotta to-transparent rounded-full mb-4 transition-all duration-500 group-hover:w-16"
         />
 
-        <p className="font-sans text-sm text-brand-tan leading-relaxed font-medium">
+        <p className="font-sans text-sm text-brand-mud leading-relaxed font-medium">
           {member.bio}
         </p>
       </div>
@@ -170,7 +173,7 @@ export default function AboutInteractive() {
         />
 
         <div className="relative max-w-6xl mx-auto px-4 text-center mb-14 md:mb-16">
-          <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
+          <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-rust font-bold mb-4">
             Leadership
           </p>
           <h2
@@ -183,7 +186,7 @@ export default function AboutInteractive() {
             className="flex items-center justify-center gap-4"
           >
             <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
-            <span className="text-brand-terracotta text-xl">✦</span>
+            <span className="text-brand-rust text-xl">✦</span>
             <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
           </div>
         </div>
@@ -210,7 +213,7 @@ export default function AboutInteractive() {
 
         <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-10 md:mb-14">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-rust font-bold mb-4">
               How Trust Gets Built
             </p>
             <h2
@@ -224,13 +227,13 @@ export default function AboutInteractive() {
               className="flex items-center justify-center gap-4"
             >
               <div className="h-[2px] w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
-              <span className="text-brand-terracotta text-xl">✦</span>
+              <span className="text-brand-rust text-xl">✦</span>
               <div className="h-[2px] w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
           </div>
 
           <div
-            className={`${cormorant.className} italic text-lg md:text-xl text-brand-tan max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center`}
+            className={`${cormorant.className} italic text-lg md:text-xl text-brand-mud max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center`}
           >
             <p>
               Retailers don't reorder because a brand asks nicely. They reorder
@@ -252,7 +255,7 @@ export default function AboutInteractive() {
               <div className="relative max-w-2xl w-full rounded-2xl border border-dashed border-brand-terracotta/40 bg-white/50 backdrop-blur-sm px-6 py-8 md:px-10 md:py-10">
                 <span
                   aria-hidden="true"
-                  className="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand-blush px-4 text-brand-terracotta text-lg"
+                  className="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand-blush px-4 text-brand-rust text-lg"
                 >
                   ✦
                 </span>

@@ -1,16 +1,16 @@
+import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/services/orderService.js
 
 import mongoose from "mongoose";
 import Order, { ORDER_CONSTANTS } from "../models/Order.js";
 import Product from "../models/Product.js";
 import Notification from "../models/Notification.js";
-import { Resend } from "resend";
 import crypto from "crypto";
 import Counter from "../models/Counter.js";
 import { logMovement, notifyIfLowStock } from "./inventoryService.js";
 import { deductSetLine, restoreSetLine, notifyColourLowStock } from "./setInventoryService.js";
 import {
-  QUOTE_MESSAGE,
+  QUOTE_MESSAGE, validCheckout, requirePayableShipping,
   findMyQuoteForCart,
   markQuoteUsed,
   releaseUnusedQuote,
@@ -27,7 +27,7 @@ import {
 } from "../utils/setRules.js";
 import { pushOrderToZoho } from "./zohoSyncService.js";
 import * as paymentService from "./paymentService.js";
-import { runPaymentSweep, sweepSnapshot } from "./paymentReconciliation.js";
+import { expiryGuard, runPaymentSweep, sweepSnapshot } from "./paymentReconciliation.js";
 import { claimVerifiedPayment, checkFailureReceipts, localReturnScope,
   settlePaidSale, hasHeldSale } from "./stockRecoveryPayment.js";
 import StockMovement from "../models/StockMovement.js";
@@ -44,8 +44,6 @@ import { getCompanyDetails } from "../config/company.js";
 import { getGstConfig, isLutActive, LUT_DECLARATION } from "../config/gst.js";
 
 const { SET_SIZE, MIN_PIECES } = ORDER_CONSTANTS;
-// Read lazily (not at import time) so the value from .env is always used.
-const adminEmail = () => process.env.ADMIN_EMAIL || "hrsanwariyas@gmail.com";
 
 // Hard upper bound per cart line (stops typo quantities like 1,000,000).
 const MAX_PIECES_PER_LINE = Number(process.env.MAX_PIECES_PER_LINE) || 50000;
@@ -67,13 +65,28 @@ export const computeMoq = (pieces) => {
   return { pieces: p, sets, remainderPieces, moqMet, progressPercent };
 };
 
+// Continue the existing counter. A failed checkout can leave a gap, but
+// never recycle a reservation or change an already-issued order number.
 const generateOrderNumber = async () => {
-  const counter = await Counter.findByIdAndUpdate(
-    "orderId",
-    { $inc: { seq: 1 } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+  const writeConcern = { w: "majority", j: true };
+  const key = { _id: "orderId" };
+  if (!(await Counter.exists(key))) {
+    // Seed a missing counter from existing numeric references, once only.
+    const last = await Order.findOne({ orderNumber: /^[0-9]{5,16}$/ })
+      .collation({ locale: "en", numericOrdering: true })
+      .sort({ orderNumber: -1 }).select("orderNumber").lean();
+    const seq = last ? Number(last.orderNumber) : 0;
+    if (!Number.isSafeInteger(seq)) throw httpError("Order numbering requires review.", 503);
+    await Counter.updateOne(key, { $max: { seq } }, { upsert:true, setDefaultsOnInsert:false, writeConcern });
+  }
+  const counter = await Counter.findOneAndUpdate(
+    { ...key, seq: { $gte: 0, $lt: Number.MAX_SAFE_INTEGER, $mod: [1, 0] } },
+    { $inc: { seq: 1 } }, { new: true, writeConcern },
   );
-  return `ORD-${counter.seq}`;
+  if (!counter || !Number.isSafeInteger(counter.seq)) throw httpError("Order numbering requires review.", 503);
+  const number = String(counter.seq).padStart(5, "0");
+  if (await Order.exists({ orderNumber: number })) throw httpError("Order numbering requires review.", 503);
+  return number;
 };
 
 // Unique invoice number: date + millisecond timestamp + crypto random.
@@ -562,7 +575,8 @@ const buildOrderItems = async (cartItems, held = null) => {
   for (const r of resolved) {
     const { product } = r;
     const productPieces = piecesByProduct.get(String(product._id));
-    let pricePerPiece = +Number(product.price).toFixed(2);
+    const listPricePerPiece = +Number(product.price).toFixed(2);
+    let pricePerPiece = listPricePerPiece;
     if (
       Array.isArray(product.bulkDiscountTiers) &&
       product.bulkDiscountTiers.length > 0
@@ -597,6 +611,9 @@ const buildOrderItems = async (cartItems, held = null) => {
       product: product._id,
       name: product.name,
       image: product.image,
+      // Only the server-resolved product can supply invoice metadata.
+      ...(product.sku ? { sku: product.sku } : {}),
+      ...(listPricePerPiece > pricePerPiece ? { listPricePerPiece } : {}),
       pricePerPiece,
       pieces: r.pieces,
       sets: r.sets,
@@ -824,6 +841,7 @@ export const quoteOrder = async (cartItems, shippingAddress, options = {}) => {
     gstAmount: tax.totalTax,
     shipping: {
       enabled: ship.enabled,
+      estimate:ship.estimate, estimateUnavailable:ship.estimateUnavailable,
       method: ship.method,
       charge: ship.charge || 0,
       requiresQuote: Boolean(ship.requiresQuote),
@@ -855,6 +873,178 @@ export const quoteOrder = async (cartItems, shippingAddress, options = {}) => {
   };
 };
 
+// A review changes only the shipping share of the submitted items and its GST.
+// The signed-in owner must accept this exact revision when opening Cashfree.
+const hour = 3600000;
+const stale = () => httpError("Order changed or expired. Refresh the order before continuing.",409);
+const unpaidReview = row => ({
+  _id:row._id, userId:row.userId, status:"pending", paymentStatus:row.paymentStatus,
+  paidAt:null, cfPaymentId:{$in:["",null]}, stockRestored:false, stockDeducted:false,
+  paymentIssue:{$in:["",null]}, refundRequired:{$ne:true}, stockRecoveryId:{$exists:false},
+  "cancellation.state":{$nin:["requested","approved"]}, ...noOpenFailure,
+  "review.revision":row.review.revision, "review.dueAt":{$gt:new Date()},
+  totalAmount:row.totalAmount,
+});
+const unissued = { paymentAttempt:0, cfOrderId:"", paymentSessionId:"",
+  $or:[{"review.sessionUntil":{$exists:false}},{"review.sessionUntil":{$lte:new Date()}}] };
+
+async function newReview(userId,cart,shipping,gst,options) {
+  if (!validCheckout(options.checkoutId)) throw httpError("Refresh checkout and try again.");
+  const checkoutId=options.checkoutId;
+  const replaces=options.replaces;
+  if (replaces) {
+    if (typeof replaces!=="string" || !mongoose.isObjectIdOrHexString(replaces)) throw stale();
+    const old=await Order.findOne({_id:replaces,userId,status:"cancelled",paidAt:null,
+      paymentStatus:{$in:["pending","failed"]},refundRequired:{$ne:true}}).lean();
+    if (!old) throw stale();
+    if (old.cfOrderId || old.paymentAttempt || old.paymentSessionId) {
+      const id=old.cfOrderId;
+      if (!id || !paymentService.issuedAttempt(old,id) ||
+          paymentService.attemptNumber(old,id)!==old.paymentAttempt) throw stale();
+      const cf=await paymentService.fetchCashfreeOrder(id);
+      if (cf?.order_id!==id || !["EXPIRED","TERMINATED"].includes(cf.order_status) ||
+          !paymentService.matchesBuyer(cf,old,true) || !paymentService.matchesOrder(cf,old) ||
+          !(await paymentService.paymentEvidence(old,cf))?.clear) throw stale();
+    }
+  }
+  const signature=crypto.createHash("sha256").update(JSON.stringify([
+    cart.map(x=>[x?.productId,x?.setId,x?.colour,x?.pieces,x?.sets]), shipping,gst,
+    options.shippingQuoteId,options.shippingAddressId,replaces,
+  ])).digest("hex");
+  const prior=await Order.findOne({userId,"review.checkoutId":checkoutId}).select("+review +cancellation").lean();
+  if (prior && prior.review.signature!==signature) throw stale();
+  if (prior?.stockRecoveryId) throw stale();
+  return {prior,initial:{checkoutId,signature,revision:0,dueAt:new Date(Date.now()+48*hour),
+    ...(replaces?{replaces}:{})}};
+}
+
+function publicReview(row) {
+  const r=row.review;
+  if (!r) return;
+  const expired=+r.dueAt<=Date.now();
+  const approved=r.revision>0 && r.amount===row.totalAmount;
+  const canPay=approved && !expired && row.status==="pending" && row.paymentStatus!=="paid" &&
+    !row.paymentIssue && !row.refundRequired && row.cancellation?.state!=="requested";
+  return {...pick(r,"revision estimate dueAt actualKg amount approvedAt note replaces"),approved,expired,canPay,
+    canRevise: !row.paymentAttempt && !row.cfOrderId && !row.paymentSessionId && !expired &&
+      row.status==="pending" && row.paymentStatus!=="paid" && !row.paymentIssue && !row.refundRequired};
+}
+
+// A held set already belongs to this order. Credit only those exact lines
+// during validation. Never accept quantities, prices or tax sent by an admin.
+async function validateLines(row) {
+  const now=await buildOrderItems(row.items.map(i=>({productId:String(i.product),
+    pieces:i.pieces,sets:i.sets,setId:i.setId,colour:i.colour})),row.setStockReserved?row:null);
+  if (itemsSignature(buildTaxSnapshot(now,row.shippingAddress,new Date(),row.shipping.charge).items)
+      !==itemsSignature(row.items))
+    throw httpError("Products, prices or composition changed. Use a replacement checkout.",409);
+}
+
+// Legacy piece lines are deducted only on settlement. Serialize their temporary
+// claims with the existing catalogue lease so standalone databases also work.
+async function commitReview(row,filter,fields) {
+  await reserveForOrder(row);
+  const pieces=row.items.filter(i=>!isSetLine(i));
+  const lease=pieces.length ? await (await import("./importGuard.js")).reserveImport("review-pieces") : null;
+  try {
+    if (pieces.length) {
+      const ids=pieces.map(i=>i.product);
+      const held=await Order.aggregate([
+        {$match:{_id:{$ne:row._id},"items.product":{$in:ids},
+          $or:[{status:"pending",paymentStatus:{$in:["pending","failed"]},"review.pieceUntil":{$gt:new Date()}},
+            {paymentStatus:"paid","review.checkoutId":{$exists:true},$or:[{stockDeducted:false},{stockShortLines:{$exists:false}}]}]}},
+        {$unwind:"$items"},{$match:{"items.product":{$in:ids}}},
+        {$group:{_id:"$items.product",pieces:{$sum:"$items.pieces"}}},
+      ]).read("primary");
+      const products=await Product.find({_id:{$in:ids},isAvailable:true}).select("stock setConfigs").lean();
+      for (const item of pieces) {
+        const p=products.find(x=>x._id.equals(item.product));
+        const used=held.find(x=>x._id.equals(item.product))?.pieces || 0;
+        if (!p || hasSetConfigs(p) || (p.stock!=null && (!Number.isSafeInteger(p.stock) || p.stock < item.pieces+used)))
+          throw httpError("Stock needs review. Please contact support.",409);
+      }
+      fields["review.pieceUntil"]=new Date(Date.now()+RESERVE_MS);
+      await lease.guard();
+    }
+    const now=new Date();
+    const snapshot=await Order.findOneAndUpdate({...filter,
+      "review.dueAt":{$gt:now},
+      ...(row.items.some(isSetLine)?{setStockReserved:true,setReservedUntil:{$gt:now}}:{}),
+      $expr:{$and:["items","shipping","shippingAddress","tax"].map(k=>({$eq:["$"+k,{$literal:row[k]}]}))},
+    },{$set:fields},{new:true,runValidators:true,writeConcern:{w:"majority",j:true}})
+      .select("+review +setReservation").lean();
+    if (!snapshot) throw stale();
+    return snapshot;
+  } finally {await lease?.release();}
+}
+
+export async function decideAmount(id,actor,body) {
+  if (actor?.role!=="admin" || !actor.id) throw httpError("Access denied.",403);
+  const row=await getOrderById(id);
+  const r=row.review;
+  if (!r || !publicReview(row).canRevise || row.cancellation?.state==="requested" ||
+      body.revision!==r.revision || !["preview","confirm"].includes(body.action)) throw stale();
+  const {actualKg,charge}=body;
+  if (![actualKg,charge].every(Number.isFinite) || actualKg<=0 || actualKg>100000 ||
+      Math.round(actualKg*1000)/1000!==actualKg || charge<0 || charge>10000000 ||
+      Math.round(charge*100)/100!==charge || typeof body.note!=="string" || !body.note.trim() ||
+      body.note.length>350 || /[\u0000-\u001f]/.test(body.note))
+    throw httpError("Check parcel weight, shipping and the customer note.");
+  const expiry=await requirePayableShipping(row);
+  if (row.shipping.method==="quote" && (charge!==row.shipping.charge ||
+      (row.shipping.calculation?.actualKg && actualKg!==row.shipping.calculation.actualKg)))
+    throw httpError("A changed quoted parcel requires a fresh quote and replacement checkout.",409);
+  await validateLines(row);
+  const {tax,items,totalAmount}=buildTaxSnapshot(row.items,row.shippingAddress,new Date(),charge);
+  if (body.action==="preview") return {totalAmount,charge,gst:tax.totalTax,roundOff:tax.roundOff};
+  if (body.totalAmount!==totalAmount) throw stale();
+  const time=new Date(), revision=r.revision+1;
+  const history=[...(r.history||[]),{amount:totalAmount,charge,actualKg,revision,note:body.note.trim(),
+    approvedAt:time,approvedBy:String(actor.id)}];
+  const dueAt=new Date(Math.min(+time+24*hour,expiry?+expiry:Infinity,r.revision?+r.dueAt:Infinity));
+  if (+dueAt<=Date.now()) throw stale();
+  const result=await commitReview(row,{...unpaidReview(row),...unissued},{
+    items,tax,totalAmount,"shipping.charge":charge,confirmedAt:time,confirmedBy:String(actor.id),
+    "review.revision":revision,"review.dueAt":dueAt,"review.actualKg":actualKg,
+    "review.amount":totalAmount,"review.history":history,"review.approvedBy":String(actor.id),
+    "review.approvedAt":time,"review.note":body.note.trim(),
+  });
+  await reviewNotice(result,"ready-"+revision,"Final shipping confirmed. Review the amount and pay in My Orders.");
+  return {totalAmount,charge,revision,dueAt};
+}
+
+export async function openReviewedPayment(row,body) {
+  const r=row.review;
+  if (!publicReview(row).canPay || body?.revision!==r.revision || body?.amount!==r.amount ||
+      row.shipping.charge!==row.tax.shippingAmount ||
+      r.history?.at(-1)?.amount!==r.amount || r.history.at(-1).charge!==row.shipping.charge)
+    throw httpError("Review the latest confirmed total in My Orders before paying.",409);
+  await validateLines(row);
+  const key=crypto.randomUUID();
+  const saved=await commitReview(row,{...unpaidReview(row),$or:unissued.$or,
+    paymentAttempt:row.paymentAttempt,cfOrderId:row.cfOrderId,paymentSessionId:row.paymentSessionId,
+  },{"review.sessionKey":key,"review.sessionUntil":new Date(Date.now()+120000)});
+  return saved;
+}
+
+async function reviewNotice(row,event,title,admin=false) {
+  const key="review-"+event+"-"+row._id;
+  const _id=crypto.createHash("sha256").update(key).digest("hex").slice(0,24);
+  try {
+    await Notification.create({_id,...(admin?{isGlobalAdmin:true}:{recipientId:row.userId}),
+      type:admin?"new_order":"order_status",relatedOrderId:row._id,title,
+      message:"Order "+row.orderNumber+" · "+title,
+      link:(admin?"/operations-center/orders/":"/my-orders/")+row._id});
+  } catch(e) { if(e.code!==11000) console.warn("[orders] review notice unavailable"); return; }
+  if (event!=="paid") await sendOrderConfirmationEmail(row,admin?"admin":"customer",{key,title})
+    .catch(()=>console.warn("[orders] review email unavailable"));
+}
+
+async function submitted(row) {
+  await Promise.all([reviewNotice(row,"received","Order received. Awaiting admin confirmation."),
+    reviewNotice(row,"new","New unpaid order to review.",true)]);
+}
+
 export const createOrder = async (
   userId,
   buyer,
@@ -863,6 +1053,8 @@ export const createOrder = async (
   options = {},
 ) => {
   const customerGst = normaliseCustomerGst(options.customerGst);
+  const submission=options.forReview ? await newReview(userId,cartItems,shippingAddress,customerGst,options) : null;
+  if (submission?.prior) return {...submission.prior,reused:true};
   // Free any expired holds first so their stock is visible to this order.
   await releaseExpiredReservations().catch(() => {});
   const held = await heldForQuote(userId, options.shippingQuoteId);
@@ -901,7 +1093,8 @@ export const createOrder = async (
 
   // Reuse a recent identical unpaid order instead of creating a duplicate.
   const since = new Date(Date.now() - DUPLICATE_ORDER_WINDOW_MIN * 60 * 1000);
-  const recent = await Order.find({
+  const recent = submission ? [] : await Order.find({
+    review:{$exists:false},
     userId,
     status: "pending",
     paymentStatus: { $in: ["pending", "failed"] },
@@ -947,8 +1140,10 @@ export const createOrder = async (
   const orderId = new mongoose.Types.ObjectId();
   const data = {
       _id: orderId,
+      ...(submission?{review:{...submission.initial, estimate:ship.estimateUnavailable?null:ship.charge || 0}}:{}),
       orderNumber,
       invoiceNumber,
+      invoiceTermsVersion: 2,
       userId,
       buyerName: buyer.name,
       buyerEmail: (buyer.email || "").toLowerCase().trim(),
@@ -973,7 +1168,7 @@ export const createOrder = async (
     if (localHold) {
       const draft = new Order(data);
       await reserveCheckout(draft, true);
-      order = await Order.findById(draft._id);
+      order = await Order.findById(draft._id).select("+review");
       requireReturn(order?.setStockReserved === true);
     } else {
       if (holdsSets) await holdSetLines(items, orderNumber);
@@ -981,9 +1176,11 @@ export const createOrder = async (
         order = await Order.create(data);
       } catch (createError) {
         // An acknowledged insert with a lost response still owns its stock.
-        const saved = await Order.findById(orderId);
-        if (saved && saved.orderNumber === orderNumber && saved.userId.equals(userId))
+        const saved = await Order.findById(orderId).select("+review");
+        if (saved && saved.orderNumber === orderNumber && saved.userId.equals(userId)) {
+          if (submission) await submitted(saved);
           return saved.toObject();
+        }
         if (holdsSets && !saved) {
           for (const h of items.filter(isSetLine)) {
             await restoreSetLine(h, {
@@ -996,8 +1193,13 @@ export const createOrder = async (
         throw createError;
       }
     }
+    if (submission) await submitted(order);
     return order.toObject();
   } catch (error) {
+    if (submission && error.code===11000) {
+      if (ship.quoteId) await releaseUnusedQuote(ship.quoteId,userId,orderId);
+      throw stale();
+    }
     if (ship.quoteId && (error.statusCode === 409 || error.name === "ValidationError"))
       await releaseUnusedQuote(ship.quoteId, userId, orderId);
     throw error;
@@ -1373,6 +1575,16 @@ export const markOrderPaid = async (
     order = await Order.findById(orderId);
   }
 
+  // Approval alone never authorizes fulfillment. Only settled, clean sales advance.
+  const advanced=await Order.findOneAndUpdate({_id:orderId,status:"pending",paymentStatus:"paid",
+    "review.revision":{$gt:0}, "review.amount":order.totalAmount, confirmedAt:{$type:"date"},
+    stockDeducted:true,stockRestored:false,stockShortLines:{$size:0},paymentIssue:{$in:["",null]},
+    refundRequired:{$ne:true}, ...reviewGuard(),
+  },{$set:{status:"confirmed"}},{new:true});
+  if (advanced) {
+    order=advanced;
+    await reviewNotice(order,"paid","Payment received. Your order is confirmed.");
+  }
   // Repeat call for an already-processed payment: nothing more to do.
   if ((!settledSale && (!justPaid || journalSale)) || order.status === "cancelled") return order.toObject();
   return notifyPaidOrder(order);
@@ -1451,36 +1663,15 @@ async function notifyPaidOrder(order, localWorker = false) {
     isGlobalAdmin: true,
     type: "new_order",
     title: "New Paid Order",
-    message: `Order ${order.orderNumber} paid by ${order.buyerCompany || order.buyerName} — ${order.totalPieces} pieces, ₹${order.totalAmount.toLocaleString("en-IN")}. Review for confirmation.`,
+    message: `Order ${order.orderNumber} paid by ${order.buyerCompany || order.buyerName} — ${order.totalPieces} pieces, ₹${order.totalAmount.toLocaleString("en-IN")}. Check fulfillment status.`,
     relatedOrderId: order._id,
     link: `/operations-center/orders/${order._id}`,
   });
 
-  // Customer confirmation with a secure, expiring "view my order" link (never throws).
   if (localWorker) return order.toObject();
-  await sendOrderConfirmationEmail(order.toObject());
-
-  if (process.env.RESEND_API_KEY) {
-    try {
-      const resend = new Resend(process.env.RESEND_API_KEY);
-      await resend.emails.send({
-        from:
-          process.env.RESEND_FROM_EMAIL ||
-          "Sanwariyas System <onboarding@resend.dev>",
-        to: adminEmail(),
-        subject: `🧾 Paid Order ${order.orderNumber} — ${order.totalPieces} pcs`,
-        html: `
-          <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-            <h2 style="color: #7A3D2A;">New Paid Wholesale Order</h2>
-            <p><strong>Order #:</strong> ${order.orderNumber}</p>
-            <p><strong>Invoice #:</strong> ${order.tax?.treatment ? order.taxInvoiceNumber || "-" : order.invoiceNumber}</p>
-            <p><strong>Buyer:</strong> ${order.buyerName} (${order.buyerEmail})</p>
-            <p><strong>Total Pieces:</strong> ${order.totalPieces} (${order.totalSets} sets)</p>
-            <p><strong>Total Amount:</strong> ₹${order.totalAmount.toLocaleString("en-IN")}</p>
-          </div>`,
-      });
-    } catch (emailError) {}
-  }
+  const snapshot = order.toObject();
+  await sendOrderConfirmationEmail(snapshot);
+  await sendOrderConfirmationEmail(snapshot, "admin");
 
   return order.toObject();
 };
@@ -2165,13 +2356,52 @@ export const recordPaymentIssue = async (orderId, message, expected) => {
   return order;
 };
 
+// Return only the purchase snapshot. Internal stock, reservations, notes, payment
+// sessions and provider diagnostics must not travel with a customer response.
+const pick = (source, keys) => Object.fromEntries(keys.split(" ")
+  .filter(key => source?.[key] !== undefined).map(key => [key, source[key]]));
+export function customerOrder(order) {
+  if (!order) return null;
+  const row = pick(order, "_id orderNumber invoiceNumber taxInvoiceNumber buyerName buyerCompany buyerPhone buyerEmail createdAt updatedAt status totalPieces totalSets totalAmount paymentStatus paidAt cfPaymentId cfPaymentCurrency cfPaymentAmount refundRequired awbNumber courierPartner reused");
+  if (order.review) row.review=publicReview(order);
+  if (order.cancellation)
+    row.cancellation = pick(order.cancellation, "state stage requestedAt decidedAt");
+  row.needsPaymentCheck = Boolean(order.cfOrderId || order.paymentAttempt || order.paymentIssue);
+  row.items = (order.items || []).map(item => ({
+    ...pick(item, "name image sku pricePerPiece listPricePerPiece pieces sets remainderPieces colour setId piecesPerSet subtotal hsnCode gstRate taxableValue shippingShare cgst sgst igst"),
+    product: item.product?._id ?? item.product,
+    ...(Array.isArray(item.setSizes) ? { setSizes: item.setSizes.map(s => pick(s, "size qty")) } : {}),
+  }));
+  if (order.shippingAddress) row.shippingAddress = pick(order.shippingAddress, "addressLine1 addressLine2 city state pincode country alternatePhone");
+  if (order.tax) row.tax = pick(order.tax, "treatment sellerGstin placeOfSupply placeOfSupplyCode customerCountry customerCountryCode currency taxableAmount shippingAmount cgstAmount sgstAmount igstAmount totalTax roundOff");
+  if (order.customerGst) row.customerGst = pick(order.customerGst, "gstin legalName registeredAddress");
+  if (order.shipping) row.shipping = pick(order.shipping, "method charge currency estimatedDays totalWeightKg chargeableKg quoteCurrency quoteAmount");
+  return row;
+}
+
+export function customerOrderError(error, fallback) {
+  if (/only \d+ sets? available|Available: \d+ pieces/i.test(error.message))
+    return "The requested quantity is no longer available. Refresh your cart and reduce the quantity.";
+  return error.statusCode >= 400 && error.statusCode < 500 ? error.message : fallback;
+}
+
 export const getUserOrders = async (userId) => {
-  return Order.find({ userId }).sort({ createdAt: -1 }).lean();
+  return Order.find({ userId }).select("-paymentSessionId -adminNotes +cancellation +review").sort({ createdAt: -1 }).lean();
 };
 
-export const getOrderById = async (id) => {
+export const getOrderById = async (id, viewer) => {
   if (!mongoose.isValidObjectId(id)) throw httpError("Order not found", 404);
-  const order = await Order.findById(id).select("+setReservation").lean();
+  const filter = { _id: id };
+  if (viewer?.role === "customer") {
+    if (!viewer.id) throw httpError("Order not found", 404);
+    filter.userId = viewer.id;
+  }
+  const order = await Order.findOne(filter).select("+setReservation +cancellation +review").lean();
+  if (order?.review && viewer?.role==="staff") order.review=publicReview(order);
+  if (order?.review && viewer?.role==="admin") {
+    const {history}=order.review;
+    order.review={...publicReview(order),history};
+  }
   if (order && Object.hasOwn(order, "setReservation"))
     Object.defineProperty(order, "setReservation", { enumerable: false });
   if (!order) {
@@ -2186,13 +2416,13 @@ export const getOrderByOrderNumber = async (orderNumber) => {
   return Order.findOne({ orderNumber });
 };
 
-// Cashfree order ids are "ORD-12" (first attempt) or "ORD-12-R2" (retry).
+// Cashfree uses the exact stored reference, optionally followed by a retry suffix.
 // Match the current cfOrderId first, then the base order number, so a payment made
 // on an OLDER attempt is still attributed to the right order.
 export const getOrderByCfOrderId = async (cfOrderId) => {
   const id = String(cfOrderId || "");
   const base = id.replace(/-R\d+$/, "");
-  if (!/^ORD-\d+$/.test(base)) return null;
+  if (!isOrderNumber(base)) return null;
   return Order.findOne({ orderNumber: base }).select("+setReservation").read("primary").lean();
 };
 
@@ -2240,7 +2470,8 @@ export const getAllOrdersAdmin = async ({
 }) => {
   const query = {};
 
-  if (status && status !== "all") query.status = status;
+  if (status === "requests") query["cancellation.state"] = "requested";
+  else if (status && status !== "all") query.status = status;
   if (payment && ["paid", "pending", "failed"].includes(payment))
     query.paymentStatus = payment;
 
@@ -2257,11 +2488,16 @@ export const getAllOrdersAdmin = async ({
   const skip = (pageNum - 1) * limitNum;
   const total = await Order.countDocuments(query);
   const orders = await Order.find(query)
+    .select("+cancellation +review")
     .sort({ createdAt: -1 })
     .skip(skip)
     .limit(limitNum)
     .lean();
 
+  for (const row of orders) {
+    if (row.review) row.review=publicReview(row);
+    if (row.cancellation) row.cancellation = { state: row.cancellation.state };
+  }
   return {
     orders,
     pagination: {
@@ -2391,7 +2627,7 @@ async function paidJournal(row, guard, fresh) {
   }
 }
 
-async function cancelPaidStock(order, retry = false) {
+async function cancelPaidStock(order, retry = false, decision) {
   const _id = order._id, c = mongoose.connection;
   const db = c.db, client = c.getClient();
   const { reserveImport } = await import("./importGuard.js");
@@ -2414,13 +2650,14 @@ async function cancelPaidStock(order, retry = false) {
     const notes = ["REFUND REQUIRED: order was cancelled after payment - refund in Cashfree dashboard."];
     if (row.zohoPushed) notes.push("Zoho adjustment was already pushed - reverse it manually in Zoho.");
     if (row.paymentIssue) notes.push(row.paymentIssue);
-    const changes = { status: "cancelled", refundRequired: true, paymentIssue: notes.join(" ") };
+    const changes = { status: "cancelled", refundRequired: true, paymentIssue: notes.join(" "),
+      ...(decision ? { cancellation: decision } : {}) };
     const { key } = Object.hasOwn(row, "stockRecoveryId") && !(await hasHeldSale(row))
       ? await paidJournal(row, guard, true)
       : await planPaidReturn({ ...row, ...changes }, true, false, failureProduct, failureTarget);
     await guard();
     const result = await Order.collection.updateOne({
-      _id, paidReturnKey: { $exists: false }, $expr: sweepSnapshot(row),
+      _id, ...reviewGuard(decision), paidReturnKey: { $exists: false }, $expr: sweepSnapshot(row),
       zohoPushed: Object.hasOwn(row, "zohoPushed") ? row.zohoPushed : { $exists: false },
     }, {
       $set: { ...changes, ...(key === null ? { stockRestored: true } : { paidReturnKey: key }) },
@@ -2466,12 +2703,79 @@ async function finishPaidStock(row, guard) {
   }
 }
 
+// Requests are single-use. A rejection never changes the order or stock.
+const reviewGuard = decision => decision
+  ? { "cancellation.state": "requested", "cancellation.requestedAt": decision.requestedAt }
+  : { "cancellation.state": { $nin: ["requested", "approved"] } };
+
+export async function reviewCancellation(id, actor, { action, reason, stage, requestTime } = {}) {
+  if (!mongoose.isObjectIdOrHexString(id)) throw httpError("Order not found.", 404);
+  const own = action === "request";
+  if (!actor?.id || actor.role !== (own ? "customer" : "admin"))
+    throw httpError("Access denied.", 403);
+  if (!["request","support","approve","reject"].includes(action) ||
+      typeof reason !== "string" || !reason.trim() || reason.length > 500 ||
+      /[\u0000-\u001f\u007f]/.test(reason))
+    throw httpError("Enter a reason in one line, up to 500 characters.");
+  const asking = own || action === "support";
+  const row = await Order.findOne({ _id: id, ...(own ? {userId:actor.id} : {}) })
+    .select("+cancellation +confirmedAt +confirmedBy +review").read("primary").lean();
+  if (!row) throw httpError("Order not found.", 404);
+  const conflict = () => httpError("Order or request changed. Refresh and review it again.",409);
+  // A later support case never erases or changes the decision on a previous request.
+  const repeat = action === "support" && row.cancellation?.state === "rejected";
+  if (stage !== row.status ||
+      ((repeat || (!asking && row.cancellation?.history?.length) || (!asking && requestTime != null)) &&
+        requestTime !== row.cancellation?.requestedAt?.toISOString()) ||
+      (asking && ((row.cancellation && !repeat) || row.status === "cancelled")) ||
+      (!asking && row.cancellation?.state !== "requested")) throw conflict();
+  if (own && (row.status !== "pending" || row.confirmedAt || row.confirmedBy))
+    throw httpError("Please contact support after confirmation.",409);
+  const { history = [], ...last } = row.cancellation || {};
+  const decision = asking ? {
+    ...(repeat ? {history:[...history, last]} : {}),
+    state:"requested", via:own ? "customer" : "support", stage:row.status,
+    requestedAt:new Date(Math.max(Date.now(), Number(last.requestedAt || 0) + 1)), requestedBy:String(actor.id), reason:reason.trim(),
+  } : { ...row.cancellation, state:action === "approve" ? "approved" : "rejected",
+    decidedAt:new Date(), decidedBy:String(actor.id), decisionReason:reason.trim() };
+  const dispatched = ["shipped","delivered"].includes(row.status);
+  if (action === "approve" && !dispatched && row.status !== "cancelled") {
+    await updateOrderStatus(id, {status:"cancelled"}, actor, { decision, row });
+  } else {
+    // An approved post-dispatch exception must not put goods back in stock.
+    // Keep the shipment record, and flag any paid obligation for manual review.
+    const result = await Order.updateOne({
+      _id:row._id, userId:row.userId, status:row.status, paymentStatus:row.paymentStatus,
+      ...(own ? { confirmedAt:{$exists:false}, confirmedBy:{$exists:false} } : {}),
+      ...(repeat ? {"cancellation.state":"rejected", "cancellation.requestedAt":last.requestedAt}
+        : asking ? { cancellation:{$exists:false} } : reviewGuard(decision)),
+    }, { $set:{ cancellation:decision, ...(action === "approve" && row.paymentStatus === "paid"
+        ? { refundRequired:true } : {}) } },
+    { runValidators:true, writeConcern:{w:"majority",j:true} });
+    if (result.modifiedCount !== 1) throw conflict();
+  }
+  const subject = dispatched ? "Return " : "Cancellation ";
+  // An email or push failure must not invalidate a committed request/decision.
+  await Notification.create({
+    ...(own ? {isGlobalAdmin:true} : {recipientId:row.userId}),
+    type:"order_status", relatedOrderId:row._id, title:subject + decision.state,
+    message:"Order " + row.orderNumber + " · " + subject + decision.state + ". Open the order for details.",
+    link:(own ? "/operations-center/orders/" : "/my-orders/") + id,
+  }).catch(() => console.error("[orders] cancellation notification unavailable"));
+  if (row.review && !own) {
+    await sendOrderConfirmationEmail(row,"customer",{key:"case-"+id+"-"+Number(decision.requestedAt)+"-"+decision.state,
+      title:subject+decision.state+". Check your order for details."}).catch(()=>{});
+  }
+  return { state:decision.state };
+}
+
 export const updateOrderStatus = async (
   id,
   { status, awbNumber, courierPartner, adminNotes },
   actor,
+  review,
 ) => {
-  const order = await Order.findById(id).select("+setReservation");
+  const order = await Order.findById(id).select("+setReservation +cancellation");
   if (!order) throw httpError("Order not found", 404);
 
   if (
@@ -2488,6 +2792,19 @@ export const updateOrderStatus = async (
     if (v !== undefined && (typeof v !== "string" || v.length > 1000)) {
       throw httpError(`${label} is invalid.`);
     }
+  }
+
+  const decision = review?.decision;
+  if ((status === "cancelled" && actor && actor.role !== "admin") || (decision && actor?.role !== "admin"))
+    throw httpError("Administrator approval required.",403);
+  if (decision) {
+    if (decision.state !== "approved" || status !== "cancelled" || order.status !== review.row.status ||
+        order.paymentStatus !== review.row.paymentStatus ||
+        order.cancellation?.state !== "requested" || +order.cancellation.requestedAt !== +decision.requestedAt)
+      throw httpError("Order changed. Refresh before approving.",409);
+  } else if (["requested","approved"].includes(order.cancellation?.state) &&
+      !(status === "cancelled" && order.status === "cancelled" && order.cancellation.state === "approved")) {
+    throw httpError("Resolve the cancellation before changing this order.",409);
   }
 
   if (status && status !== order.status && localReturnScope() &&
@@ -2523,13 +2840,13 @@ export const updateOrderStatus = async (
       order.setStockReserved && localReturnScope();
     let moved;
     if (paidCancel) {
-      if (await cancelPaidStock(order)) moved = await Order.findById(order._id).read("primary");
+      if (await cancelPaidStock(order, false, decision)) moved = await Order.findById(order._id).read("primary");
     } else if (release) {
-      if (await returnHeldStock(order._id, "Order cancelled", order, undefined, order))
+      if (await returnHeldStock(order._id, "Order cancelled", order, undefined, order, decision))
         moved = await Order.findById(order._id).read("primary");
     } else {
       moved = await Order.findOneAndUpdate(
-        { _id: id, status: order.status, ...noOpenFailure,
+        { _id: id, status: order.status, ...noOpenFailure, ...reviewGuard(decision),
           ...(confirming ? {
             paymentStatus: "paid", paidAt: { $type: "date" }, stockDeducted: true,
             stockRestored: false, stockShortLines: { $size: 0 }, refundRequired: { $ne: true },
@@ -2549,7 +2866,8 @@ export const updateOrderStatus = async (
           } : {}) },
         { $set: confirming ? {
           status, confirmedAt: new Date(), confirmedBy: String(actor.id || actor.email),
-        } : { status } },
+        } : { status, ...(decision ? { cancellation:decision } : {}),
+          ...(status === "cancelled" && order.paymentStatus === "paid" ? {refundRequired:true} : {}) } },
         { new: true, writeConcern: { w: "majority", j: true } },
       );
     }
@@ -2559,7 +2877,7 @@ export const updateOrderStatus = async (
         409,
       );
     if (status === "cancelled" && !paidCancel) await applyCancellationEffects(moved);
-    if (moved.userId) {
+    if (moved.userId && !decision) {
       await Notification.create({
         recipientId: moved.userId,
         type: "order_status",
@@ -2568,6 +2886,8 @@ export const updateOrderStatus = async (
         relatedOrderId: moved._id,
         link: `/my-orders/${moved._id}`,
       });
+      if (await Order.exists({_id:id,"review.checkoutId":{$exists:true}}))
+        await sendOrderConfirmationEmail(moved,"customer",{key:"state-"+id+"-"+status,title:"Order "+status+"."}).catch(()=>{});
     }
   }
 
@@ -2576,7 +2896,10 @@ export const updateOrderStatus = async (
   if (courierPartner !== undefined) set.courierPartner = courierPartner;
   if (adminNotes !== undefined) set.adminNotes = adminNotes;
   if (Object.keys(set).length)
-    await Order.updateOne({ _id: id }, { $set: set });
+    {
+      const updated = await Order.updateOne({ _id:id, status:status || order.status, ...reviewGuard() }, { $set:set });
+      if (!updated.matchedCount) throw httpError("Order changed. Refresh before updating tracking.",409);
+    }
 
   return (await Order.findById(id)).toObject();
 };
@@ -2617,7 +2940,7 @@ function canReturnHeld(row) {
     row.stockDeducted === false && row.stockRestored === false &&
     !Object.hasOwn(row, "stockRecoveryId") && Array.isArray(row.stockShortLines) &&
     !row.stockShortLines.length && Array.isArray(row.items) && row.items.length > 0 &&
-    typeof row.orderNumber === "string" && /^ORD-\d+$/.test(row.orderNumber) &&
+    typeof row.orderNumber === "string" && isOrderNumber(row.orderNumber) &&
     Number.isSafeInteger(row.paymentAttempt) && row.paymentAttempt >= 0 &&
     typeof row.paymentSessionId === "string" && typeof row.cfOrderId === "string" &&
     Number.isFinite(row.totalAmount) && row.totalAmount > 0;
@@ -2625,7 +2948,7 @@ function canReturnHeld(row) {
 
 // A sweep or admin read must lose to a concurrent renewal, attempt or payment.
 // A zero-line, incomplete or unmatched hold never reaches the claim.
-async function returnHeldStock(id, why, expected, failure, admin) {
+async function returnHeldStock(id, why, expected, failure, admin, decision) {
   requireReturn(ordinaryReasons.includes(why) && localReturnScope());
   const _id = typeof id === "string" && /^[a-f\d]{24}$/i.test(id)
     ? new mongoose.Types.ObjectId(id) : id;
@@ -2652,6 +2975,7 @@ async function returnHeldStock(id, why, expected, failure, admin) {
   }
   const changes = {};
   if (admin) changes.status = "cancelled";
+  if (decision) changes.cancellation = decision;
   if (failure) changes.paymentStatus = "failed";
   const client = mongoose.connection.getClient(), db = mongoose.connection.db;
   const { reserveImport } = await import("./importGuard.js");
@@ -2666,7 +2990,7 @@ async function returnHeldStock(id, why, expected, failure, admin) {
     const { key } = await unusedPlan(target, true);
     await guard();
     const result = await Order.collection.updateOne({
-      _id, "setReservation.releaseKey": { $exists: false }, $expr: sweepSnapshot(row),
+      _id, ...(admin ? reviewGuard(decision) : {}), "setReservation.releaseKey": { $exists: false }, $expr: sweepSnapshot(row),
     }, {
       $set: { ...changes, "setReservation.releaseKey": key },
       $currentDate: { updatedAt: true },
@@ -2827,8 +3151,8 @@ async function returnUnusedHold(candidate, hours) {
       const { key } = await unusedPlan({ ...candidate, status, paymentIssue }, true);
       await guard();
       const claim = await Order.collection.updateOne(
-        { _id, status: "pending", "setReservation.releaseKey": { $exists: false },
-          $expr: sweepSnapshot(candidate) },
+        { _id, status: "pending", ...expiryGuard(candidate),
+          "setReservation.releaseKey": { $exists: false }, $expr: sweepSnapshot(candidate) },
         { $set: { status, paymentIssue, "setReservation.releaseKey": key },
           $currentDate: { updatedAt: true } }, failureWrite);
       if (!claim.acknowledged || claim.modifiedCount !== 1) return false;
@@ -2873,7 +3197,10 @@ export const expireStaleUnpaidOrders = async (hours = 48) => {
   if (!Number.isFinite(hours) || hours <= 0) return 0;
   const { cancelled } = await runPaymentSweep(
     { ageMs: hours * 3_600_000, limit: 500, hours }, markOrderPaid, recordPaymentIssue,
-    returnUnusedHold,
+    returnUnusedHold, async id => {
+      const closed = await Order.findOne({ _id: id, status: "cancelled" });
+      if (closed) await reviewNotice(closed, "expired", "The unpaid order expired. Contact support for help.");
+    },
   );
   return cancelled;
 };

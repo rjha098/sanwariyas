@@ -13,7 +13,14 @@ function load(token, ids) {
     const promise = Promise.resolve().then(async () => {
       pending.delete(token);
       const data = await checkProductsAvailability([...unique], token);
-      return new Map(data.prices.map((row) => [row._id, row]));
+      const prices = new Map(data.prices.map((row) => [row._id, row]));
+      // The same response already checks availability. Never treat a failed or
+      // inconsistent price response as permission to remove cart lines.
+      const ids = data.success && Array.isArray(data.availableIds)
+        ? new Set(data.availableIds) : null;
+      const consistent = ids && ids.size === prices.size &&
+        [...ids].every(id => prices.has(id) && unique.has(id));
+      return { prices, available: consistent ? ids : null };
     });
     batch = { unique, promise };
     pending.set(token, batch);
@@ -31,7 +38,7 @@ export function useProductPrices(ids, revision = 0) {
     if (!access || !key) return;
     let current = true;
     load(access, key.split(",")).then(
-      prices => { if (current) setState({ access, key, prices, revision }); },
+      result => { if (current) setState({ access, key, ...result, revision }); },
       () => { if (current) setState({ access, key, revision, failed: true }); },
     );
     return () => { current = false; };
@@ -40,6 +47,7 @@ export function useProductPrices(ids, revision = 0) {
     state.key === key && state.revision === revision;
   return {
     prices: ready ? state.prices : undefined,
+    available: ready ? state.available : undefined,
     pending: Boolean(authChecking || (access && key && !ready)),
     failed: Boolean(ready && state.failed),
   };

@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/services/paymentService.js
 // PURPOSE: All direct communication with Cashfree lives HERE, and only here.
 // The secret key never leaves this file / the server.
@@ -152,16 +153,15 @@ const customerPhoneFor = (order) => {
     err.statusCode = 400;
     throw err;
   }
-  const digits = String(
-    order.buyerPhone || order.shippingAddress?.alternatePhone || "",
-  ).replace(/\D/g, "");
-  return digits.length >= 10 ? digits.slice(-10) : "9999999999";
+  const digits = String(order.buyerPhone || order.shippingAddress?.alternatePhone || "").replace(/\D/g,"");
+  if (/^[6-9]\d{9}$/.test(digits)) return digits;
+  throw Object.assign(new Error("Add a valid phone number before payment."), {statusCode:400});
 };
 
 // Only an issued attempt or the exact reserved retry can settle an order.
 export function attemptNumber(order, id = order.cfOrderId) {
   const base = order.orderNumber;
-  if (typeof id !== "string" || !/^ORD-\d+$/.test(base)) return 0;
+  if (typeof id !== "string" || !isOrderNumber(base)) return 0;
   if (id === base) return 1;
   if (!id.startsWith(base + "-R")) return 0;
   const suffix = id.slice(base.length + 2);
@@ -260,7 +260,8 @@ export const createPaymentSession = async (order, { cfOrderId } = {}) => {
     },
     // Unpaid Cashfree orders stop accepting payment after 24h. Our server
     // auto-cancels unpaid website orders only after 48h.
-    order_expiry_time: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    order_expiry_time: new Date(order.review ? Math.min(+order.review.dueAt, +order.setReservedUntil || Infinity,
+      +order.review.pieceUntil || Infinity) - 30000 : Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   };
 
   if (!toPaise(request.order_amount)) throw Error("Invalid payable amount.");
@@ -276,6 +277,54 @@ export const createPaymentSession = async (order, { cfOrderId } = {}) => {
 };
 
 // Server-to-server status check (safety net when the webhook is delayed).
+// Read only. Every refund must match an issued attempt and a successful
+// payment recorded on this order. A flag or dashboard note is not evidence.
+export async function readRefunds(order) {
+  const unavailable = () => { throw Error("Refund verification unavailable."); };
+  const count = Math.max(order.paymentAttempt || 0, attemptNumber(order));
+  if (order.paymentStatus !== "paid" || !order.cfPaymentId || !Number.isSafeInteger(count) ||
+      count < 1 || count > 10 || !issuedAttempt(order,order.cfOrderId)) unavailable();
+  const paid = new Set([order.cfPaymentId,...(order.duplicatePaymentIds || [])]);
+  const seen = new Map(), totals = new Map();
+  const client = getClient();
+  const ids = new Set([order.cfOrderId,order.orderNumber]);
+  for (let n=2; n<=count; n++) ids.add(order.orderNumber+"-R"+n);
+  for (const id of ids) {
+    if (!issuedAttempt(order,id)) unavailable();
+    const {data} = await client.PGOrderFetchRefunds(id,undefined,undefined,{timeout:8000});
+    if (!Array.isArray(data)) unavailable();
+    if (!data.length) continue;
+    const {data:payments} = await client.PGOrderFetchPayments(id,undefined,undefined,{timeout:8000});
+    if (!Array.isArray(payments)) unavailable();
+    for (const r of data) {
+      const key = r?.cf_refund_id, pid = r?.cf_payment_id;
+      const amount = toPaise(r?.refund_amount);
+      if (!r || r.order_id !== id || !paid.has(pid) ||
+          typeof key !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(key) ||
+          !amount || !["SUCCESS","PENDING","ONHOLD","CANCELLED","FAILED"].includes(r.refund_status))
+        unavailable();
+      const hits = payments.filter(p => p?.order_id===id && verifiedSuccess(p,order,id)?.cfPaymentId===pid);
+      if (hits.length!==1) unavailable();
+      const payment = hits[0];
+      const limit = r.refund_currency === "INR" ? toPaise(order.totalAmount)
+        : r.refund_currency===payment.payment_currency ? toPaise(payment.payment_amount) : null;
+      if (!limit || amount>limit) unavailable();
+      const fingerprint = JSON.stringify([id,pid,amount,r.refund_currency,r.refund_status]);
+      if (seen.has(key)) {
+        if (seen.get(key).fingerprint !== fingerprint) unavailable();
+        continue;
+      }
+      const sum = totals.get(pid) || {currency:r.refund_currency, value:0, id};
+      if (sum.currency!==r.refund_currency || sum.id!==id) unavailable();
+      if (!["FAILED","CANCELLED"].includes(r.refund_status)) sum.value+=amount;
+      if (sum.value>limit) unavailable();
+      totals.set(pid,sum);
+      seen.set(key,{fingerprint, line:{status:r.refund_status, amount:amount/100, currency:r.refund_currency}});
+    }
+  }
+  return [...seen.values()].map(entry => entry.line);
+}
+
 export const fetchCashfreeOrder = async (cfOrderId) => {
   const cashfree = getClient();
   const response = await cashfree.PGFetchOrder(cfOrderId);

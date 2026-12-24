@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // server/services/paymentReconciliation.js
 import mongoose from "mongoose";
 import Order from "../models/Order.js";
@@ -30,6 +31,26 @@ export function sweepSnapshot(row) {
     : { $eq: [{ $type: "$" + k }, "missing"] }) };
 }
 
+// The age limit applies only to legacy orders. Recheck review and handoff
+// ownership in the write itself, including changes without an updatedAt bump.
+// Keep these filters separate from the durable stock journal snapshot.
+function availableForExpiry(now) {
+  return {
+    "cancellation.state": { $nin: ["requested", "approved"] },
+    $or: [
+      { "review.sessionKey": { $exists: false }, "review.sessionUntil": { $exists: false } },
+      { "review.sessionUntil": { $lte: now } },
+    ],
+  };
+}
+
+export function expiryGuard(row) {
+  return {
+    ...availableForExpiry(new Date()),
+    ...(row.review ? { "review.dueAt": row.review.dueAt } : { review: { $exists: false } }),
+  };
+}
+
 // A process-local position is only a fairness hint. Decisions are never cached.
 // A restart may repeat a page and every action still requires fresh evidence.
 const positions = new WeakMap();
@@ -39,12 +60,17 @@ async function candidates(cutoff, limit, expiry) {
   const pages = positions.get(client);
   const name = expiry ? "expiry" : "poll";
   const base = {
-    ...(expiry ? { $and: [{ $or: [
-      { status: "pending" },
-      { status: "cancelled", "setReservation.releaseKey": { $exists: true } },
-    ] }] } : { status: "pending" }),
     paymentStatus: { $in: ["pending", "failed"] },
-    createdAt: { $type: "date", $lt: cutoff },
+    ...(expiry ? {
+      $and: [
+        { $or: [{ status:"pending" },{ status:"cancelled","setReservation.releaseKey":{$exists:true}}] },
+        availableForExpiry(new Date()),
+        { $or: [
+          { review: { $exists: false }, createdAt: { $type: "date", $lt: cutoff } },
+          { "review.dueAt": { $lte: new Date() } },
+        ] },
+      ],
+    } : {status:"pending",createdAt: { $type: "date", $lt: cutoff }}),
     ...(expiry ? {} : { cfOrderId: { $type: "string", $ne: "" } }),
   };
   const page = after => Order.collection.find(after ? {
@@ -52,7 +78,7 @@ async function candidates(cutoff, limit, expiry) {
       { createdAt: { $gt: after.createdAt } },
       { createdAt: after.createdAt, _id: { $gt: after._id } },
     ],
-  } : base, { ...primary, projection })
+  } : base, { ...primary, projection: {...projection,"review.dueAt":1} })
     .sort({ createdAt: 1, _id: 1 }).limit(limit).toArray();
 
   const after = pages[name];
@@ -66,9 +92,9 @@ async function candidates(cutoff, limit, expiry) {
 
 function validOrder(row, cutoff, resume = false) {
   return row._id instanceof ObjectId && row.userId instanceof ObjectId &&
-    typeof row.orderNumber === "string" && /^ORD-\d+$/.test(row.orderNumber) &&
+    typeof row.orderNumber === "string" && isOrderNumber(row.orderNumber) &&
     row.status === (resume ? "cancelled" : "pending") && ["pending", "failed"].includes(row.paymentStatus) &&
-    date(row.createdAt) && row.createdAt < cutoff && row.totalAmount >= 0.01 &&
+    date(row.createdAt) && (row.createdAt < cutoff || (date(row.review?.dueAt) && row.review.dueAt<=new Date())) && row.totalAmount >= 0.01 &&
     Number.isFinite(row.totalAmount) && Number.isSafeInteger(Math.round(row.totalAmount * 100)) &&
     Array.isArray(row.items) && row.items.length > 0;
 }
@@ -138,7 +164,12 @@ async function verify(row, markPaid, report) {
   return (await paymentEvidence(row, cf))?.clear ? "terminal" : "unknown";
 }
 
-export async function runPaymentSweep({ ageMs, limit, hours }, markPaid, report, returnUnused) {
+export async function runPaymentSweep({ ageMs, limit, hours }, markPaid, report, returnUnused, onExpired) {
+  async function notifyExpiry(row) {
+    if (!row.review || !onExpired) return;
+    try { await onExpired(row._id); }
+    catch { console.warn("[orders] expiry notice unavailable"); }
+  }
   const expiry = hours !== undefined;
   const cutoff = new Date(Date.now() - ageMs);
   if (!Number.isFinite(ageMs) || ageMs < 0 || !date(cutoff) ||
@@ -163,7 +194,7 @@ export async function runPaymentSweep({ ageMs, limit, hours }, markPaid, report,
           : !Object.hasOwn(h, "releaseKey") && empty(row.paymentIssue));
       try {
         if (ready && await returnUnused(row, hours)) {
-          if (!resume) result.cancelled++;
+          if (!resume) { result.cancelled++; await notifyExpiry(row); }
         } else result.unverified.push(row._id);
       } catch {
         errors++;
@@ -186,14 +217,15 @@ export async function runPaymentSweep({ ageMs, limit, hours }, markPaid, report,
     else if (state === "unknown") result.unverified.push(row._id);
     else if (expiry && (state === "terminal" || state === "unused") && await canCancel(row)) {
       const saved = await Order.collection.updateOne(
-        { _id: row._id, status: "pending", createdAt: { $lt: cutoff },
+        { _id: row._id, status: "pending", ...expiryGuard(row),
+          ...(!row.review ? { createdAt: { $lt: cutoff } } : {}),
           $expr: sweepSnapshot(row) },
         { $set: { status: "cancelled",
-          paymentIssue: "Auto-cancelled: unpaid after " + hours + "h." },
+          paymentIssue: row.review ? "Auto-cancelled: review or payment deadline passed." : "Auto-cancelled: unpaid after " + hours + "h." },
           $currentDate: { updatedAt: true } },
         { writeConcern: { w: "majority", j: true } },
       );
-      if (saved.modifiedCount === 1) result.cancelled++;
+      if (saved.modifiedCount === 1) { result.cancelled++; await notifyExpiry(row); }
       else result.unverified.push(row._id);
     }
   }

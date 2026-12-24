@@ -5,9 +5,9 @@ import sharp from "sharp";
 import crypto from "crypto";
 import { fileTypeFromBuffer } from "file-type";
 
-export const TARGET_BYTES = 300 * 1024; // a target, not a guarantee
-const DIMENSIONS = [1600, 1400, 1200, 1000, 800];
-const QUALITIES = [82, 74, 66, 58, 50];
+export const TARGET_BYTES = 1100 * 1024; // a target, not a guarantee
+// Keep fine weave detail even when the byte target is exceeded.
+const PRESETS = [[2200, 88], [2048, 85], [1920, 84]];
 
 const HEIC_MIMES = new Set([
   "image/heic",
@@ -44,7 +44,7 @@ const decodeHeic = async (buffer) => {
     const mod = await import("heic-convert");
     heicConvertFn = mod.default || mod;
   }
-  const out = await heicConvertFn({ buffer, format: "JPEG", quality: 0.92 });
+  const out = await heicConvertFn({ buffer, format: "PNG" });
   return Buffer.from(out);
 };
 
@@ -89,29 +89,29 @@ export const optimizeImage = async (inputBuffer) => {
 
   let best = null;
   const deadline = Date.now() + IMAGE_TIME_BUDGET_MS;
-  for (const size of DIMENSIONS) {
-    for (const quality of QUALITIES) {
-      const { data, info } = await base
-        .clone()
-        .resize({
-          width: size,
-          height: size,
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .webp({ quality, effort: 4 })
-        .toBuffer({ resolveWithObject: true });
+  // Each pass starts from the original. Sharp converts tagged inputs to sRGB
+  // and strips private metadata. Never upscale a small original.
+  for (const [size, quality] of PRESETS) {
+    const { data, info } = await base
+      .clone()
+      .resize({
+        width: size,
+        height: size,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .webp({ quality, effort: 4, smartSubsample: true })
+      .toBuffer({ resolveWithObject: true });
 
-      if (!best || data.length < best.buffer.length) {
-        best = { buffer: data, width: info.width, height: info.height };
-      }
-      if (data.length <= TARGET_BYTES) {
-        return finish(best, inputBuffer.length, false);
-      }
-      // time-box: keep the smallest result so far, flag it, move on
-      if (Date.now() > deadline) return finish(best, inputBuffer.length, true);
-      await new Promise((r) => setImmediate(r)); // let API requests through
+    if (!best || data.length < best.buffer.length) {
+      best = { buffer: data, width: info.width, height: info.height };
     }
+    if (data.length <= TARGET_BYTES) {
+      return finish(best, inputBuffer.length, false);
+    }
+    // time-box: keep the smallest result so far, flag it, move on
+    if (Date.now() > deadline) return finish(best, inputBuffer.length, true);
+    await new Promise((r) => setImmediate(r)); // let API requests through
   }
   return finish(best, inputBuffer.length, true);
 };

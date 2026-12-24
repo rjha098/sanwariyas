@@ -54,8 +54,8 @@ export default function InquiryWidget() {
         aria-label="Get in Touch - send a wholesale inquiry"
         title="Get in Touch"
         style={{ writingMode: "vertical-rl", textOrientation: "mixed" }}
-        className="
-          flex items-center gap-1.5
+        className={`
+          ${pathname === "/products" ? "hidden min-[1360px]:flex" : "flex"} items-center gap-1.5
           bg-brand-african
           border border-brand-gold/40
           text-brand-cream
@@ -78,7 +78,7 @@ export default function InquiryWidget() {
           focus-visible:ring-2
           focus-visible:ring-offset-2
           focus-visible:ring-brand-terracotta
-        "
+        `}
       >
         Get in Touch
         <span className="text-brand-gold">&#10022;</span>

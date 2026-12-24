@@ -115,6 +115,13 @@ const buy = (...items) =>
     },
   );
 const pay = (o) => markOrderPaid(o._id, { cfPaymentId: "test-only" });
+// Payment settles stock. Only an administrator can confirm fulfilment.
+const admin = { role: "admin", id: String(new mongoose.Types.ObjectId()) };
+const confirm = (o) => updateOrderStatus(o._id, { status: "confirmed" }, admin);
+async function settle(o) {
+  await pay(o);
+  await confirm(o);
+}
 const cancel = (o) => updateOrderStatus(o._id, { status: "cancelled" });
 const saved = () => store.products.findOne({ _id: product._id });
 const order = (o) => store.orders.findOne({ _id: o._id });
@@ -181,6 +188,23 @@ async function finish(request, status = "completed") {
 const commit = (p, status) =>
   finish(service.commit(actor, p.previewToken, flags), status);
 
+it("blocks a paid pending sale until an administrator confirms it", async () => {
+  const o = await buy();
+  await pay(o);
+  expect(await order(o)).toMatchObject({
+    paymentStatus: "paid", status: "pending", stockDeducted: true,
+  });
+  await check(true);
+  expect((await preview()).plan.groups[0].status).toBe("skipped-conflict");
+  await stock(18);
+  await confirm(o);
+  expect(await order(o)).toMatchObject({
+    status: "confirmed", confirmedBy: admin.id, confirmedAt: expect.any(Date),
+  });
+  await check(false);
+  await stock(18);
+});
+
 it.each([false, true])(
   "allows a verified paid sale, cancelled = %s",
   async (cancelled) => {
@@ -188,6 +212,7 @@ it.each([false, true])(
     await pay(o);
     await pay(o);
     if (cancelled) await cancel(o);
+    else await confirm(o);
     const initial = cancelled ? 20 : 18;
     await stock(initial);
     const history = await order(o);
@@ -227,7 +252,7 @@ it("keeps the unpaid SKU intact while committing its neighbour", async () => {
 
 it("keeps an older unpaid hold when a newer order settles", async () => {
   const first = await buy();
-  await pay(await buy());
+  await settle(await buy());
   await check(true);
   await stock(16);
   await cancel(first);
@@ -244,7 +269,7 @@ it("requires release evidence after expiry and accepts a proven late deduction",
   await check(true);
   expect(await releaseExpiredReservations()).toBe(1);
   await check(false);
-  await pay(o);
+  await settle(o);
   await check(false);
   await stock(18);
   await cancel(o);
@@ -263,7 +288,7 @@ it("distinguishes a failed payment from a finished release and a new hold", asyn
   await check(false);
   await reserveForOrder(await order(o));
   await check(true);
-  await pay(o);
+  await settle(o);
   await check(false);
   await stock(18);
 });
@@ -278,7 +303,7 @@ it.each([
   ["cancelled without return", { status: "cancelled" }],
 ])("blocks contradictory history (%s)", async (_, patch) => {
   const o = await buy();
-  await pay(o);
+  await settle(o);
   await store.orders.updateOne({ _id: o._id }, { $set: patch });
   await check(true);
   await stock(18);
@@ -402,7 +427,7 @@ it("blocks a reservation logged before its order is saved", async () => {
 
 it("rejects a stale preview even when a new sale has already settled", async () => {
   const p = await preview();
-  await pay(await buy());
+  await settle(await buy());
   await check(false);
   const job = await commit(p, "completed-with-failures");
   expect(job.counts.skipped).toBe(1);
@@ -437,7 +462,7 @@ it("rechecks the hold after preparing an otherwise unchanged product", async () 
 it.each([false, true])(
   "resumes after an uncertain write, applied = %s",
   async (applied) => {
-    await pay(await buy());
+    await settle(await buy());
     const p = await preview();
     const proto = Object.getPrototypeOf(store.products);
     const original = proto.replaceOne;
@@ -467,9 +492,9 @@ it.each([false, true])(
 );
 
 it("preserves a later paid sale and gallery when rollback is repeated", async () => {
-  await pay(await buy());
+  await settle(await buy());
   const job = await commit(await preview());
-  await pay(await buy());
+  await settle(await buy());
   await store.products.updateOne(
     { _id: product._id },
     {
@@ -488,7 +513,7 @@ it("preserves a later paid sale and gallery when rollback is repeated", async ()
 it.each(["order", "movement", "quote"])(
   "retains later %s activity even if the quantity looks unchanged",
   async (kind) => {
-    await pay(await buy());
+    await settle(await buy());
     const job = await commit(await preview());
     const refs = { product: product._id, colour: "Red", setId: "A" };
     const createdAt = new Date();
@@ -509,9 +534,9 @@ it.each(["order", "movement", "quote"])(
 it("keeps a simultaneous hold until both checkouts have settled", async () => {
   const [a, b] = await Promise.all([buy(), buy()]);
   await stock(16);
-  await pay(a);
+  await settle(a);
   await check(true);
-  await pay(b);
+  await settle(b);
   await check(false);
   await stock(16);
 });
@@ -559,7 +584,7 @@ it("preserves another five-piece set and its permanent ID", async () => {
   );
   const o = await buy({ ...line(), setId: "B" });
   await check(true);
-  await pay(o);
+  await settle(o);
   await commit(await preview());
   const p = await saved();
   expect(p.stock).toBe(17 * 4 + 4 * 5);
@@ -569,7 +594,7 @@ it("preserves another five-piece set and its permanent ID", async () => {
 
 it("does not clear a paid marker when its reserve evidence is missing", async () => {
   const o = await buy();
-  await pay(o);
+  await settle(o);
   await store.moves.deleteOne({ type: "order_reserve" });
   await check(true);
   await stock(18);

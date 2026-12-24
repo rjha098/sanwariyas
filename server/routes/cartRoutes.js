@@ -10,7 +10,7 @@ router.post("/sync", requireAuth, async (req, res) => {
   try {
     res.json({ success: true, ...(await syncCart(req.body?.items)) });
   } catch (error) {
-    res.status(500).json({ success: false, message: "Could not refresh your cart. Please try again." });
+    res.status(error.statusCode===400?400:500).json({success:false,message:"Could not refresh your cart. Review its items and try again."});
   }
 });
 

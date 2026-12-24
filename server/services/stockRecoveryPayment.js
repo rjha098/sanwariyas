@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // server/services/stockRecoveryPayment.js
 import mongoose from "mongoose";
 import { createHash } from "node:crypto";
@@ -571,7 +572,7 @@ function salePlan(row, cancelling = false, source = null, released = null) {
   const held = row.setStockReserved === true;
   requireSale(ref instanceof ObjectId && date(row.paidAt) && row.userId instanceof ObjectId &&
     row.status === (cancelling ? "cancelled" : "pending") && row.paymentStatus === "paid" &&
-    /^ORD-\d+$/.test(row.orderNumber) && row.stockDeducted === cancelling &&
+    isOrderNumber(row.orderNumber) && row.stockDeducted === cancelling &&
     row.stockRestored === false && (held || (row.setStockReserved === false && row.setReservedUntil == null)) &&
     Array.isArray(row.stockShortLines) && !row.stockShortLines.length &&
     Array.isArray(row.items) && row.items.length && row.items.length <= 100 &&

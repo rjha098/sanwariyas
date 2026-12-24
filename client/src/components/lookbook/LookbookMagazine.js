@@ -6,7 +6,8 @@
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import NextImage from "next/image";
 import { getImageUrl } from "@/lib/imageUrl";
 import {
   isEditorialPage,
@@ -16,8 +17,8 @@ import {
 } from "@/components/lookbook/LookbookGrid";
 
 const fallback = (e) => {
-  e.currentTarget.onerror = null;
-  e.currentTarget.src = "/images/placeholder.png";
+  if (e.currentTarget.getAttribute("src") !== "/images/placeholder.png")
+    e.currentTarget.src = "/images/placeholder.png";
 };
 
 const isTyping = (el) =>
@@ -98,14 +99,9 @@ const MAG_CSS = `
 // One page image with a fade-in once loaded.
 function PageImage({ src, alt, eager }) {
   const [loaded, setLoaded] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (el && el.complete && el.naturalWidth > 0) setLoaded(true);
-  }, [src]);
   return (
-    <img
-      ref={ref}
+    <NextImage
+      fill unoptimized
       className={loaded ? "is-loaded" : ""}
       src={src}
       alt={alt}
@@ -188,6 +184,16 @@ export const orderPages = (items) => {
     .map((x) => x.it);
 };
 
+const wide = () => window.matchMedia("(min-width: 900px)").matches;
+function subscribeWidth(changed) {
+  const mq = window.matchMedia("(min-width: 900px)");
+  mq.addEventListener("change", changed);
+  return () => mq.removeEventListener("change", changed);
+}
+
+const pageStart = (spread, perView) =>
+  perView === 1 || !spread ? spread : 2 * spread - 1;
+
 export default function LookbookMagazine({
   items: rawItems,
   selectedSet,
@@ -199,108 +205,58 @@ export default function LookbookMagazine({
   onOpen,
 }) {
   const items = useMemo(() => orderPages(rawItems), [rawItems]);
-  const [perView, setPerView] = useState(1);
-  const [spread, setSpread] = useState(0);
+  const perView = useSyncExternalStore(subscribeWidth, wide, () => false) ? 2 : 1;
   const swipe = useRef(null);
-  const positioned = useRef(false);
-
-  // Direction of the last page turn (drives the animation only).
-  const prevSpread = useRef(spread);
-  const turnClass =
-    spread === prevSpread.current
-      ? ""
-      : spread > prevSpread.current
-        ? "lbx-turn-next"
-        : "lbx-turn-prev";
-  useEffect(() => {
-    prevSpread.current = spread;
-  }, [spread]);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 900px)");
-    const apply = () => setPerView(mq.matches ? 2 : 1);
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, []);
-
-  // Real-book layout: on wide screens the cover (page 1) stands alone, then
-  // pages face each other as 2-3, 4-5 ... On phones every page is its own spread.
-  const rangeOf = (s) => {
-    if (perView === 1) return [s, s + 1];
-    if (s === 0) return [0, 1];
-    const start = 1 + (s - 1) * 2;
-    return [start, start + 2];
+  // Store the page, not the screen number, so resizing keeps the design in view.
+  const listKey = JSON.stringify(items.map(item => item._id));
+  const [turn, setTurn] = useState(() => ({
+    listKey, page: Math.max(0, items.findIndex(item => item._id === focusId)), direction: "",
+  }));
+  if (turn.listKey !== listKey) {
+    const page = turn.listKey === "[]" ? items.findIndex(item => item._id === focusId) : 0;
+    setTurn({ listKey, page: Math.max(0, page), direction: "" });
+  }
+  const spreads = perView === 1 ? Math.max(1, items.length) : 1 + Math.ceil((items.length - 1) / 2);
+  const spread = perView === 1 ? turn.page : Math.ceil(turn.page / 2);
+  const turnClass = turn.direction;
+  const start = pageStart(spread, perView);
+  const end = pageStart(spread + 1, perView);
+  const current = items.slice(start, end);
+  const go = next => {
+    const target = Math.min(Math.max(next, 0), spreads - 1);
+    if (target !== spread) setTurn({
+      listKey, page: pageStart(target, perView),
+      direction: target > spread ? "lbx-turn-next" : "lbx-turn-prev",
+    });
   };
-  const spreadOf = (at) =>
-    perView === 1 ? at : at === 0 ? 0 : 1 + Math.floor((at - 1) / 2);
-  const spreads =
-    perView === 1
-      ? Math.max(items.length, 1)
-      : Math.max(1 + Math.ceil(Math.max(items.length - 1, 0) / 2), 1);
 
-  // Open at the design the customer was last on (grid -> magazine switch).
+  const lead = current[0]?._id;
   useEffect(() => {
-    if (positioned.current || !focusId) return;
-    const at = items.findIndex((i) => i._id === focusId);
-    if (at >= 0) {
-      positioned.current = true;
-      setSpread(spreadOf(at));
-    }
-  }, [focusId, items, perView]);
+    if (lead) onFocus?.(lead);
+  }, [lead, onFocus]);
 
-  // Reset to the first page ONLY when the list of designs really changes
-  // (filter/search/category) - never because a design was selected.
-  const listKey = useMemo(() => items.map((i) => i._id).join(","), [items]);
-  const firstRun = useRef(true);
+  const onKey = useEffectEvent(e => {
+    if (isTyping(document.activeElement)) return;
+    if (e.key === "ArrowRight") go(spread + 1);
+    if (e.key === "ArrowLeft") go(spread - 1);
+  });
   useEffect(() => {
-    if (firstRun.current) {
-      firstRun.current = false;
-      return;
-    }
-    setSpread(0);
-  }, [listKey]);
-  useEffect(() => setSpread((s) => Math.min(s, spreads - 1)), [spreads]);
+    if (!keysEnabled) return;
+    const handler = e => onKey(e);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [keysEnabled]);
 
-  // Keep the shared "current position" in step with page turns.
-  const spreadMounted = useRef(false);
+  // Preload the same direct display URLs used by the magazine.
   useEffect(() => {
-    if (!spreadMounted.current) {
-      spreadMounted.current = true;
-      return;
-    }
-    const lead = items[rangeOf(spread)[0]];
-    if (lead && onFocus) onFocus(lead._id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spread]);
-
-  const go = (next) => setSpread(Math.min(Math.max(next, 0), spreads - 1));
-
-  useEffect(() => {
-    if (!keysEnabled) return undefined;
-    const onKey = (e) => {
-      if (isTyping(document.activeElement)) return;
-      if (e.key === "ArrowRight")
-        setSpread((s) => Math.min(s + 1, spreads - 1));
-      if (e.key === "ArrowLeft") setSpread((s) => Math.max(s - 1, 0));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [keysEnabled, spreads]);
-
-  const current = items.slice(...rangeOf(spread));
-
-  // Warm the next spread so page turns feel instant.
-  useEffect(() => {
-    items.slice(...rangeOf(spread + 1)).forEach((it) => {
+    items.slice(end, end + perView).forEach(it => {
       const img = new Image();
       img.src = getImageUrl(it.display || it.image);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, spread, perView]);
+  }, [items, end, perView]);
 
   if (!items.length) return null;
-  const first = rangeOf(spread)[0] + 1;
+  const first = start + 1;
   const last = Math.min(first + current.length - 1, items.length);
 
   const onTouchStart = (e) => {
@@ -346,6 +302,7 @@ export default function LookbookMagazine({
                 aria-label={`View ${code} full screen`}
               >
                 <PageImage
+                  key={item.display || item.image}
                   src={getImageUrl(item.display || item.image)}
                   alt={item.title || code}
                   eager={i === 0}

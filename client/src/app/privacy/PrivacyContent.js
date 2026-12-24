@@ -57,7 +57,7 @@ const SECTIONS = [
         text: (
           <>
             We may collect:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-mud">
               <li>Name</li>
               <li>Mobile and WhatsApp number</li>
               <li>Email address</li>
@@ -74,7 +74,7 @@ const SECTIONS = [
       },
       {
         num: "1.2",
-        text: "We may also collect basic website usage information through cookies or analytics tools.",
+        text: "If you choose analytics, we count visits to selected public pages and active visitors. Your choice does not affect checkout.",
       },
     ],
   },
@@ -88,7 +88,7 @@ const SECTIONS = [
         text: (
           <>
             We use your information to:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-mud">
               <li>Respond to your enquiries</li>
               <li>Share catalogues and product information</li>
               <li>Process and manage wholesale orders</li>
@@ -118,7 +118,7 @@ const SECTIONS = [
           <>
             Your information may be shared with trusted service providers when
             necessary, such as:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-mud">
               <li>Payment partners</li>
               <li>Courier and logistics companies</li>
               <li>Website and technology providers</li>
@@ -151,15 +151,19 @@ const SECTIONS = [
   {
     id: "cookies",
     num: "5",
-    title: "Cookies",
+    title: "Cookies, account deletion and retention",
     clauses: [
       {
         num: "5.1",
-        text: "Our website may use cookies and similar technologies to improve your browsing experience and understand how visitors use our website.",
+        text: "Essential cookies and browser storage support sign-in, security, requested notifications, the cart, checkout and privacy choices. Some controls use short-lived storage to remember a dismissal. Google sign-in loads when you choose it.",
       },
       {
         num: "5.2",
-        text: "You can manage or disable cookies through your browser settings.",
+        text: "Functional storage remembers lookbook preferences and selections and enables Google Fonts and Maps. Analytics allows Google Analytics on selected public sections and a browser identifier for live visitor counts. No advertising pixels are enabled. Google services receive connection details such as your IP address when loaded. Accept All enables both optional categories. Reject Optional keeps essential storage only. Use Cookie settings in the footer to change or withdraw consent. Your choice lasts up to 180 days on this browser.",
+      },
+      {
+        num: "5.3",
+        text: "Go to Account Security → Privacy to request deletion. Your account is disabled immediately. Within 30 days, open Forgot password on the sign-in page, choose Recover a deleted account and enter the code sent to your verified email. Sign in again after recovery. After the deadline, recovery ends and eligible data is scheduled for anonymization or removal. We retain necessary transaction, tax, fraud, dispute and outstanding service records. This can include cancellation requests, administrator decisions, payment references and refund records. We use them to resolve your request, verify payment with Cashfree and avoid duplicate refunds.",
       },
     ],
   },
@@ -203,7 +207,7 @@ const SECTIONS = [
         text: (
           <>
             You may contact us to:
-            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-tan">
+            <ul className="list-disc pl-5 mt-2 space-y-1 text-brand-mud">
               <li>Request access to your information</li>
               <li>Correct or update your details</li>
               <li>Request deletion of information, where applicable</li>
@@ -280,7 +284,7 @@ function TableOfContents() {
       aria-label="Privacy Policy sections"
       className="hidden lg:block sticky top-28 self-start w-64 flex-shrink-0"
     >
-      <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-terracotta font-bold mb-5 px-1">
+      <p className="font-sans text-[11px] tracking-[0.3em] uppercase text-brand-rust font-bold mb-5 px-1">
         On This Page
       </p>
       <ul className="space-y-1 border-l-2 border-brand-terracotta/15 pl-0 list-none">
@@ -291,10 +295,10 @@ function TableOfContents() {
               className="group flex items-start gap-3 py-2 px-4 -ml-px border-l-2 border-transparent hover:border-brand-terracotta transition-colors duration-200"
             >
               {/* 👇 LEFT SIDE - THODA CHHOTA KIYA HAI (12px aur 13px/14px) */}
-              <span className="font-sans text-[12px] font-bold text-brand-terracotta/60 group-hover:text-brand-terracotta mt-[2px] flex-shrink-0">
+              <span className="font-sans text-[12px] font-bold text-brand-rust group-hover:text-brand-terracotta mt-[2px] flex-shrink-0">
                 {s.num}
               </span>
-              <span className="font-sans text-[13px] md:text-[14px] text-brand-tan group-hover:text-brand-rust leading-snug transition-colors duration-200">
+              <span className="font-sans text-[13px] md:text-[14px] text-brand-mud group-hover:text-brand-rust leading-snug transition-colors duration-200">
                 {s.title}
               </span>
             </a>
@@ -303,10 +307,10 @@ function TableOfContents() {
       </ul>
 
       <div className="mt-8 p-5 rounded-xl bg-brand-linen border border-brand-terracotta/15">
-        <p className="font-sans text-[11px] tracking-[0.2em] uppercase text-brand-terracotta font-bold mb-1.5">
+        <p className="font-sans text-[11px] tracking-[0.2em] uppercase text-brand-rust font-bold mb-1.5">
           Data Requests
         </p>
-        <p className="font-sans text-[12.5px] text-brand-tan leading-relaxed mb-4">
+        <p className="font-sans text-[12.5px] text-brand-mud leading-relaxed mb-4">
           Reach our administrative desk for data deletion or privacy concerns.
         </p>
         <Link
@@ -324,7 +328,7 @@ function TableOfContents() {
 function MobileJumpMenu() {
   return (
     <div className="lg:hidden mb-8 rounded-xl border border-brand-terracotta/20 bg-brand-linen p-4">
-      <p className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-terracotta font-bold mb-3">
+      <p className="font-sans text-[10px] tracking-[0.3em] uppercase text-brand-rust font-bold mb-3">
         Jump to Section
       </p>
       <div className="flex flex-wrap gap-2">
@@ -334,7 +338,7 @@ function MobileJumpMenu() {
             href={`#${s.id}`}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-brand-terracotta/20 font-sans text-[11.5px] font-semibold text-brand-rust hover:bg-brand-terracotta hover:text-white hover:border-brand-terracotta transition-colors duration-200"
           >
-            <span className="text-brand-terracotta/70">{s.num}.</span> {s.title}
+            <span className="text-brand-rust">{s.num}.</span> {s.title}
           </a>
         ))}
       </div>
@@ -348,7 +352,6 @@ export default function PrivacyPage() {
       <style
         dangerouslySetInnerHTML={{
           __html: `
-            @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Jost:wght@300;400;500;600&display=swap');
             
             .font-sans { font-family: 'Jost', sans-serif !important; }
             .font-display { font-family: 'Playfair Display', serif !important; }
@@ -453,7 +456,7 @@ export default function PrivacyPage() {
           ))}
 
           <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-terracotta font-bold mb-4">
+            <p className="font-sans text-[10px] md:text-xs tracking-[0.6em] uppercase text-brand-rust font-bold mb-4">
               Legal & Policies
             </p>
             <h1 className="font-display text-4xl md:text-5xl lg:text-6xl text-brand-rust font-bold leading-tight drop-shadow-sm">
@@ -464,18 +467,18 @@ export default function PrivacyPage() {
               className="flex items-center justify-center gap-4 mt-6"
             >
               <div className="h-[2px] w-12 md:w-16 bg-gradient-to-r from-transparent to-brand-terracotta" />
-              <span className="text-brand-terracotta text-sm animate-pulse">
+              <span className="text-brand-rust text-sm animate-pulse">
                 ✦
               </span>
               <div className="h-[2px] w-12 md:w-16 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
 
-            <p className="font-serif italic text-brand-tan mt-6 text-sm md:text-base max-w-2xl mx-auto font-medium">
+            <p className="font-serif italic text-brand-mud mt-6 text-sm md:text-base max-w-2xl mx-auto font-medium">
               At SANWARIYAS, we respect your privacy and are committed to
               protecting the information you share with us.
             </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-7 font-sans text-[11px] text-brand-tan">
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-7 font-sans text-[11px] text-brand-mud">
               <span className="inline-flex items-center gap-1.5">
                 <svg
                   width="13"
@@ -520,7 +523,7 @@ export default function PrivacyPage() {
                     <circle cx="12" cy="12" r="10" />
                     <path d="M12 16v-4M12 8h.01" />
                   </svg>
-                  <p className="font-sans text-[13px] text-brand-tan leading-relaxed">
+                  <p className="font-sans text-[13px] text-brand-mud leading-relaxed">
                     SANWARIYAS is a B2B manufacturer and wholesale supplier of
                     women's ethnic wear.
                   </p>
@@ -545,7 +548,7 @@ export default function PrivacyPage() {
                       <ol className="space-y-4 list-none">
                         {section.clauses.map((clause) => (
                           <li key={clause.num} className="flex gap-4">
-                            <span className="font-sans text-[12px] font-bold text-brand-terracotta/70 flex-shrink-0 mt-0.5 w-10">
+                            <span className="font-sans text-[12px] font-bold text-brand-rust flex-shrink-0 mt-0.5 w-10">
                               {clause.num}
                             </span>
                             <div className="font-sans text-[14px] md:text-[15px] text-brand-espresso leading-relaxed m-0 w-full">
@@ -576,7 +579,7 @@ export default function PrivacyPage() {
                         Contact & Administrative Desk
                       </h2>
                     </div>
-                    <p className="font-sans text-[14px] text-brand-tan leading-relaxed mb-4">
+                    <p className="font-sans text-[14px] text-brand-mud leading-relaxed mb-4">
                       If you have any questions, concerns, requests, or
                       complaints regarding this Privacy Policy or the handling
                       of your personal information, please contact SANWARIYAS
@@ -597,7 +600,7 @@ export default function PrivacyPage() {
                           <path d="M2 7l10 6 10-6" />
                         </svg>
                         <div>
-                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-brand-terracotta font-bold m-0">
+                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-brand-rust font-bold m-0">
                             Email
                           </p>
                           <p className="font-sans text-[13px] text-brand-rust font-semibold m-0">
@@ -621,7 +624,7 @@ export default function PrivacyPage() {
                           />
                         </svg>
                         <div>
-                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-brand-terracotta font-bold m-0">
+                          <p className="font-sans text-[9px] tracking-[0.2em] uppercase text-brand-rust font-bold m-0">
                             Phone / WhatsApp
                           </p>
                           <p className="font-sans text-[13px] text-brand-rust font-semibold m-0">
@@ -630,7 +633,7 @@ export default function PrivacyPage() {
                         </div>
                       </div>
                     </div>
-                    <p className="mt-5 font-sans text-xs text-brand-tan italic border-t border-brand-terracotta/10 pt-4">
+                    <p className="mt-5 font-sans text-xs text-brand-mud italic border-t border-brand-terracotta/10 pt-4">
                       * For privacy-related requests, please include enough
                       information for us to identify your account or request.
                     </p>

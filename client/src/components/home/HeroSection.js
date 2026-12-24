@@ -51,7 +51,6 @@ const slides = [
 ];
 
 const STYLES = `
-  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&family=Jost:wght@300;400;500;600&family=Playfair+Display:wght@400;600&display=swap');
 
   @keyframes dotPulse {
     0%,100%{ transform:scale(1); opacity:1; }

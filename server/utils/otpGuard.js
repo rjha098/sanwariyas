@@ -77,9 +77,25 @@ export const assertNotLocked = async (key) => {
   return null;
 };
 
+// A restore may have the data before the index. Both upserts rely on it.
+// Refuse the operation until the declared index is available. Never build it here.
+async function requireOtpKeyIndex() {
+  try {
+    const indexes = await OtpGuard.collection.indexes();
+    if (indexes.some(index =>
+      index.unique === true && !index.partialFilterExpression && !index.sparse &&
+      Object.keys(index.key).length === 1 && index.key.key === 1
+    )) return;
+  } catch {
+    // A missing collection or unavailable index listing also fails closed.
+  }
+  throw new OtpError(503, "Verification is temporarily unavailable. Try again later.");
+}
+
 // Enforces cooldown + hourly cap for SENDING a code. Atomic: two requests in
 // the same instant cannot both pass (the loser hits the unique key).
 export const claimSend = async (key) => {
+  await requireOtpKeyIndex();
   const now = Date.now();
   const existing = await OtpGuard.findOne({ key });
 
@@ -149,6 +165,7 @@ export const claimSend = async (key) => {
 
 // Counts ONE verification attempt atomically BEFORE the code is compared.
 export const countAttempt = async (key) => {
+  await requireOtpKeyIndex();
   let g = null;
   for (let i = 0; i < 2 && !g; i += 1) {
     try {

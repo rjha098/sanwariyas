@@ -15,6 +15,7 @@ import { useProductPrice } from "@/hooks/useProductPrices";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { getAddError, parseQuantity } from "@/lib/quantityRules";
+import {useProductVariant,useQuantityCheck} from "./ProductVariantContext";
 import { saveBuyNow } from "@/lib/buyNow";
 import { linePrice } from "@/lib/setRules";
 import { getImageUrl } from "@/lib/imageUrl";
@@ -27,9 +28,12 @@ const ADDED_MS = 1800;
 
 // Products imported with set composition + colours use SetOrderBox;
 // older piece-based products keep the original calculator below.
-export default function AddToCartBox({ product: details }) {
+export default function AddToCartBox({ product: initial }) {
+  const variant=useProductVariant();
+  const details=variant?.product ?? initial;
   const { isAuthenticated } = useAuth();
   const { price, message } = useProductPrice(details);
+  if(details.isAvailable===false || (details.setConfigs?.length && !variant?.set)) return <p role="status">Currently unavailable. Refresh to check this product again.</p>;
   if (!price) return (
     <div className="sw-panel sw-panel--pad space-y-4">
       <p className="sw-eyebrow">Minimum order · 2 sets</p>
@@ -85,10 +89,11 @@ export default function AddToCartBox({ product: details }) {
 function LegacyAddToCartBox({ product }) {
   const router = useRouter();
   const { items, addItem } = useCart();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const toast = useToast();
 
   // Kept as TEXT so a typed value such as "23" is shown as typed (never silently changed).
+  const { checking, check } = useQuantityCheck(token,product,toast);
   const [qty, setQty] = useState(String(MIN_PIECES));
   const [added, setAdded] = useState(false);
   const [buying, setBuying] = useState(false);
@@ -103,7 +108,6 @@ function LegacyAddToCartBox({ product }) {
     [],
   );
 
-  const stock = typeof product.stock === "number" ? product.stock : undefined;
   const inCart = useMemo(() => {
     const line = items.find((i) => i.productId === product._id);
     return line ? parseQuantity(line.pieces) || 0 : 0;
@@ -114,14 +118,14 @@ function LegacyAddToCartBox({ product }) {
   const qtyNumber = parseQuantity(qty); // null when empty / not a whole number
   const meta = computeMoq(qtyNumber ?? 0);
 
-  const addError = getAddError(qty, { inCart, stock });
+  const addError = getAddError(qty, { inCart });
   const buyNowError =
-    getAddError(qty, { inCart: 0, stock }) ||
+    getAddError(qty, { inCart: 0 }) ||
     ((qtyNumber ?? 0) < MIN_PIECES
       ? `Buy Now needs at least ${MIN_PIECES} pieces (2 sets). Use Add to Cart to combine with other products.`
       : "");
 
-  const isOutOfStock = stock !== undefined && stock < SET_SIZE;
+  const isOutOfStock = !product.canOrder;
 
   const step = (delta) => {
     const base = qtyNumber ?? 0;
@@ -131,9 +135,10 @@ function LegacyAddToCartBox({ product }) {
     setQty(e.target.value.replace(/\D/g, "").slice(0, 6));
   };
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     if (added) return; // duplicate-click guard while the "Added" state is showing
-    const result = addItem(product, qtyNumber);
+    if(addError || !(await check({pieces:qtyNumber+inCart})))return;
+    const result=addItem(product,qtyNumber,inCart);
     if (!result.ok) {
       toast.error(result.message);
       return;
@@ -148,12 +153,13 @@ function LegacyAddToCartBox({ product }) {
     );
   };
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (buying) return;
     if (buyNowError) {
       toast.error(buyNowError);
       return;
     }
+    if (!(await check({pieces:qtyNumber}))) return;
     const saved = saveBuyNow(
       {
         productId: product._id,
@@ -163,7 +169,6 @@ function LegacyAddToCartBox({ product }) {
         price: product.price,
         bulkDiscountTiers: product.bulkDiscountTiers || [],
         pieces: qtyNumber,
-        ...(stock !== undefined ? { stock } : {}),
       },
       user?.email || "",
     );
@@ -200,33 +205,19 @@ function LegacyAddToCartBox({ product }) {
       <p className="sw-calc__intro">
         Enter the number of pieces in multiples of {SET_SIZE} for this product.
       </p>
-      {(stock !== undefined || inCart > 0) && (
-        <div className="sw-calc__notes">
-          {stock !== undefined && (
-            <span className="sw-badge sw-badge--success">
-              ✓ {stock} pieces available in stock.
-            </span>
-          )}
-          {inCart > 0 && (
-            <span className="sw-badge sw-badge--gold">
-              You already have {inCart} pieces in your cart.
-            </span>
-          )}
-        </div>
-      )}
-
+      {inCart>0 && <p>You already have {inCart} pieces in your cart.</p>}
       <MinimumOrderNote piecesPerSet={SET_SIZE} />
       <div className="sw-calc__qtyrow">
         <div className={`sw-qty ${addError ? "is-invalid" : ""}`}>
           <button
             type="button"
             onClick={() => step(-SET_SIZE)}
-            disabled={(qtyNumber ?? 0) - SET_SIZE < minSelectable}
+            disabled={checking || (qtyNumber ?? 0) - SET_SIZE < minSelectable}
             aria-label={`Decrease quantity by ${SET_SIZE}`}
           >
             −
           </button>
-          <input
+          <input disabled={checking}
             type="text"
             inputMode="numeric"
             value={qty}
@@ -235,7 +226,7 @@ function LegacyAddToCartBox({ product }) {
             aria-invalid={Boolean(addError)}
             aria-describedby={addError ? errorId : undefined}
           />
-          <button
+          <button disabled={checking}
             type="button"
             onClick={() => step(SET_SIZE)}
             aria-label={`Increase quantity by ${SET_SIZE}`}
@@ -295,7 +286,7 @@ function LegacyAddToCartBox({ product }) {
         <button
           type="button"
           onClick={handleAddToCart}
-          disabled={Boolean(addError) || added}
+          disabled={checking || Boolean(addError) || added}
           className="sw-btn sw-btn--outline"
         >
           {added ? "Added ✓" : "Add to Cart"}
@@ -303,7 +294,7 @@ function LegacyAddToCartBox({ product }) {
         <button
           type="button"
           onClick={handleBuyNow}
-          disabled={Boolean(buyNowError) || buying}
+          disabled={checking || Boolean(buyNowError) || buying}
           className="sw-btn sw-btn--primary"
         >
           {buying ? "Opening…" : "Buy Now"}

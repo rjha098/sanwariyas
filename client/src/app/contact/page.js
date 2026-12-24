@@ -1,9 +1,10 @@
 // FILE: client/src/app/contact/page.js
 
 "use client";
+import { useFunctional, CookieButton } from "@/components/layout/CookieSettings";
 import { formatPhone } from "@/utils/formatPhone";
 
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useEffect, useEffectEvent, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 // import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -289,6 +290,7 @@ function ProductInquiryBanner({ productName }) {
 
 // ── Main Page (inner, uses useSearchParams) ────────────────────────────────────
 function ContactPageContent() {
+  const functional = useFunctional();
   const { isAuthenticated, user, token } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -394,10 +396,12 @@ function ContactPageContent() {
     setFieldError("country", getCountryError(name, phoneParts));
   };
 
+  const checkCountry = useEffectEvent(() => {
+    if (!countryLocked)
+      setFieldError("country", getCountryError(formData.country, phoneParts));
+  });
   useEffect(() => {
-    if (countryLocked) return;
-    setFieldError("country", getCountryError(formData.country, phoneParts));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    checkCountry();
   }, [
     formData.country,
     phoneParts.dial,
@@ -804,7 +808,7 @@ function ContactPageContent() {
                 className="mt-6 rounded-xl overflow-hidden border border-brand-terracotta/20 shadow-sm"
                 style={{ height: "220px" }}
               >
-                <iframe
+                {functional ? <iframe
                   title="SANWARIYAS Jaipur Ethnic Wear Manufacturer Location"
                   src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3560.664904327016!2d75.78264639999999!3d26.818796499999998!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x396c4b51b58d103b%3A0xe385440bc09f2694!2sSANWARIYAS!5e0!3m2!1sen!2sin!4v1783946287931!5m2!1sen!2sin"
                   width="100%"
@@ -812,8 +816,11 @@ function ContactPageContent() {
                   style={{ border: 0 }}
                   loading="lazy"
                   allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
+                  referrerPolicy="no-referrer"
+                /> : <div className="grid h-full place-content-center p-5 text-center text-sm">
+                  <p>Enable functional preferences to load Google Maps.</p>
+                  <CookieButton />
+                </div>}
               </div>
 
               {/* 24hr guarantee */}
@@ -1004,6 +1011,7 @@ function ContactPageContent() {
                       />
                     ) : (
                       <CountrySelect
+                        errorId="error-country"
                         id="country"
                         value={formData.country}
                         onChange={handleCountryPick}
@@ -1165,6 +1173,7 @@ function ContactPageContent() {
                 {/* Product sample images — optional */}
                 <SampleImageUpload images={sampleImages} disabled={loading} />
 
+                <p className="my-3 text-xs leading-relaxed text-brand-coffee">We use these details to respond to your inquiry. <a href="/privacy" className="underline" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
                 <button
                   type="submit"
                   disabled={loading}

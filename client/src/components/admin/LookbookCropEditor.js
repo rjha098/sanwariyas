@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { useToast } from "@/hooks/useToast";
 
 import {
@@ -278,6 +278,8 @@ export default function LookbookCropEditor({
     setAutoDetecting(false);
   };
 
+  // A toast provider update must not restart an authenticated image download.
+  const reportPreviewFailure = useEffectEvent(() => setError("Could not load private image preview."));
   useEffect(() => {
     clearResult();
     cancelAutoCrop();
@@ -287,8 +289,8 @@ export default function LookbookCropEditor({
     setExtractingText(false);
     setSelectionMode("garment");
     setSourceUrl("");
-    setError("");
-    setNotice("");
+    setErrorState("");
+    setNoticeState("");
     setLoading(false);
 
     if (!itemId || !token) return;
@@ -300,23 +302,26 @@ export default function LookbookCropEditor({
 
     setLoading(true);
 
-    fetchCatalogueItemPreview(token, catalogueId, itemId, controller.signal)
-      .then((blob) => {
-        if (!active) return;
-
-        objectUrl = URL.createObjectURL(blob);
-        setSourceUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) {
-          setError("Could not load private image preview.");
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const start = setTimeout(() => {
+      fetchCatalogueItemPreview(token, catalogueId, itemId, controller.signal)
+        .then((blob) => {
+          if (!active) return;
+  
+          objectUrl = URL.createObjectURL(blob);
+          setSourceUrl(objectUrl);
+        })
+        .catch(() => {
+          if (active) {
+            reportPreviewFailure();
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 0);
 
     return () => {
+      clearTimeout(start);
       active = false;
 
       controller.abort();

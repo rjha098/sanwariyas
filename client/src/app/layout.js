@@ -2,7 +2,6 @@
 
 import "./globals.css";
 import "./shop-ui.css";
-import Script from "next/script";
 import { AppProviders } from "@/providers/AppProviders";
 import { CartProvider } from "@/providers/CartProvider";
 import { WishlistProvider } from "@/providers/WishlistProvider";
@@ -150,19 +149,6 @@ export default function RootLayout({ children }) {
         suppressHydrationWarning
         className="font-sans antialiased bg-brand-linen text-[#1A1A1A] min-h-screen flex flex-col"
       >
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=G-X1KK3VPQ9G"
-          strategy="afterInteractive"
-        />
-        <Script id="google-analytics" strategy="afterInteractive">
-          {`
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){window.dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-X1KK3VPQ9G');
-  `}
-        </Script>
-
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:z-[9999] focus:p-4 focus:bg-white focus:text-brand-rust focus:font-bold focus:shadow-md"

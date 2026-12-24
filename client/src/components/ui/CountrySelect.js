@@ -1,7 +1,7 @@
 // FILE: client/src/components/ui/CountrySelect.js
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useId } from "react";
 import { countryCodes } from "@/utils/countryCodes";
 
 // One row per country NAME (a few names share a dial code, and one dial
@@ -28,12 +28,16 @@ export default function CountrySelect({
   className = "",
   error = false,
   id,
+  errorId,
   placeholder = "Select country",
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const listId = useId();
+  const description = error ? errorId : undefined;
+  const trigger = useRef(null);
   const wrapperRef = useRef(null);
   const searchRef = useRef(null);
   const listRef = useRef(null);
@@ -64,14 +68,18 @@ export default function CountrySelect({
     };
   }, [open]);
 
-  useEffect(() => {
-    if (open) {
-      setActiveIndex(0);
-      const t = setTimeout(() => searchRef.current?.focus(), 0);
-      return () => clearTimeout(t);
-    }
+  const show = () => {
     setQuery("");
-    return undefined;
+    const index = COUNTRIES.findIndex(c => c.name === value);
+    setActiveIndex(Math.max(index, 0));
+    setOpen(true);
+  };
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  useEffect(() => {
+    if (open) searchRef.current?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -82,10 +90,11 @@ export default function CountrySelect({
 
   const pick = (c) => {
     onChange?.(c.name, c.code.replace("+", ""));
-    setOpen(false);
+    close();
   };
 
   const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActiveIndex((i) => Math.min(i + 1, Math.max(filtered.length - 1, 0)));
@@ -98,19 +107,31 @@ export default function CountrySelect({
       if (c) pick(c);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      setOpen(false);
+      e.stopPropagation();
+      close();
     }
   };
 
   return (
-    <div ref={wrapperRef} className="relative w-full min-w-0">
+    <div ref={wrapperRef} className="relative w-full min-w-0"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}>
       <button
         id={id}
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        ref={trigger}
+        onClick={() => open ? close() : show()}
+        onKeyDown={event => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            show();
+          }
+        }}
+        aria-describedby={description}
+        aria-controls={open ? listId : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-invalid={error ? "true" : undefined}
         className={`${className} flex items-center justify-between gap-2 text-left ${
           error ? "!border-red-500" : ""
         }`}
@@ -143,6 +164,13 @@ export default function CountrySelect({
           <div className="p-2 border-b border-brand-lightgold/40">
             <input
               ref={searchRef}
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={filtered[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+              aria-invalid={error || undefined}
+              aria-describedby={description}
               type="text"
               value={query}
               onChange={(e) => {
@@ -157,20 +185,17 @@ export default function CountrySelect({
             />
           </div>
           <ul
+            id={listId}
             ref={listRef}
             role="listbox"
             aria-label="Countries"
             className="max-h-56 overflow-y-auto overscroll-contain"
           >
-            {filtered.length === 0 ? (
-              <li className="px-3 py-3 text-xs text-brand-mud">
-                No country found
-              </li>
-            ) : (
-              filtered.map((c, i) => (
+            {filtered.map((c, i) => (
                 <li
                   key={c.name}
                   data-index={i}
+                  id={`${listId}-${i}`}
                   role="option"
                   aria-selected={c.name === value}
                   onMouseEnter={() => setActiveIndex(i)}
@@ -183,9 +208,11 @@ export default function CountrySelect({
                   <span className="truncate">{c.name}</span>
                   <span className="flex-shrink-0 text-brand-mud">{c.code}</span>
                 </li>
-              ))
-            )}
+              ))}
           </ul>
+          {!filtered.length && <p className="px-3 py-3 text-xs text-brand-mud" role="status">
+            No country found
+          </p>}
         </div>
       )}
     </div>

@@ -1,35 +1,27 @@
 //file  client/src/components/product/productgallery.js
 "use client";
 
-import { useState } from "react";
-import { getImageUrl } from "@/lib/imageUrl";
-import { imagesForColour } from "@/lib/setRules";
+import NextImage from "next/image";
+import { canResizePublicImage } from "@/lib/imageUrl";
+import { useState, useRef } from "react";
+import { getImageUrl, productPhotos } from "@/lib/imageUrl";
 import { useProductVariant } from "./ProductVariantContext";
 import "@/app/products/shop-catalog.css";
 
 export default function ProductGallery({ product }) {
   const variant = useProductVariant();
+  const zoom = useRef(null);
+  const [enlarge, setEnlarge] = useState(false);
+  const [direct, setDirect] = useState([]);
 
-  // 1. remove  the dublicate
-  const galleryImages = (product.images || []).filter(
-    (img) => img !== product.image,
-  );
-
-  // 2. Selected colour with its own images: show ONLY that colour's images (never mixed).
-  //    Otherwise the usual main + gallery images (strict limit of 5).
-  const colourImages = variant?.colour
-    ? imagesForColour(product, variant.colour).slice(0, 8)
-    : [];
-  const displayImages = colourImages.length
-    ? colourImages
-    : [product.image, ...galleryImages].filter(Boolean).slice(0, 5);
-
-  // 3. State for Click-to-Change functionality
+  const [failed,setFailed]=useState([]);
+  const displayImages=productPhotos(variant?.product||product,variant?.colour).filter(p=>!failed.includes(p)).slice(0,variant?.colour?8:5);
   const [chosenImage, setActiveImage] = useState(displayImages[0]);
   const activeImage = displayImages.includes(chosenImage)
     ? chosenImage
     : displayImages[0];
 
+  if(!activeImage)return <p>Image unavailable for this selection.</p>;
   const rawIndex = displayImages.indexOf(activeImage);
   const activeIndex = rawIndex === -1 ? 0 : rawIndex;
   const hasMany = displayImages.length > 1;
@@ -44,15 +36,27 @@ export default function ProductGallery({ product }) {
     <div className="sw-gal">
       <div className="sw-gal__main">
         {/* key forces a fresh node so the CSS fade-in replays on every change */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <NextImage fill unoptimized loading="eager"
           key={activeImage}
-          src={getImageUrl(activeImage)}
+          src={getImageUrl(activeImage)} onError={()=>setFailed(old=>old.includes(activeImage)?old:[...old,activeImage])}
           alt={`${product.name} view`}
           className="sw-gal__img sw-img-swap"
           decoding="async"
           fetchPriority="high"
         />
+        <button type="button" className="sw-gal__zoom" aria-haspopup="dialog"
+          onClick={() => {setEnlarge(true); zoom.current.showModal();}}>
+          View full size
+        </button>
+        <dialog className="sw-gal__dialog" ref={zoom} aria-label="Full size product image"
+          onClose={() => setEnlarge(false)}>
+          <button type="button" onClick={() => zoom.current.close()}>Close</button>
+          {enlarge && <div className="sw-gal__pan" tabIndex={0} role="region" aria-label="Scroll to inspect fabric">
+            {/* Native dimensions allow keyboard and touch panning without a second encoding. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img key={activeImage} src={getImageUrl(activeImage)} alt={product.name + " full size"} />
+          </div>}
+        </dialog>
         {product.isFeatured && (
           <div className="sw-gal__feat">
             <span className="sw-badge sw-badge--gold">Featured</span>
@@ -120,9 +124,11 @@ export default function ProductGallery({ product }) {
               aria-current={activeImage === img ? "true" : undefined}
               className={`sw-gal__thumb ${activeImage === img ? "is-active" : ""}`}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={getImageUrl(img)}
+              <NextImage fill sizes="(max-width: 767px) 18vw, 120px" unoptimized={direct.includes(img) || !canResizePublicImage(getImageUrl(img))}
+                src={getImageUrl(img)} onError={()=>{
+                  if (!direct.includes(img) && canResizePublicImage(getImageUrl(img))) setDirect(old=>[...old,img]);
+                  else setFailed(old=>old.includes(img)?old:[...old,img]);
+                }}
                 alt={`Thumbnail ${i + 1}`}
                 loading="lazy"
                 decoding="async"

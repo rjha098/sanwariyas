@@ -1,10 +1,5 @@
-// FILE: server/services/invoiceService.js
-// PURPOSE: Builds the invoice PDF (PDFKit) from the SAVED order only.
-// Nothing is calculated or invented here: amounts, quantities, addresses, payment status
-// and GST are printed exactly as stored on the order. Orders saved before GST was added
-// (no order.tax) keep the original layout; newer orders get the GST tax-invoice layout.
-//
-// Note: the built-in PDF fonts have no rupee symbol, so amounts are printed as "Rs.".
+// PDFKit uses the saved order. Never query today's product or recompute GST.
+// Built-in PDF fonts use Rs. for INR. Pre-GST orders keep their legacy fields.
 
 import fs from "fs";
 import path from "path";
@@ -18,7 +13,6 @@ const LOGO_PATH =
   path.join(HERE, "..", "assets", "sanwariyas-logo.png");
 // Dominant colour of that logo (rgb 190,124,72). Override with INVOICE_BRAND_COLOUR if it changes.
 export const LOGO_BRAND_COLOUR = process.env.INVOICE_BRAND_COLOUR || "#BE7C48";
-const LOGO_BOX = 54;
 
 export const INVOICE_TERMS = [
   "No returns or replacements.",
@@ -27,30 +21,27 @@ export const INVOICE_TERMS = [
   "Subject to Jaipur jurisdiction only.",
 ];
 
-const PAGE_W = 595.28; // A4
-const PAGE_H = 841.89;
-const M = 40; // margin
-const CONTENT_W = PAGE_W - M * 2;
-const FOOTER_H = 44;
-const BOTTOM = PAGE_H - M - FOOTER_H; // lowest y that body content may use
+// Keep the original wording above for unversioned orders.
+const TERMS_V2 = [
+  "We do not normally accept change-of-mind returns.",
+  "Please report damaged, incorrect or defective goods within 48 hours of delivery with clear photos or video.",
+  "We arrange a replacement or exchange after verification. Our team checks any refund due and initiates it manually through Cashfree.",
+  "Your rights under applicable law are preserved. Jaipur jurisdiction applies where permitted by law.",
+];
 
+const M = 32;
 const C = {
-  ink: "#222222",
-  muted: "#6B6B6B",
-  line: "#D9D2C5",
-  brand: "#7A3D2A",
-  logo: LOGO_BRAND_COLOUR,
-  band: "#F6EFE3",
-  paid: "#1B7F3B",
-  pending: "#B26A00",
-  failed: "#B3261E",
+  ink: "#352A25", muted: "#64564C", line: "#DCCFBC", brand: "#653B2B",
+  gold: LOGO_BRAND_COLOUR, cream: "#F8F0E3", tint: "#FCF9F4",
+  paid: "#365A46", pending: "#8B580F", failed: "#A32B26",
 };
 
 // Built-in PDF fonts only cover Latin text; anything else becomes "?" instead of garbage.
 const safe = (v) =>
   String(v ?? "")
     .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, " ")
-    .replace(/[^\n\x20-\x7E\u00A0-\u00FF]/g, "?")
+    .replace(/[^\n\x20-\x7E\u00A0-\u00FF–—‘’“”]/gu, "?")
+    .replace(/\s+/g, " ")
     .trim();
 
 const money = (n) =>
@@ -146,513 +137,323 @@ const PAYMENT = {
   failed: { label: "PAYMENT FAILED", color: C.failed },
 };
 
-const font = (doc, name, size, color = C.ink) =>
-  doc.font(name).fontSize(size).fillColor(color);
-
-// Draws text and returns the y position just below it.
-const block = (doc, text, x, y, width, opts = {}) => {
-  doc.text(text, x, y, { width, ...opts });
-  return doc.y;
-};
+const regular = "Helvetica";
+const bold = "Helvetica-Bold";
+const serif = "Times-Roman";
+const lineHeight = 10.8;
+const skuMissing = "—";
 
 export const buildInvoicePdf = (order, company) =>
   new Promise((resolve, reject) => {
-    try {
-      const doc = new PDFDocument({
-        size: "A4",
-        margin: M,
-        bufferPages: true,
-        info: {
-          Title: `Invoice ${safe(order.taxInvoiceNumber || order.invoiceNumber || order.orderNumber)}`,
-          Author: safe(company.tradeName),
-        },
-      });
-      const tax = order.tax;
-      const gst = Boolean(tax?.treatment);
-      const isExport = gst && tax.treatment === "export_lut";
-      const chunks = [];
-      doc.on("data", (c) => chunks.push(c));
-      doc.on("end", () => resolve(Buffer.concat(chunks)));
-      doc.on("error", reject);
+    const tax = order.tax;
+    const gst = Boolean(tax?.treatment);
+    const isExport = gst && tax.treatment === "export_lut";
+    const number = safe(gst ? order.taxInvoiceNumber : order.invoiceNumber) || "-";
+    const brand = safe(company.tradeName).toUpperCase();
+    const doc = new PDFDocument({
+      size: "A4", margin: 0, bufferPages: true,
+      info: { Title: `Invoice ${number}`, Author: brand },
+    });
+    const chunks = [];
+    doc.on("data", chunk => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
 
-      // ---------- Header: company (left) + invoice details (right) ----------
-      const leftW = 290;
-      const rightX = M + 310;
-      const rightW = CONTENT_W - 310;
-      let y = M;
+    const width = doc.page.width - 2 * M;
+    const bottom = doc.page.height - 62;
+    const rule = (top, color = C.line, weight = 0.55) =>
+      doc.moveTo(M, top).lineTo(M + width, top).strokeColor(color).lineWidth(weight).stroke();
+    const fill = (x, y, w, h, color) => doc.rect(x, y, w, h).fill(color);
+    const font = (face, size) => doc.font(face).fontSize(size);
+    // Never let PDFKit silently paginate one cell independently of its row.
+    const put = (s, x, y, w, size = 9, face = regular, color = C.ink, right = false, spacing = 0) => {
+      const opts = { lineBreak: false, characterSpacing: spacing };
+      const measured = font(face, size).widthOfString(s, opts);
+      if (measured > w) {
+        opts.horizontalScaling = 100 * w / measured;
+      }
+      const left = right ? x + Math.max(0, w - measured) : x;
+      doc.fillColor(color).text(s, left, y, opts);
+    };
+    const label = (s, x, y, w, right = false) =>
+      put(s, x, y, w, 7.6, bold, C.brand, right, 0.55);
 
-      // Logo (aspect ratio preserved by `fit`) with the brand name beside it in the logo colour.
-      let textX = M;
-      let headY = y;
-      if (fs.existsSync(LOGO_PATH)) {
-        try {
-          doc.image(LOGO_PATH, M, y, { fit: [LOGO_BOX, LOGO_BOX] });
-          textX = M + LOGO_BOX + 10;
-          headY = y + 8;
-        } catch {
-          textX = M;
+    // Measure with the actual typeface, including unbroken SKUs and email addresses.
+    const wrap = (s, w, size = 9, face = regular, color = C.ink) => {
+      if (!s) return [];
+      font(face, size);
+      const lines = [];
+      const push = text => lines.push({ text, size, face, color });
+      let line = "";
+      for (const word of s.split(/\s+/)) {
+        const joined = line ? line + " " + word : word;
+        if (doc.widthOfString(joined) <= w) {
+          line = joined;
+          continue;
+        }
+        if (line) push(line);
+        line = "";
+        for (const ch of word) {
+          if (doc.widthOfString(line + ch) > w) { push(line); line = ""; }
+          line += ch;
         }
       }
-      font(doc, "Helvetica-Bold", 24, C.logo);
-      doc.text(safe(company.tradeName).toUpperCase(), textX, headY, {
-        width: leftW - (textX - M),
-        characterSpacing: 1.5,
-        lineBreak: false,
-      });
-      font(doc, "Helvetica", 8, C.muted);
-      doc.text("WHOLESALE ETHNIC WEAR", textX, headY + 28, {
-        width: leftW - (textX - M),
-        characterSpacing: 1,
-        lineBreak: false,
-      });
-      let yl = Math.max(y + LOGO_BOX, headY + 40);
+      if (line) push(line);
+      return lines;
+    };
+    const draw = (lines, x, y, w) => lines.forEach(({ text, size, face, color }, i) =>
+      put(text, x, y + i * lineHeight, w, size, face, color));
+    let y = M;
+    const nextPage = () => {
+      doc.addPage();
+      put(brand, M, M, 228, 15, serif, C.brand, false, 1.4);
+      put(`${gst ? "TAX INVOICE" : "INVOICE"}   /   ${number}`, M + 230, M + 4, width - 230, 9, bold, C.ink, true);
+      rule(M + 24, C.gold, 0.9);
+      y = M + 36;
+    };
+    const reserve = h => { if (y + h > bottom) nextPage(); };
 
-      font(doc, "Helvetica", 9, C.muted);
-      const companyLines = [];
-      const gstin = gst ? tax.sellerGstin : company.gstin;
-      if (gstin) companyLines.push(`GSTIN: ${safe(gstin)}`);
-      company.addressLines.forEach((l) => companyLines.push(safe(l)));
-      if (company.phones.length)
-        companyLines.push(`Phone: ${company.phones.map(safe).join(", ")}`);
-      if (company.email) companyLines.push(`Email: ${safe(company.email)}`);
-      if (companyLines.length) {
-        yl = block(doc, companyLines.join("\n"), M, yl + 3, leftW, {
-          lineGap: 2,
-        });
-      }
-
-      font(doc, "Helvetica-Bold", 22, C.ink);
-      let yr = block(doc, gst ? "TAX INVOICE" : "INVOICE", rightX, y, rightW, {
-        align: "right",
-      });
-      font(doc, "Helvetica", 9, C.muted);
-      const meta = gst
-        ? [
-            ["Invoice No", safe(order.taxInvoiceNumber) || "-"],
-            ["Invoice Date", fmtDate(order.paidAt || order.createdAt)],
-            ["Order No", safe(order.orderNumber) || "-"],
-            [
-              "Place of Supply",
-              isExport
-                ? `Outside India (${safe(tax.customerCountry)})`
-                : `${safe(tax.placeOfSupply)}${tax.placeOfSupplyCode ? ` (${safe(tax.placeOfSupplyCode)})` : ""}`,
-            ],
-            ["Order Status", safe(order.status).toUpperCase() || "-"],
-          ]
-        : [
-            ["Invoice No", safe(order.invoiceNumber) || "-"],
-            ["Invoice Date", fmtDate(order.createdAt)],
-            ["Order No", safe(order.orderNumber) || "-"],
-            ["Order Status", safe(order.status).toUpperCase() || "-"],
-          ];
-      yr += 4;
-      for (const [k, v] of meta) {
-        font(doc, "Helvetica", 9, C.muted);
-        doc.text(`${k}:`, rightX, yr, { width: 78, lineBreak: false });
-        font(doc, "Helvetica-Bold", 9, C.ink);
-        doc.text(v, rightX + 78, yr, { width: rightW - 78, align: "right" });
-        yr = doc.y + 3;
-      }
-
-      y = Math.max(yl, yr) + 14;
-      doc
-        .moveTo(M, y)
-        .lineTo(PAGE_W - M, y)
-        .lineWidth(1)
-        .strokeColor(C.line)
-        .stroke();
-      y += 14;
-
-      // ---------- Customer + shipping ----------
-      const colW = (CONTENT_W - 20) / 2;
-      const buyer = [
-        safe(order.buyerName),
-        safe(order.buyerCompany),
-        safe(order.buyerEmail),
-        order.buyerPhone ? `Phone: ${safe(order.buyerPhone)}` : "",
-        // Only what the customer typed at checkout; no GSTIN means unregistered (URP).
-        gst
-          ? order.customerGst?.gstin
-            ? `GSTIN: ${safe(order.customerGst.gstin)}`
-            : "GSTIN: URP"
-          : "",
-        gst && order.customerGst?.gstin && order.customerGst.legalName
-          ? `Registered name: ${safe(order.customerGst.legalName)}`
-          : "",
-        gst && order.customerGst?.gstin && order.customerGst.registeredAddress
-          ? `Registered address: ${safe(order.customerGst.registeredAddress)}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      const a = order.shippingAddress || {};
-      const ship = [
-        safe(a.addressLine1),
-        safe(a.addressLine2),
-        [
-          safe(a.city),
-          [safe(a.state), safe(a.pincode)].filter(Boolean).join(" "),
-        ]
-          .filter(Boolean)
-          .join(", "),
-        safe(a.country),
-        a.alternatePhone ? `Phone: ${safe(a.alternatePhone)}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      font(doc, "Helvetica-Bold", 8, C.muted);
-      doc.text("CUSTOMER DETAILS", M, y, { width: colW });
-      doc.text("SHIPPING ADDRESS", M + colW + 20, y, { width: colW });
-      y += 13;
-      font(doc, "Helvetica", 10, C.ink);
-      const hBuyer = doc.heightOfString(buyer || "-", {
-        width: colW,
-        lineGap: 2,
-      });
-      const hShip = doc.heightOfString(ship || "-", {
-        width: colW,
-        lineGap: 2,
-      });
-      doc.text(buyer || "-", M, y, { width: colW, lineGap: 2 });
-      doc.text(ship || "-", M + colW + 20, y, { width: colW, lineGap: 2 });
-      y += Math.max(hBuyer, hShip) + 18;
-
-      // ---------- Export details (LUT exports only) ----------
-      if (isExport) {
-        const lines = [
-          `Customer country: ${safe(tax.customerCountry)}${tax.customerCountryCode ? ` (${safe(tax.customerCountryCode)})` : ""}`,
-          `Place of supply: Outside India (${safe(tax.customerCountry)})`,
-          `Currency: ${safe(tax.currency)}`,
-          "Tax treatment: Zero-rated export under LUT, no IGST payable",
-        ];
-        if (tax.lutArn) {
-          lines.push(
-            `LUT ARN: ${safe(tax.lutArn)}${tax.lutValidFrom && tax.lutValidTo ? ` (valid ${safe(tax.lutValidFrom)} to ${safe(tax.lutValidTo)})` : ""}`,
-          );
-        }
-        font(doc, "Helvetica-Bold", 8, C.muted);
-        doc.text("EXPORT DETAILS", M, y, { width: CONTENT_W });
-        y += 13;
-        font(doc, "Helvetica", 9, C.ink);
-        y = block(doc, lines.join("\n"), M, y, CONTENT_W, { lineGap: 2 }) + 6;
-        font(doc, "Helvetica-Bold", 9.5, C.brand);
-        y = block(doc, safe(tax.lutDeclaration), M, y, CONTENT_W) + 14;
-      }
-
-      // ---------- Product table ----------
-      const col = gst
-        ? {
-            idx: { x: M, w: 20, align: "left" },
-            name: { x: M + 20, w: 158, align: "left" },
-            qty: { x: M + 178, w: 36, align: "right" },
-            unit: { x: M + 214, w: 56, align: "right" },
-            taxable: { x: M + 270, w: 64, align: "right" },
-            rate: { x: M + 334, w: 34, align: "right" },
-            tax: { x: M + 368, w: 78, align: "right" },
-            amt: { x: M + 446, w: CONTENT_W - 446, align: "right" },
-          }
-        : {
-            idx: { x: M, w: 26, align: "left" },
-            name: { x: M + 26, w: 222, align: "left" },
-            qty: { x: M + 252, w: 56, align: "right" },
-            unit: { x: M + 312, w: 92, align: "right" },
-            amt: { x: M + 408, w: CONTENT_W - 408, align: "right" },
-          };
-      const cell = (k, text, yy, opts = {}) =>
-        doc.text(text, col[k].x + 4, yy, {
-          width: col[k].w - 8,
-          align: col[k].align,
-          ...opts,
-        });
-
-      if (gst) {
-        font(doc, "Helvetica", 8, C.muted);
-        doc.text("All amounts in Rs. (INR)", M, y, {
-          width: CONTENT_W,
-          align: "right",
-        });
-        y += 12;
-      }
-
-      const tableHeader = (yy) => {
-        doc.rect(M, yy, CONTENT_W, 22).fill(C.band);
-        font(doc, "Helvetica-Bold", gst ? 7.5 : 8.5, C.ink);
-        cell("idx", "#", yy + 7);
-        cell("name", gst ? "PRODUCT / HSN" : "PRODUCT", yy + 7);
-        cell("qty", gst ? "QTY" : "QTY (PCS)", yy + 7);
-        cell("unit", "UNIT PRICE", yy + 7);
-        if (gst) {
-          cell("taxable", "TAXABLE", yy + 7);
-          cell("rate", "GST %", yy + 7);
-          cell("tax", "TAX", yy + 7);
-          cell("amt", "TOTAL", yy + 7);
-        } else {
-          cell("amt", "AMOUNT", yy + 7);
-        }
-        return yy + 22;
-      };
-
-      const intra =
-        gst &&
-        !isExport &&
-        (Number(tax.cgstAmount) > 0 ||
-          Number(tax.sgstAmount) > 0 ||
-          (Number(tax.igstAmount) === 0 &&
-            String(tax.sellerGstin || "").slice(0, 2) ===
-              tax.placeOfSupplyCode));
-      const taxLines = (it) => {
-        if (isExport) return "Nil";
-        if (intra) return `CGST ${num(it.cgst)}\nSGST ${num(it.sgst)}`;
-        return `IGST ${num(it.igst)}`;
-      };
-
-      y = tableHeader(y);
-      const items = Array.isArray(order.items) ? order.items : [];
-      items.forEach((it, i) => {
-        const name = `${safe(it.name) || "-"}${it.colour ? ` - ${safe(it.colour)}` : ""}`;
-        const setText =
-          Number(it.sets) > 0
-            ? it.setId && Number(it.piecesPerSet) > 0
-              ? `${it.sets} set(s) x ${it.piecesPerSet} pcs`
-              : `${it.sets} set(s)${Number(it.remainderPieces) > 0 ? ` + ${it.remainderPieces} pcs` : ""}`
-            : "";
-        const detail = gst
-          ? [it.hsnCode ? `HSN: ${safe(it.hsnCode)}` : "", setText]
-              .filter(Boolean)
-              .join("  |  ")
-          : setText;
-        font(doc, "Helvetica-Bold", 9.5);
-        const hName = doc.heightOfString(name, { width: col.name.w - 8 });
-        font(doc, "Helvetica", 8.5);
-        const hDetail = detail
-          ? doc.heightOfString(detail, { width: col.name.w - 8 }) + 2
-          : 0;
-        const hTax = gst ? (intra ? 24 : 12) : 0;
-        const rowH = Math.max(hName + hDetail, hTax, 14) + 12;
-
-        if (y + rowH > BOTTOM) {
-          doc.addPage();
-          y = tableHeader(M);
-        }
-        const ty = y + 6;
-        font(doc, "Helvetica", 9.5, C.muted);
-        cell("idx", String(i + 1), ty);
-        font(doc, "Helvetica-Bold", 9.5, C.ink);
-        cell("name", name, ty);
-        if (detail) {
-          font(doc, "Helvetica", 8.5, C.muted);
-          cell("name", detail, ty + hName + 2);
-        }
-        font(doc, "Helvetica", 9.5, C.ink);
-        cell("qty", String(it.pieces ?? "-"), ty);
-        if (gst) {
-          const taxable = Number(it.taxableValue ?? it.subtotal) || 0;
-          const lineTotal =
-            taxable +
-            (Number(it.cgst) || 0) +
-            (Number(it.sgst) || 0) +
-            (Number(it.igst) || 0);
-          cell("unit", num(it.pricePerPiece), ty);
-          cell("taxable", num(taxable), ty);
-          cell("rate", `${Number(it.gstRate) || 0}%`, ty);
-          font(doc, "Helvetica", 8.5, C.ink);
-          cell("tax", taxLines(it), ty, { lineGap: 2 });
-          font(doc, "Helvetica-Bold", 9.5, C.ink);
-          cell("amt", num(lineTotal), ty);
-        } else {
-          cell("unit", money(it.pricePerPiece), ty);
-          font(doc, "Helvetica-Bold", 9.5, C.ink);
-          cell("amt", money(it.subtotal), ty);
-        }
-
-        y += rowH;
-        doc
-          .moveTo(M, y)
-          .lineTo(PAGE_W - M, y)
-          .lineWidth(0.5)
-          .strokeColor(C.line)
-          .stroke();
-      });
-
-      // ---------- Totals + payment status ----------
-      const subtotal = items.reduce(
-        (s, it) => s + (Number(it.subtotal) || 0),
-        0,
-      );
-      const shipCharge = Number(order.shipping?.charge) || 0;
-      const totalsH = (gst ? 170 : 96) + (shipCharge > 0 ? 40 : 0);
-      if (y + 16 + totalsH > BOTTOM) {
-        doc.addPage();
-        y = M;
-      }
-      y += 16;
-
-      const tx = M + 290;
-      const tw = CONTENT_W - 290;
-      const row = (label, value, bold = false, size = 10) => {
-        font(
-          doc,
-          bold ? "Helvetica-Bold" : "Helvetica",
-          size,
-          bold ? C.ink : C.muted,
-        );
-        doc.text(label, tx, y, { width: tw - 110 });
-        font(doc, bold ? "Helvetica-Bold" : "Helvetica", size, C.ink);
-        doc.text(value, tx + tw - 110, y, { width: 110, align: "right" });
-        y += size + 8;
-      };
-      const totalsTop = y;
-      row("Total pieces", String(order.totalPieces ?? "-"));
-      if (gst) {
-        row("Product subtotal", money(subtotal));
-        if (shipCharge > 0) row("Shipping charges", money(shipCharge));
-        row("Total taxable amount", money(tax.taxableAmount));
-        if (isExport) row("IGST (export under LUT)", "Nil");
-        else if (intra) {
-          row("CGST total", money(tax.cgstAmount));
-          row("SGST total", money(tax.sgstAmount));
-        } else row("IGST total", money(tax.igstAmount));
-        row("Total GST", money(tax.totalTax));
-        if (Number(tax.roundOff)) {
-          row(
-            "Round off",
-            `${Number(tax.roundOff) < 0 ? "-" : "+"} ${money(Math.abs(tax.roundOff))}`,
-          );
-        }
-      } else {
-        row("Subtotal", money(subtotal));
-      }
-      doc
-        .moveTo(tx, y)
-        .lineTo(PAGE_W - M, y)
-        .lineWidth(0.8)
-        .strokeColor(C.ink)
-        .stroke();
-      y += 6;
-      row(
-        gst ? "Invoice Total" : "Order Total",
-        money(order.totalAmount),
-        true,
-        12,
-      );
-
-      const pay = PAYMENT[order.paymentStatus] || {
-        label: safe(order.paymentStatus).toUpperCase() || "-",
-        color: C.muted,
-      };
-      let py = totalsTop;
-      font(doc, "Helvetica-Bold", 8, C.muted);
-      doc.text("PAYMENT STATUS", M, py, { width: 250 });
-      py += 13;
-      font(doc, "Helvetica-Bold", 12, pay.color);
-      doc.text(pay.label, M, py, { width: 250 });
-      py += 18;
-      font(doc, "Helvetica", 9, C.muted);
-      if (order.paymentStatus === "paid" && order.paidAt) {
-        doc.text(`Paid on: ${fmtDate(order.paidAt)}`, M, py, { width: 250 });
-        py += 13;
-      }
-      if (order.paymentStatus === "paid" && order.cfPaymentId) {
-        doc.text(`Payment reference: ${safe(order.cfPaymentId)}`, M, py, {
-          width: 250,
-        });
-        py += 13;
-      }
-
-      y = Math.max(y, py) + 12;
-      if (gst) {
-        font(doc, "Helvetica-Bold", 9, C.ink);
-        doc.text(`Amount in words: ${amountInWords(order.totalAmount)}`, M, y, {
-          width: CONTENT_W,
-        });
-        y = doc.y + 6;
-        if (shipCharge > 0) {
-          font(doc, "Helvetica", 8, C.muted);
-          doc.text(
-            "Shipping charges form part of the taxable value of supply and are taxed at the GST rate of the goods supplied (the taxable value of each line above includes its share).",
-            M,
-            y,
-            { width: CONTENT_W },
-          );
-          y = doc.y + 6;
-        }
-        if (isExport) {
-          y += 2;
-          font(doc, "Helvetica-Bold", 9, C.brand);
-          doc.text(safe(tax.lutDeclaration), M, y, { width: CONTENT_W });
-          y = doc.y + 6;
-        }
-      }
-
-      // ---------- Terms & Conditions ----------
-      font(doc, "Helvetica", 8.5, C.ink);
-      const termsH =
-        18 +
-        INVOICE_TERMS.reduce(
-          (h, t, i) =>
-            h + doc.heightOfString(`${i + 1}. ${t}`, { width: CONTENT_W }) + 3,
-          0,
-        );
-      if (y + 14 + termsH > BOTTOM) {
-        doc.addPage();
-        y = M;
-      }
-      y += 14;
-      doc
-        .moveTo(M, y)
-        .lineTo(PAGE_W - M, y)
-        .lineWidth(0.5)
-        .strokeColor(C.line)
-        .stroke();
-      y += 8;
-      font(doc, "Helvetica-Bold", 9, C.logo);
-      doc.text("TERMS & CONDITIONS", M, y, {
-        width: CONTENT_W,
-        characterSpacing: 0.5,
-      });
-      y = doc.y + 4;
-      font(doc, "Helvetica", 8.5, C.ink);
-      INVOICE_TERMS.forEach((t, i) => {
-        doc.text(`${i + 1}. ${t}`, M, y, { width: CONTENT_W });
-        y = doc.y + 3;
-      });
-
-      // ---------- Footer on every page ----------
-      const range = doc.bufferedPageRange();
-      const footerBits = [safe(company.tradeName)];
-      if (company.email) footerBits.push(safe(company.email));
-      if (company.phones.length)
-        footerBits.push(company.phones.map(safe).join(" / "));
-      for (let i = 0; i < range.count; i += 1) {
-        doc.switchToPage(range.start + i);
-        const oldBottom = doc.page.margins.bottom;
-        doc.page.margins.bottom = 0; // allow drawing inside the bottom margin without a new page
-        const fy = PAGE_H - M - 26;
-        doc
-          .moveTo(M, fy - 6)
-          .lineTo(PAGE_W - M, fy - 6)
-          .lineWidth(0.5)
-          .strokeColor(C.line)
-          .stroke();
-        font(doc, "Helvetica", 8, C.muted);
-        doc.text(
-          `${footerBits.join("  |  ")}  |  This is a computer-generated invoice.`,
-          M,
-          fy,
-          { width: CONTENT_W, align: "center", lineBreak: false },
-        );
-        doc.text(`Page ${i + 1} of ${range.count}`, M, fy + 11, {
-          width: CONTENT_W,
-          align: "center",
-          lineBreak: false,
-        });
-        doc.page.margins.bottom = oldBottom;
-      }
-
-      doc.end();
-    } catch (err) {
-      reject(err);
+    // A4 masthead. Keep the original image and its aspect ratio.
+    fill(M, y, width, 80, C.cream);
+    rule(y, C.gold, 1.35);
+    rule(y + 80, C.gold);
+    let textX = M + 16;
+    if (fs.existsSync(LOGO_PATH)) {
+      try {
+        doc.image(LOGO_PATH, M + 14, y + 9, { fit: [65, 62], align: "center", valign: "center" });
+        textX = M + 91;
+      } catch { /* The wordmark remains available without an image. */ }
     }
+    const nameWidth = M + width - 186 - textX;
+    put(brand, textX, y + 20, nameWidth, 25, serif, C.brand, false, 1.65);
+    put("A TRUE STORY OF ELEGANCE", textX + 1, y + 51, nameWidth - 1, 7.4, regular, C.brand, false, 0.85);
+    fill(M + width - 171, y + 17, 0.65, 46, C.gold);
+    put(gst ? "TAX INVOICE" : "INVOICE", M + width - 157, y + 21, 141, 17, serif, C.ink, true);
+    put(number, M + width - 157, y + 46, 141, 10.4, bold, C.brand, true);
+    y += 80;
+
+    // Flow paired blocks together. Very long addresses continue with both labels.
+    const section = (columns, after = 0) => {
+      const count = Math.max(...columns.map(c => c.lines.length));
+      if (!count) return;
+      const h = 27 + count * lineHeight;
+      reserve(h + after <= bottom - M - 36 ? h + after : 27 + lineHeight);
+      for (let offset = 0; offset < count;) {
+        const take = Math.min(count - offset, Math.floor((bottom - y - 27) / lineHeight));
+        for (const { title, x, w, lines } of columns) {
+          if (offset >= lines.length) continue;
+          label(title, x, y + 7, w);
+          draw(lines.slice(offset, offset + take), x, y + 19, w);
+        }
+        y += take * lineHeight + 27;
+        rule(y);
+        offset += take;
+        if (offset < count) nextPage();
+      }
+    };
+    const col = (title, x, w, lines) => ({ title, x: M + x, w, lines });
+    const details = (parts, w) => parts.filter(Boolean).flatMap(s => wrap(s, w, 8.8));
+    const gstin = safe(gst ? tax.sellerGstin : company.gstin);
+    const seller = [
+      gstin && `GSTIN: ${gstin}`, ...(company.addressLines || []).map(safe),
+      (company.phones || []).map(safe).filter(Boolean).join(" / "), safe(company.email),
+    ].filter(Boolean).join("   |   ");
+    if (seller) {
+      const lines = wrap(seller, width, 8.3, regular, C.muted);
+      for (const line of lines) {
+        reserve(22);
+        draw([line], M, y + 7, width);
+        y += lineHeight;
+      }
+      y += 11;
+      rule(y);
+    }
+    const place = isExport ? `Outside India (${safe(tax.customerCountry)})`
+      : [safe(tax?.placeOfSupply), tax?.placeOfSupplyCode && `(${safe(tax.placeOfSupplyCode)})`].filter(Boolean).join(" ");
+    const meta = [
+      ["INVOICE DATE", fmtDate(gst ? order.paidAt || order.createdAt : order.createdAt)],
+      ["ORDER NO.", safe(order.orderNumber)],
+      ["ORDER STATUS", safe(order.status).toUpperCase()],
+      ...(gst ? [["PLACE OF SUPPLY", place]] : []),
+    ];
+    const slot = width / meta.length;
+    section(meta.map(([key, value], i) => col(key, i * slot, slot - 8, wrap(value || "-", slot - 8, 9.2, bold))), 74);
+
+    const billing = order.customerGst;
+    const buyer = [
+      safe(order.buyerCompany), safe(order.buyerEmail),
+      order.buyerPhone && `Phone: ${safe(order.buyerPhone)}`,
+      gst && `GSTIN: ${safe(billing?.gstin) || "URP"}`,
+      gst && billing?.gstin && billing.legalName && `Registered name: ${safe(billing.legalName)}`,
+      gst && billing?.gstin && billing.registeredAddress && `Registered address: ${safe(billing.registeredAddress)}`,
+    ];
+    const a = order.shippingAddress || {};
+    const ship = [
+      safe(a.addressLine1), safe(a.addressLine2),
+      [safe(a.city), [safe(a.state), safe(a.pincode)].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+      safe(a.country), a.alternatePhone && `Phone: ${safe(a.alternatePhone)}`,
+    ].filter(Boolean);
+    const half = width / 2 - 12;
+    section([
+      col("BILL TO", 0, half, [...wrap(safe(order.buyerName) || "-", half, 9.8, bold), ...details(buyer, half)]),
+      col("SHIP TO", half + 24, half, [...wrap(ship[0] || "-", half, 9.8, bold), ...details(ship.slice(1), half)]),
+    ], 68);
+    if (isExport) {
+      const valid = tax.lutValidFrom && tax.lutValidTo
+        ? ` (valid ${safe(tax.lutValidFrom)} to ${safe(tax.lutValidTo)})` : "";
+      section([col("EXPORT DETAILS", 0, width, [
+        ...wrap(`Customer country: ${safe(tax.customerCountry)}${tax.customerCountryCode ? " (" + safe(tax.customerCountryCode) + ")" : ""}   |   Currency: ${safe(tax.currency) || "INR"}   |   Zero-rated export under LUT, no IGST payable`, width, 8.6),
+        ...wrap(tax.lutArn ? `LUT ARN: ${safe(tax.lutArn)}${valid}` : "", width, 8.6),
+        ...wrap(safe(tax.lutDeclaration), width, 8.4, bold, C.brand),
+      ])], 68);
+    }
+
+    const intra = gst && !isExport && (Number(tax.cgstAmount) > 0 || Number(tax.sgstAmount) > 0 ||
+      (Number(tax.igstAmount) === 0 && String(tax.sellerGstin || "").slice(0, 2) === tax.placeOfSupplyCode));
+    const items = Array.isArray(order.items) ? order.items : [];
+    const subtotal = items.reduce((sum, it) => sum + (Number(it.subtotal) || 0), 0);
+    const shipping = Number(order.shipping?.charge ?? tax?.shippingAmount) || 0;
+    // Savings are informational. The stored net rate already includes this reduction.
+    const savings = items.reduce((sum, it) => {
+      const delta = Math.round(it.listPricePerPiece * 100) - Math.round(it.pricePerPiece * 100);
+      return sum + (delta > 0 ? delta * it.pieces : 0);
+    }, 0) / 100;
+    const totals = [["Total pieces", String(order.totalPieces ?? "-")]];
+    if (savings > 0) {
+      totals.push(["Before discount", money(subtotal + savings)], ["Bulk discount", "- " + money(savings)]);
+    }
+    totals.push([gst ? "Product subtotal" : "Subtotal", money(subtotal)]);
+    if (shipping > 0) totals.push(["Shipping charges", money(shipping)]);
+    if (gst) {
+      totals.push(["Total taxable amount", money(tax.taxableAmount)]);
+      if (isExport) totals.push(["IGST (export under LUT)", "Nil"]);
+      else if (intra) totals.push(["CGST total", money(tax.cgstAmount)], ["SGST total", money(tax.sgstAmount)]);
+      else totals.push(["IGST total", money(tax.igstAmount)]);
+      totals.push(["Total GST", money(tax.totalTax)]);
+      if (Number(tax.roundOff)) totals.push(["Round off", (tax.roundOff < 0 ? "- " : "+ ") + money(Math.abs(tax.roundOff))]);
+    }
+
+    const pay = PAYMENT[order.paymentStatus] || { label: safe(order.paymentStatus).toUpperCase() || "-", color: C.muted };
+    const payWidth = width - 268;
+    const payment = details(order.paymentStatus === "paid" ? [
+      order.paidAt && `Paid on: ${fmtDate(order.paidAt)}`,
+      order.cfPaymentId && `Payment reference: ${safe(order.cfPaymentId)}`,
+    ] : [], payWidth);
+    const words = gst ? wrap("Amount in words: " + amountInWords(order.totalAmount), payWidth, 9, bold) : [];
+    const note = gst && shipping > 0
+      ? wrap(isExport ? "Taxable values include each line's share of shipping. No IGST is payable under LUT."
+        : "Taxable values include each line's share of shipping, taxed at the GST rate of the goods supplied.", payWidth, 8.3, regular, C.muted)
+      : [];
+    const policy = order.invoiceTermsVersion === 2 ? TERMS_V2 : INVOICE_TERMS;
+    const terms = policy.flatMap((s, i) => wrap(`${i + 1}. ${s}`, width, 8.5, regular, C.muted));
+    const summaryHeight = Math.max(42 + totals.length * 13, 56 + (payment.length + words.length + note.length) * lineHeight);
+    const closingHeight = 12 + summaryHeight + 34 + terms.length * lineHeight;
+
+    const columns = gst
+      ? [["#",21],["SKU",73],["PRODUCT DETAILS",145],["PCS",31],["NET RATE",54],["TAXABLE",62],["TAX",77],["TOTAL",68]]
+      : [["#",24],["SKU",90],["PRODUCT DETAILS",209],["PCS",40],["NET RATE",76],["AMOUNT",92]];
+    let pos = M;
+    const cells = columns.map(([title, span], i) => {
+      const c = { title, x: pos + 5, w: span - 10, right: i >= 3 };
+      pos += span;
+      return c;
+    });
+    const tableTop = () => {
+      label("ORDER ITEMS", M, y + 2, 185);
+      put("All amounts in Rs. (INR)", M + 186, y + 2, width - 186, 8.2, regular, C.muted, true);
+      y += 16;
+      fill(M, y, width, 23, C.brand);
+      for (const c of cells) put(c.title, c.x, y + 8, c.w, 7.5, bold, "#FFFFFF", c.right);
+      y += 23;
+    };
+    const tableHeight = 39;
+    const capacity = bottom - M - 36 - tableHeight;
+    y += 14;
+    let needsHeader = true;
+    for (const [i, it] of items.entries()) {
+      const setText = Number(it.sets) > 0 ? [
+        `${it.sets} ${Number(it.sets) === 1 ? "set" : "sets"}`,
+        it.piecesPerSet > 0 && `x ${it.piecesPerSet} pcs`,
+        it.remainderPieces > 0 && `+ ${it.remainderPieces} pcs`,
+      ].filter(Boolean).join(" ") : "";
+      const variant = [safe(it.colour), it.setId && `Set ${safe(it.setId)}`, setText].filter(Boolean).join("  /  ");
+      const sizes = (it.setSizes || []).map(s => `${safe(s.size)}×${s.qty}`).join("  /  ");
+      const hsn = [it.hsnCode && `HSN: ${safe(it.hsnCode)}`, gst && it.gstRate != null && `GST ${it.gstRate}%`].filter(Boolean).join("  /  ");
+      const sku = wrap(safe(it.sku) || skuMissing, cells[1].w, 8.4, bold, C.brand);
+      const description = [
+        ...wrap(safe(it.name) || "-", cells[2].w, 9.2, bold),
+        ...[variant, sizes, hsn].flatMap(s => wrap(s, cells[2].w, 8.1, regular, C.muted)),
+      ];
+      const taxable = Number(it.taxableValue ?? it.subtotal) || 0;
+      const lineTotal = taxable + (Number(it.cgst) || 0) + (Number(it.sgst) || 0) + (Number(it.igst) || 0);
+      const taxLines = isExport ? ["Nil"] : intra
+        ? ["CGST " + num(it.cgst), "SGST " + num(it.sgst)] : ["IGST " + num(it.igst)];
+      const numbers = [[String(it.pieces ?? "-")], [num(it.pricePerPiece)],
+        ...(gst ? [[num(taxable)], taxLines, [num(lineTotal)]] : [[num(it.subtotal)]])];
+      const length = Math.max(description.length, sku.length, gst ? taxLines.length : 1);
+      const height = 12 + lineHeight * length;
+      // Keep the last normal row with the totals when that group fits a fresh page.
+      const group = height + (i === items.length - 1 ? closingHeight : 0);
+      const required = group <= capacity ? group : Math.min(height, capacity);
+      if (y + (needsHeader ? tableHeight : 0) + required > bottom) {
+        nextPage();
+        needsHeader = true;
+      }
+      if (needsHeader) { tableTop(); needsHeader = false; }
+      // Split only rows taller than a whole page. Print the amounts exactly once.
+      for (let offset = 0; offset < length;) {
+        const take = Math.min(length - offset, Math.floor((bottom - y - 12) / lineHeight));
+        const rowH = 12 + take * lineHeight;
+        if (i % 2) fill(M, y, width, rowH, C.tint);
+        const top = y + 6;
+        put(String(i + 1), cells[0].x, top, cells[0].w, 8.3, regular, C.muted);
+        draw(sku.slice(offset, offset + take), cells[1].x, top, cells[1].w);
+        draw(description.slice(offset, offset + take), cells[2].x, top, cells[2].w);
+        if (!offset) numbers.forEach((lines, j) => {
+          const c = cells[j + 3];
+          const last = j === numbers.length - 1;
+          lines.forEach((v, index) => put(v, c.x, top + index * lineHeight, c.w,
+            lines.length === 2 || c.title === "TAX" ? 8.1 : 9, last ? bold : regular, C.ink, true));
+        });
+        else put("Continued", cells[3].x, top, 70, 8.2, regular, C.muted);
+        y += rowH;
+        rule(y);
+        offset += take;
+        if (offset < length) { nextPage(); tableTop(); }
+      }
+    }
+
+    reserve(closingHeight);
+    y += 12;
+    label("PAYMENT STATUS", M, y + 2, payWidth);
+    put(pay.label, M, y + 16, payWidth, 12, bold, pay.color);
+    draw(payment, M, y + 34, payWidth);
+    draw(words, M, y + 43 + payment.length * lineHeight, payWidth);
+    draw(note, M, y + 52 + (payment.length + words.length) * lineHeight, payWidth);
+    const tx = M + width - 248;
+    const sumY = y;
+    for (const [k, v] of totals) {
+      put(k, tx + 10, y + 2, 119, 9, regular, C.muted);
+      put(v, tx + 132, y + 2, 106, 9, k === "Total GST" ? bold : regular, C.ink, true);
+      y += 13;
+    }
+    y += 4;
+    fill(tx, y, 248, 32, C.cream);
+    fill(tx, y, 2.5, 32, C.gold);
+    put(gst ? "Invoice Total" : "Order Total", tx + 10, y + 10, 90, 11, bold, C.brand);
+    put(money(order.totalAmount), tx + 102, y + 8, 136, 13, bold, C.brand, true);
+    y = sumY + summaryHeight;
+    y += 4;
+    rule(y);
+    label("TERMS & CONDITIONS", M, y + 10, width);
+    draw(terms, M, y + 23, width);
+
+    const { start, count } = doc.bufferedPageRange();
+    for (let page = 0; page < count; page++) {
+      doc.switchToPage(start + page);
+      rule(bottom + 11, C.gold, 0.8);
+      put("This is a computer-generated invoice.", M, bottom + 21, width - 99, 8, regular, C.muted);
+      put(`Page ${page + 1} of ${count}`, M + width - 98, bottom + 21, 98, 8.5, bold, C.brand, true);
+    }
+    doc.end();
   });

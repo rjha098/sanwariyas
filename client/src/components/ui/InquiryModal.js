@@ -2,7 +2,7 @@
 
 "use client";
 import { formatPhone } from "@/utils/formatPhone";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useEffectEvent, useRef } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useRouter, usePathname } from "next/navigation";
 import api from "@/lib/api";
@@ -261,10 +261,12 @@ export default function InquiryModal() {
     setFieldError("country", getCountryError(name, phoneParts));
   };
 
+  const checkCountry = useEffectEvent(() => {
+    if (!countryLocked)
+      setFieldError("country", getCountryError(formData.country, phoneParts));
+  });
   useEffect(() => {
-    if (countryLocked) return;
-    setFieldError("country", getCountryError(formData.country, phoneParts));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    checkCountry();
   }, [
     formData.country,
     phoneParts.dial,
@@ -747,6 +749,7 @@ export default function InquiryModal() {
                       />
                     ) : (
                       <CountrySelect
+                        errorId="modal-error-country"
                         id="modal-country"
                         value={formData.country}
                         onChange={handleCountryPick}
@@ -905,6 +908,7 @@ export default function InquiryModal() {
                 {/* Product sample images — optional */}
                 <SampleImageUpload images={sampleImages} disabled={loading} />
 
+                <p className="my-3 text-xs leading-relaxed text-brand-coffee">We use these details to respond to your inquiry. <a href="/privacy" className="underline" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
                 <button
                   type="submit"
                   disabled={loading}

@@ -12,6 +12,9 @@ const orderItemSchema = new mongoose.Schema(
     product: { type: mongoose.Schema.Types.ObjectId, ref: "Product" },
     name: { type: String, required: true },
     image: { type: String, default: "" },
+    // Purchase-time invoice details. Leave absent for historical orders.
+    sku: { type: String, immutable: true },
+    listPricePerPiece: { type: Number, min: 0, immutable: true },
     pricePerPiece: { type: Number, required: true, min: 0 },
     pieces: { type: Number, required: true, min: 1 },
     sets: { type: Number, required: true, min: 0 },
@@ -123,9 +126,23 @@ function validFailureReceipts(rows) {
   return true;
 }
 
+const caseFields = {
+  state: { type: String, required: true, enum: ["requested", "approved", "rejected"] },
+  via: { type: String, required: true, enum: ["customer", "support"] },
+  stage: { type: String, required: true },
+  reason: { type: String, required: true, maxlength: 500 },
+  requestedAt: { type: Date, required: true },
+  requestedBy: { type: String, required: true },
+  decidedAt: Date, decidedBy: String,
+  decisionReason: { type: String, maxlength: 500 },
+};
+
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: { type: String, required: true, unique: true },
+
+    // No default. Reprinting a previous order must retain its original terms.
+    invoiceTermsVersion: { type: Number, immutable: true, enum: [2] },
 
     // Owning customer. Required for "My Orders", order-ownership checks,
     // and user-targeted notifications to work at all.
@@ -135,6 +152,22 @@ const orderSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Optional and private. Existing orders keep their original payment and stock history.
+    review: {
+      type: new mongoose.Schema({
+        checkoutId: { type:String, required:true },
+        signature: { type:String, required:true },
+        replaces: mongoose.Schema.Types.ObjectId,
+        revision: { type:Number, required:true, min:0 },
+        estimate: Number, dueAt: {type:Date,required:true}, actualKg:Number, amount:Number,
+        approvedBy:String, approvedAt:Date, note:String, pieceUntil:Date,
+        sessionKey:String, sessionUntil:Date,
+        history: {type:[new mongoose.Schema({
+          revision:Number, amount:Number, charge:Number, actualKg:Number, note:String,
+          approvedAt:Date, approvedBy:String,
+        },{_id:false})],default:undefined},
+      },{_id:false}), default:undefined, select:false,
+    },
     buyerName: { type: String, required: true, trim: true },
     buyerEmail: { type: String, required: true, trim: true, lowercase: true },
     buyerPhone: { type: String, default: "", trim: true },
@@ -302,6 +335,14 @@ const orderSchema = new mongoose.Schema(
     pendingAdminNotices: {
       type: [String], select: false, default: undefined, transform: () => undefined,
     },
+    // The request and its single decision share the order's atomic status write.
+    cancellation: {
+      type: new mongoose.Schema({
+        ...caseFields,
+        history: { type: [new mongoose.Schema(caseFields, { _id:false })], default:undefined },
+      }, { _id:false }),
+      default: undefined, select: false,
+    },
     refundRequired: { type: Boolean, default: false },
     paymentIssue: { type: String, default: "" },
     duplicatePaymentIds: { type: [String], default: [] },
@@ -340,6 +381,10 @@ orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ status: 1 });
 orderSchema.index({ cfOrderId: 1 });
 orderSchema.index({ paymentStatus: 1, status: 1, createdAt: 1 });
+
+orderSchema.index({ userId:1, "review.checkoutId":1 }, {
+  unique:true, partialFilterExpression:{"review.checkoutId":{$type:"string"}},
+});
 
 export const ORDER_CONSTANTS = { SET_SIZE, MIN_SETS, MIN_PIECES };
 

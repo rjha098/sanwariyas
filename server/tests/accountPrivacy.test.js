@@ -1,0 +1,336 @@
+// Synthetic fixtures only. No application boot, live Google, SMTP or vendor calls.
+import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import express from "express";
+import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
+import { MongoMemoryServer, MongoMemoryReplSet } from "mongodb-memory-server";
+import auth from "../routes/authRoutes.js";
+import User from "../models/User.js";
+import Audit from "../models/AuditLog.js";
+import Otp from "../models/OtpGuard.js";
+import Push from "../models/PushSubscription.js";
+import Wishlist from "../models/Wishlist.js";
+import Inquiry from "../models/Inquiry.js";
+import Order from "../models/Order.js";
+import Link from "../models/OrderAccessToken.js";
+import Quote from "../models/ShippingQuote.js";
+import Notice from "../models/Notification.js";
+import { createAccessToken, createRefreshToken, requireAuth } from "../utils/authUtils.js";
+import { guardKey } from "../utils/otpGuard.js";
+import { sweepAccounts, startAccountCleanup } from "../services/accountClosure.js";
+
+const mock = vi.hoisted(() => ({ mail: vi.fn(), verify: vi.fn() }));
+vi.mock("resend", () => ({ Resend: class { emails = { send: mock.mail }; } }));
+vi.mock("google-auth-library", () => ({ OAuth2Client: class { verifyIdToken = mock.verify; } }));
+const id = () => new mongoose.Types.ObjectId();
+const days = 30 * 86400000;
+const credential = { credential: "synthetic-google-token-only" };
+let seq = 0;
+const phone = () => "919876" + String(++seq).padStart(6, "0");
+const identity = (email, sub, more = {}) => mock.verify.mockResolvedValue({
+  getPayload: () => ({ email, sub, email_verified: true, exp: Math.ceil(Date.now()/1000) + 300, ...more }),
+});
+
+for (const replica of [false, true]) describe(replica ? "replica" : "standalone", () => {
+  let mongo, server, base, admin, staff, db;
+  const mail = new Map();
+  async function seed(role = "customer", extra = {}) {
+    const _id = id(), sessionId = randomUUID(), email = _id + "@example.test";
+    const user = await User.create({ _id, email, phone: phone(), name: "Test Buyer", role,
+      currentSessionId: sessionId, isVerified: true, googleId: randomUUID(), ...extra });
+    const actor = { id: String(_id), email: user.email, sessionId, role };
+    return { ...actor, _id, sub: user.googleId, token: createAccessToken(actor), cookie: createRefreshToken(actor) };
+  }
+  async function call(path, who, data, method = data ? "POST" : "GET") {
+    const res = await fetch(base + path, { method, redirect: "error",
+      headers: { "Content-Type": "application/json", ...(who?.token ? { Authorization: "Bearer " + who.token } : {}),
+        ...(who?.cookie ? { Cookie: "refreshToken=" + who.cookie } : {}) },
+      body: JSON.stringify(data) });
+    return { status: res.status, cookie: res.headers.get("set-cookie"), data: res.status === 404 ? {} : await res.json() };
+  }
+  async function close(who) {
+    const { status, data } = await call("/delete-account/code", who, {});
+    expect(status, data.message).toBe(200);
+    const res = await call("/delete-account", who, { code: mail.get(who.email), confirm: true }, "DELETE");
+    expect(res.status, res.data.message).toBe(200);
+    return res;
+  }
+  async function age(who) {
+    // Only the disposable fixture advances into the past. Real audit rows stay immutable.
+    expect(mongoose.connection.db).toBe(db);
+    const user = await User.findById(who.id);
+    const _id = new mongoose.Types.ObjectId(user.currentSessionId.split(":")[1]);
+    const dueAt = new Date(Date.now() - 1);
+    await Audit.collection.updateOne({ _id }, { $set: { meta: { dueAt, requestedAt: new Date(+dueAt - days) } } });
+  }
+  beforeAll(async () => {
+    expect(process.env.NODE_ENV).toBe("test");
+    expect(mongoose.connection.readyState).toBe(0);
+    for (const [k,v] of Object.entries({ AUTH_SECRET: randomUUID(), GOOGLE_CLIENT_ID: "test-client",
+      ADMIN_EMAIL: "owner@example.test", RESEND_API_KEY: "mock-only", ACCOUNT_CLEANUP_TEST_ENABLED: "1" }))
+      vi.stubEnv(k, v);
+    mock.mail.mockImplementation(async ({ to, html }) => {
+      const code = html.match(/>(\d{6})</)?.[1];
+      if (code) mail.set(to, code);
+      return {};
+    });
+    mongo = replica ? await MongoMemoryReplSet.create({ replSet: { ip: "127.0.0.1", count: 1 } })
+      : await MongoMemoryServer.create({ instance: { ip: "127.0.0.1" } });
+    const uri = mongo.getUri("sanwariyas_closure_test_" + id());
+    expect(uri).toMatch(/^mongodb:\/\/127\.0\.0\.1:/);
+    await mongoose.connect(uri);
+    db = mongoose.connection.db;
+    await Promise.all([User, Otp, Order, Audit, Push, Wishlist, Inquiry, Quote, Notice, Link].map(m => m.createIndexes()));
+    const app = express();
+    app.use(express.json(), cookieParser());
+    app.use(auth);
+    app.post("/order-check", requireAuth, (_req, res) => res.json({ ok: true }));
+    server = await new Promise(resolve => {
+      const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
+    });
+    base = "http://127.0.0.1:" + server.address().port;
+    admin = await seed("admin");
+    staff = await seed("staff");
+  });
+  afterAll(async () => {
+    try {
+      if (server) await new Promise(resolve => server.close(resolve));
+      if (db && mongoose.connection.db === db) await mongoose.disconnect();
+    } finally { await mongo?.stop(); vi.unstubAllEnvs(); vi.restoreAllMocks(); }
+  });
+
+  it("rejects malformed, expired, unverified and unavailable Google credentials without leaking details", async () => {
+    expect((await call("/google", null, { credential: {} })).status).toBe(400);
+    identity("unverified@example.test", "bad", { email_verified: false });
+    expect((await call("/google", null, credential)).status).toBe(400);
+    identity("expired@example.test", "bad", { exp: 1 });
+    expect((await call("/google", null, credential)).data.message).toMatch(/expired/);
+    mock.verify.mockRejectedValueOnce(Object.assign(new Error("private provider diagnostic"), { code: "ETIMEDOUT" }));
+    const result = await call("/google", null, credential);
+    expect(result.status).toBe(503);
+    expect(JSON.stringify(result)).not.toContain("private provider");
+    expect(mock.verify).toHaveBeenCalledWith({ audience: "test-client", idToken: credential.credential });
+  });
+  it("retains the verified subject and rotates sessions on repeated Google logins", async () => {
+    const u = await seed();
+    identity(u.email.toUpperCase(), u.sub);
+    const a = await call("/google", null, credential);
+    expect(a.data.user.id).toBe(u.id);
+    expect(a.cookie).toMatch(/HttpOnly/i);
+    const cookie = a.cookie.split(";")[0].split("=")[1];
+    expect((await call("/session", { cookie })).data.user.id).toBe(u.id);
+    const b = await call("/google", null, credential);
+    expect(b.data.user.id).toBe(u.id);
+    expect((await call("/session", { cookie })).status).toBe(401);
+    expect((await call("/me", { token: b.data.token })).data.user).not.toHaveProperty("googleId");
+  });
+  it("requires password proof for a mixed-case email collision and returns the link challenge", async () => {
+    const password = "Example-only!729";
+    const u = await seed("customer", { password, googleId: undefined });
+    identity(u.email.toUpperCase(), "linked-subject");
+    const prompt = await call("/google", null, credential);
+    expect(prompt.status).toBe(409);
+    expect(prompt.data.code).toBe("GOOGLE_LINK_REQUIRED");
+    const { linkToken } = prompt.data;
+    expect((await call("/google/link-existing", null, { linkToken, password: "invalid" })).status).toBe(400);
+    expect((await User.findById(u.id)).googleId).toBeUndefined();
+    const result = await call("/google/link-existing", null, { linkToken, password });
+    expect(result.data.user.id).toBe(u.id);
+    expect((await call("/login", null, { identifier: u.email, password })).data.user.id).toBe(u.id);
+    expect((await call("/google", null, credential)).data.user.id).toBe(u.id);
+  });
+  it("prevents identity replacement and handles concurrent account linking", async () => {
+    const u = await seed("customer", { password: "Synthetic-password123", googleId: undefined });
+    mock.verify.mockImplementation(async ({ idToken }) => ({ getPayload: () => ({
+      sub: idToken, email: u.email, exp: Math.ceil(Date.now()/1000)+300, email_verified: true }) }));
+    const attempts = await Promise.all([randomUUID(), randomUUID()].map(credential => call("/google/link", u, { credential })));
+    expect(attempts.map(r => r.status).sort()).toEqual([200,409]);
+    const sub = (await User.findById(u.id)).googleId;
+    expect((await call("/google/link", u, { credential: randomUUID() })).status).toBe(409);
+    expect((await User.findById(u.id)).googleId).toBe(sub);
+  });
+  it("preserves one new customer under concurrent Google profile submission", async () => {
+    const email = "signup@example.test";
+    identity(email, "new-subject");
+    const { data } = await call("/google", null, credential);
+    expect(data.needsProfile).toBe(true);
+    const body = { signupToken: data.signupToken, name: "Test Buyer", phone: phone(), countryCode: "91",
+      company: "Example Textiles", country: "India" };
+    expect((await call("/google/complete", null, { ...body, phone: "12" })).data.errors.phone).toBeTruthy();
+    const results = await Promise.all([1,2].map(() => call("/google/complete", null, body)));
+    expect(results.map(r => r.status).sort(), JSON.stringify(results.map(r => r.data.message))).toEqual([201,409]);
+    expect(await User.countDocuments({ email })).toBe(1);
+    expect((await call("/google", null, credential)).status).toBe(200);
+  });
+  it("rejects staff, disabled accounts and ambiguous legacy email matches", async () => {
+    const disabled = await seed("customer", { isActive: false });
+    for (const u of [admin, staff, disabled]) {
+      identity(u.email, u.sub);
+      expect((await call("/google", null, credential)).status).toBe(403);
+    }
+    const u = await seed();
+    await User.collection.insertOne({ email: u.email.toUpperCase(), phone: phone(), isActive: true, role: "customer" });
+    identity(u.email, randomUUID());
+    expect((await call("/google", null, credential)).status).toBe(409);
+    const unknown = await call("/recovery/start", null, { email: randomUUID()+"@example.test" });
+    for (const who of [disabled,admin,staff,u]) {
+      const reply = await call("/recovery/start", null, {email:who.email});
+      expect(reply).toEqual(unknown);
+      expect(mail.has(who.email)).toBe(false);
+    }
+  });
+  it("restricts deletion, enforces confirmation, cooldown and failed attempt limits", async () => {
+    const u = await seed();
+    expect((await call("/delete-account/code", staff, {})).status).toBe(403);
+    expect((await call("/delete-account/code", null, {})).status).toBe(401);
+    expect((await call("/delete-account/code", u, {})).status).toBe(200);
+    expect((await call("/delete-account/code", u, {})).status).toBe(429);
+    const code = mail.get(u.email);
+    expect((await call("/delete-account", u, { code }, "DELETE")).status).toBe(400);
+    for (let i = 0; i < 5; i++)
+      expect((await call("/delete-account", u, { code: "000000", confirm: true }, "DELETE")).status).toBe(i===4 ? 429 : 400);
+    expect((await call("/delete-account", u, { code, confirm: true }, "DELETE")).status).toBe(429);
+    expect((await User.findById(u.id)).isActive).toBe(true);
+  });
+  it("rejects old deletion codes after session changes or delivery failure", async () => {
+    const u = await seed();
+    await call("/delete-account/code", u, {});
+    identity(u.email, u.sub);
+    const { data } = await call("/google", null, credential);
+    expect((await call("/delete-account", data, { code: mail.get(u.email), confirm: true }, "DELETE")).status).toBe(400);
+    const other = await seed();
+    mock.mail.mockResolvedValueOnce({ error: { message: "not delivered" } });
+    expect((await call("/delete-account/code", other, {})).status).toBe(503);
+    expect((await Otp.findOne({ key: guardKey("delete", other.id) })).codeHash).toBeNull();
+  });
+  it("revokes cookies, bearer access, password grants, Google, push and old order links immediately", async () => {
+    const u = await seed("customer", { resetTokenHash: "fixture", password: "Sample-only!12" });
+    const order = id();
+    await Order.collection.insertOne({ _id: order, userId: u._id, orderNumber: randomUUID(), invoiceNumber: randomUUID() });
+    await Push.collection.insertOne({ userId: u._id, endpoint: randomUUID() });
+    await Link.create({ order, tokenHash: randomUUID(), expiresAt: new Date(Date.now()+60000) });
+    const { cookie, data } = await close(u);
+    expect(cookie).toMatch(/refreshToken=;/);
+    const log = await Audit.findOne({ action: "account.deletion.requested", entityId: u.id });
+    expect(Date.parse(data.dueAt) - log.meta.requestedAt).toBe(days);
+    expect(await Push.countDocuments({ userId: u._id })).toBe(0);
+    expect(await Link.countDocuments({ order })).toBe(0);
+    expect((await User.findById(u.id)).resetTokenHash).toBeNull();
+    expect((await call("/order-check", u, {})).status).toBe(401);
+    expect((await call("/session", u)).status).toBe(401);
+    expect((await call("/login", null, { identifier: u.email, password: "Sample-only!12" })).status).toBe(401);
+    identity(u.email, u.sub);
+    expect((await call("/google", null, credential)).status).toBe(403);
+  });
+  async function challenge(u, extra={}) {
+    mail.delete(u.email);
+    const result=await call("/recovery/start", null, {email:u.email, ...extra});
+    expect(result.status).toBe(200);
+    expect(result.data.dueAt).toBeUndefined();
+    await vi.waitFor(()=>expect(mail.get(u.email)).toMatch(/^\d{6}$/));
+    return {email:u.email,code:mail.get(u.email)};
+  }
+  it("restores only once via registered email without admin, then requires fresh login", async () => {
+    const u = await seed();
+    await close(u);
+    const body = { email: u.email };
+    const proof=await challenge(u,{to:admin.email, role:"admin"});
+    expect((await call("/recovery/start", null, body)).status).toBe(429);
+    expect((await call("/recovery/restore", admin, body)).status).toBe(404);
+    const result = await Promise.all([1,2].map(()=>call("/recovery/verify",null,proof)));
+    expect(result.map(x=>x.status).sort()).toEqual([200,400]);
+    expect(result.find(x=>x.status===200).cookie).toBeNull();
+    expect((await call("/recovery/verify",null,proof)).status).toBe(400);
+    expect((await call("/session",u)).data.user).toBeFalsy();
+    expect((await call("/me", u)).status).toBe(401);
+    identity(u.email, u.sub);
+    expect((await call("/google", null, credential)).data.user.id).toBe(u.id);
+    const logs = await Audit.find({ entityId: u.id }).lean();
+    expect(logs.filter(r => r.action === "account.recovery.restored")).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toContain(u.email);
+  });
+  it("refuses unverified email, changed ownership, stale challenges and locked recovery",async()=>{
+    const u=await seed(), other=await seed();
+    await close(u);
+    await close(other);
+    await User.updateOne({_id:other._id},{$set:{isVerified:false}});
+    mail.delete(other.email);
+    expect((await call("/recovery/start",null,{email:other.email})).status).toBe(200);
+    const proof=await challenge(u);
+    expect(mail.has(other.email)).toBe(false);
+    expect((await call("/recovery/verify",null,{email:other.email,code:proof.code})).status).toBe(400);
+    await User.updateOne({_id:u._id},{$set:{isVerified:false}});
+    expect((await call("/recovery/verify",null,proof)).status).toBe(409);
+    expect((await User.findById(u.id)).isActive).toBe(false);
+    const locked=await seed();
+    await close(locked);
+    const valid=await challenge(locked);
+    for(let i=1;i<=5;i++)
+      expect((await call("/recovery/verify",null,{email:locked.email,code:"000000"})).status).toBe(i===5?429:400);
+    expect((await call("/recovery/verify",null,valid)).status).toBe(429);
+    expect((await User.findById(locked.id)).isActive).toBe(false);
+  });
+  it("rejects expired recovery codes and stale verification links", async () => {
+    const u = await seed("customer", { verifyToken: "legacy", verifyExpiry: new Date(Date.now() + 60000) });
+    await close(u);
+    expect((await call("/verify-email?token=legacy")).status).toBe(400);
+    await challenge(u);
+    await Otp.updateOne({ key: guardKey("recover", u.email) }, { $set: { codeExpiry: new Date(0) } });
+    expect((await call("/recovery/verify", null, { email: u.email, code: mail.get(u.email) })).status).toBe(400);
+    expect((await call("/recovery/restore", admin, { email: u.email })).status).toBe(404);
+    expect((await User.findById(u.id)).isActive).toBe(false);
+  });
+  it("blocks cleanup unless explicitly enabled on the isolated test connection", async () => {
+    process.env.ACCOUNT_CLEANUP_TEST_ENABLED = "0";
+    try { await expect(sweepAccounts()).rejects.toThrow(/isolated/); }
+    finally { process.env.ACCOUNT_CLEANUP_TEST_ENABLED = "1"; }
+    expect(await sweepAccounts()).toBe(0);
+  });
+  it("prevents late recovery and retains orders, unresolved work, shared files and guest data", async () => {
+    const u = await seed("customer", { addresses: [{ addressLine1: "Sample Lane", city: "Jaipur", state: "Rajasthan", pincode: "302001" }] });
+    const userId = u._id, body = { email: u.email };
+    const order = { _id: id(), orderNumber: randomUUID(), invoiceNumber: randomUUID(), userId, status: "pending", totalAmount: 812, paymentStatus: "paid" };
+    await Order.collection.insertOne(order);
+    await Wishlist.collection.insertOne({ userId });
+    await Notice.collection.insertOne({ recipientId: userId });
+    await Quote.collection.insertMany([{ userId, status: "expired" }, { userId, orderId: order._id, status: "used" }]);
+    await Inquiry.collection.insertMany([{ userId, status: "Closed" }, { userId, status: "pending" },
+      { userId, status: "Closed", sampleImages: ["synthetic.png"] }, { email: u.email, status: "Closed" }]);
+    await close(u);
+    expect(await sweepAccounts()).toBe(0);
+    const proof=await challenge(u);
+    await age(u);
+    expect((await call("/recovery/verify", null, proof)).status).toBe(409);
+    const runs = await Promise.all([sweepAccounts(), sweepAccounts()]);
+    expect(runs.sort()).toEqual([0,1]);
+    expect(await sweepAccounts()).toBe(0);
+    const after = await User.findById(userId).lean();
+    expect(after).toMatchObject({ name:"Deleted User", isActive:false, addresses:[], currentSessionId:null });
+    expect(after.googleId).toBeUndefined();
+    expect(after.email).not.toBe(u.email);
+    expect(await Order.collection.findOne({ _id: order._id })).toEqual(order);
+    expect(await Wishlist.exists({ userId })).toBeNull();
+    expect(await Notice.exists({ recipientId: userId })).toBeNull();
+    expect(await Quote.countDocuments({ userId })).toBe(1);
+    expect(await Inquiry.countDocuments({ userId })).toBe(2);
+    expect(await Inquiry.exists({ email: u.email, userId: null })).toBeTruthy();
+    expect((await Audit.findOne({ entityId: u.id, action: "account.retention.review" })).meta.inquiriesOrFiles).toBe(true);
+  });
+  it("retries a crashed claim automatically, never starting a duplicate while leased", async () => {
+    const u = await seed();
+    await close(u);
+    await age(u);
+    vi.spyOn(Wishlist, "deleteMany").mockRejectedValueOnce(new Error("synthetic interruption"));
+    await expect(sweepAccounts()).rejects.toThrow(/retry/);
+    vi.restoreAllMocks();
+    expect(await sweepAccounts()).toBe(0);
+    const user = await User.findById(u.id);
+    const expired = user.currentSessionId.replace(/:\d+:/, ":1:");
+    await User.updateOne({ _id: u._id }, { $set: { currentSessionId: expired } });
+    const stop = startAccountCleanup();
+    try {
+      await vi.waitFor(async () => expect((await User.findById(u.id)).name).toBe("Deleted User"), { timeout: 5000 });
+    } finally { stop(); }
+  });
+});

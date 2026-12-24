@@ -1,5 +1,6 @@
 // FILE: client/src/components/layout/Footer.js
 
+import { CookieButton } from "@/components/layout/CookieSettings";
 import Link from "next/link";
 
 export default function Footer() {
@@ -60,10 +61,10 @@ export default function Footer() {
               <h2 className="font-display text-3xl text-[#EAC9A8] tracking-widest mb-2">
                 <Link href="/">SANWARIYAS</Link>
               </h2>
-              <p className="font-serif italic text-[#EAC9A8]/70 text-sm tracking-widest mb-4">
+              <p className="font-serif italic text-[#EAC9A8]/90 text-sm tracking-widest mb-4">
                 Ethnic Luxury & Wholesale Manufacturing
               </p>
-              <p className="font-sans text-sm leading-relaxed text-brand-blush/60 max-w-xs">
+              <p className="font-sans text-sm leading-relaxed text-brand-blush/80 max-w-xs">
                 SANWARIYAS is a premium Jaipur-based Ethnic Wear Manufacturer
                 and B2B wholesale supplier, serving wholesalers, retailers,
                 distributors, boutiques, private label brands, and international
@@ -83,12 +84,16 @@ export default function Footer() {
                   { href: "/lookbook", label: "Brand Lookbook" },
                   { href: "/faq", label: "B2B Wholesale FAQ" },
                   { href: "/terms", label: "Terms & Conditions" },
+                  { href: "/terms#shipping", label: "Shipping & delivery" },
+                  { href: "/terms#cancellation", label: "Cancellation policy" },
+                  { href: "/terms#returns", label: "Returns & refunds" },
+                  { href: "/privacy#cookies", label: "Cookie policy" },
                   { href: "/contact", label: "Send Wholesale Inquiry" },
                 ].map((link) => (
                   <li key={link.href}>
                     <Link
                       href={link.href}
-                      className="font-sans text-sm text-brand-blush/60 hover:text-brand-blush transition-colors duration-300 flex items-center gap-2"
+                      className="font-sans text-sm text-brand-blush/80 hover:text-brand-blush transition-colors duration-300 flex items-center gap-2"
                     >
                       <span aria-hidden="true" className="text-[#EAC9A8]/40">
                         ›
@@ -110,7 +115,7 @@ export default function Footer() {
                   <span aria-hidden="true" className="text-[#EAC9A8] mt-0.5">
                     ✦
                   </span>
-                  <span className="text-brand-blush/60 leading-relaxed">
+                  <span className="text-brand-blush/80 leading-relaxed">
                     Shop no.- 10, 14, 1st floor, Shiv plaza, near HDFC Bank,
                     Sanganer
                     <br />
@@ -122,7 +127,7 @@ export default function Footer() {
                   <span aria-hidden="true" className="text-[#EAC9A8] mt-0.5">
                     ✦
                   </span>
-                  <span className="text-brand-blush/60">
+                  <span className="text-brand-blush/80">
                     <a
                       href="tel:+919352111306"
                       className="hover:text-brand-blush transition-colors"
@@ -145,7 +150,7 @@ export default function Footer() {
                   </span>
                   <a
                     href="mailto:hrsanwariyas@gmail.com"
-                    className="[overflow-wrap:anywhere] text-brand-blush/60 hover:text-brand-blush transition-colors"
+                    className="[overflow-wrap:anywhere] text-brand-blush/80 hover:text-brand-blush transition-colors"
                   >
                     hrsanwariyas@gmail.com
                   </a>
@@ -154,9 +159,9 @@ export default function Footer() {
                   <span aria-hidden="true" className="text-[#EAC9A8] mt-0.5">
                     ✦
                   </span>
-                  <span className="text-brand-blush/60 leading-relaxed">
+                  <span className="text-brand-blush/80 leading-relaxed">
                     Mon–Sat: 10:30am – 7:30pm
-                    <span className="block text-xs text-brand-blush/45 tracking-wide">
+                    <span className="block text-xs text-brand-blush/80 tracking-wide">
                       IST (UTC+05:30)
                     </span>
                   </span>
@@ -167,7 +172,7 @@ export default function Footer() {
 
           {/* Bottom bar */}
           <div className="mt-12 pt-6 border-t border-brand-blush/10 flex flex-col md:flex-row justify-between items-center gap-6">
-            <p className="font-sans text-xs text-brand-blush/40 tracking-widest text-center md:text-left">
+            <p className="font-sans text-xs text-brand-blush/80 tracking-widest text-center md:text-left">
               © {year} SANWARIYAS Ethnic Wear Manufacturer. All Rights Reserved.
               Proudly Made in Jaipur, Rajasthan, India.
             </p>
@@ -265,22 +270,23 @@ export default function Footer() {
             {/*  UPDATED: Added Privacy Policy Link */}
             <nav
               aria-label="Legal Policies"
-              className="flex items-center gap-4 text-xs text-brand-blush/40 tracking-widest"
+              className="flex flex-wrap items-center justify-center gap-4 text-xs text-brand-blush/90 tracking-widest"
             >
               {/* <span aria-hidden="true">•</span> */}
 
               <Link
                 href="/privacy"
-                className="hover:text-brand-blush/70 transition-colors"
+                className="hover:text-brand-blush/80 transition-colors"
               >
                 Privacy Policy
               </Link>
+              <CookieButton />
 
               {/* <span aria-hidden="true">•</span> */}
 
               <Link
                 href="/terms"
-                className="hover:text-brand-blush/70 transition-colors"
+                className="hover:text-brand-blush/80 transition-colors"
               >
                 Terms of Use
               </Link>

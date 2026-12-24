@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/services/stockRecoveryLink.js
 
 import mongoose from "mongoose";
@@ -567,7 +568,7 @@ export async function closeStockReturn(
       oid(j.previousId) &&
       oid(j.cycleId) &&
       typeof n === "string" &&
-      /^ORD-\d+$/.test(n),
+      isOrderNumber(n),
   );
   check(
     release

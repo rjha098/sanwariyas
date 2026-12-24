@@ -407,6 +407,7 @@ export default function SignupForm({ onSignup, signingUp }) {
             Country *
           </label>
           <CountrySelect
+            errorId="signup-country-err"
             id="signup-country"
             value={form.country}
             onChange={handleCountryPick}
@@ -504,6 +505,7 @@ export default function SignupForm({ onSignup, signingUp }) {
         </p>
       )}
 
+      <p className="my-3 text-xs leading-relaxed text-brand-coffee">We use these details to create and secure your account. <a href="/privacy" className="underline" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
       <button
         type="submit"
         disabled={signingUp}

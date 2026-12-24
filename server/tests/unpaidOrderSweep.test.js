@@ -109,6 +109,45 @@ for (const replica of [false, true]) {
       fetch = key => reply(key);
     });
 
+    it("X04 defers a legacy cancellation request before and during expiry", async () => {
+      const cancellation = { state: "requested", requestedAt: old };
+      const queued = row({ ...fresh, cancellation });
+      const arriving = row();
+      await Order.collection.insertMany([queued, arriving]);
+      fetch = async key => {
+        await edit(arriving, { cancellation });
+        return reply(key);
+      };
+      assert.equal(await expire(), 0);
+      for (const item of [queued, arriving])
+        assert.deepEqual(await read(item), { ...item, cancellation });
+      await edit(queued, { "cancellation.state": "rejected" });
+      assert.equal(await expire(), 1);
+      assert.equal((await read(queued)).status, "cancelled");
+      assert.equal((await read(arriving)).status, "pending");
+    });
+
+    it("X04 skips an open payment handoff and rechecks the deadline at write time", async () => {
+      const future = new Date(Date.now() + 3600000);
+      const busy = { dueAt: old, sessionKey: "test-owner", sessionUntil: future };
+      const locked = row({ ...fresh, review: busy });
+      const racing = row({ review: { dueAt: old } });
+      const extended = row({ review: { dueAt: old } });
+      const futureReview = row({ ...fresh, review: { dueAt: future } });
+      await Order.collection.insertMany([locked, racing, extended, futureReview]);
+      fetch = async key => {
+        if (key === racing.cfOrderId) await edit(racing, { review: busy });
+        if (key === extended.cfOrderId) await edit(extended, { "review.dueAt": future });
+        return reply(key);
+      };
+      assert.equal(await expire(), 0);
+      for (const item of [locked, racing, extended, futureReview])
+        assert.equal((await read(item)).status, "pending");
+      await edit(locked, { "review.sessionUntil": old });
+      assert.equal(await expire(), 1);
+      assert.equal((await read(locked)).status, "cancelled");
+    });
+
     it("X04 never cancels an unchecked 501st order and advances past blocked rows", async () => {
       const list = Array.from({ length: 501 }, () => row());
       await Order.collection.insertMany(list);

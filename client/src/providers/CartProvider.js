@@ -41,13 +41,7 @@ export function computeMoq(pieces) {
   return { pieces: p, sets, remainderPieces, moqMet, progressPercent };
 }
 
-// Validation message for one cart line ("" = valid). Uses the stock saved with the line.
-export function getItemError(item) {
-  if (item.setId) return getSetLineError(item);
-  return getQuantityError(item.pieces, {
-    stock: typeof item.stock === "number" ? item.stock : undefined,
-  });
-}
+export function getItemError(item) {return item.setId ? getSetLineError(item) : getQuantityError(item.pieces);}
 
 export function CartProvider({ children }) {
   const [items, setItems] = useState([]);
@@ -89,14 +83,12 @@ export function CartProvider({ children }) {
   // Adds `pieces` more of a product. Merges into the existing line (no duplicate rows).
   // Returns { ok, message, total } — the caller decides how to show the message.
   const addItem = useCallback(
-    (product, pieces) => {
+    (product, pieces, expectedCurrent) => {
       const prev = itemsRef.current;
       const existing = prev.find((i) => i.productId === product._id);
       const current = existing ? parseQuantity(existing.pieces) || 0 : 0;
-      const stock =
-        typeof product.stock === "number" ? product.stock : undefined;
-
-      const message = getAddError(pieces, { inCart: current, stock });
+      if(!product.canOrder || current!==expectedCurrent || existing?.setId)return {ok:false,message:"Availability or cart changed. Please refresh."};
+      const message=getAddError(pieces,{inCart:current});
       if (message) return { ok: false, message };
 
       const total = current + parseQuantity(pieces);
@@ -110,7 +102,6 @@ export function CartProvider({ children }) {
                   price: product.price,
                   bulkDiscountTiers: product.bulkDiscountTiers || [],
                   pieces: total,
-                  ...(stock !== undefined ? { stock } : {}),
                 }
               : i,
           ),
@@ -126,7 +117,6 @@ export function CartProvider({ children }) {
             price: product.price,
             bulkDiscountTiers: product.bulkDiscountTiers || [],
             pieces: total,
-            ...(stock !== undefined ? { stock } : {}),
           },
         ]);
       }
@@ -138,7 +128,7 @@ export function CartProvider({ children }) {
   // Adds `sets` more of one colour of one set. Lines are keyed by product + set + colour,
   // so the same product in two colours is two lines of ONE product listing.
   const addSetItem = useCallback(
-    (product, { setId, colour, sets }) => {
+    (product, {setId,colour,sets,expectedCurrent}) => {
       const prev = itemsRef.current;
       const set = findSet(product, setId);
       const colourRow = findColour(set, colour);
@@ -157,18 +147,7 @@ export function CartProvider({ children }) {
       const existing = prev.find((i) => i.lineKey === key);
       const current = existing ? parseSets(existing.sets) || 0 : 0;
       const total = current + add;
-      const available = colourRow.availableSets;
-      if (total > available) {
-        return {
-          ok: false,
-          message:
-            available <= 0
-              ? `${colourRow.colour} is out of stock.`
-              : current > 0
-                ? `Only ${available} sets available. You already have ${current} in your cart.`
-                : `Only ${available} sets available.`,
-        };
-      }
+      if(!colourRow.canOrder || current!==expectedCurrent)return {ok:false,message:"Availability or cart changed. Please refresh."};
       const line = {
         lineKey: key,
         productId: product._id,
@@ -187,7 +166,6 @@ export function CartProvider({ children }) {
         piecesPerSet: set.piecesPerSet,
         sizes: set.sizes.map((s) => ({ size: s.size, qty: s.qty })),
         pieces: total * set.piecesPerSet,
-        available,
       };
       commit(
         existing
@@ -256,14 +234,12 @@ export function CartProvider({ children }) {
         if (typeof c.price === "number") line.price = c.price;
         if (Array.isArray(c.bulkDiscountTiers)) line.bulkDiscountTiers = c.bulkDiscountTiers;
         if (c.setId) {
-          line.available = c.available;
           line.piecesPerSet = c.piecesPerSet;
           line.sizes = c.sizes;
           if (c.suggestedSets !== undefined) line.sets = c.suggestedSets;
           line.pieces = (parseInt(line.sets, 10) || 0) * c.piecesPerSet;
           if (!(parseInt(line.sets, 10) > 0)) continue;
         } else {
-          if (typeof c.available === "number") line.stock = c.available;
           if (c.suggestedPieces !== undefined) line.pieces = c.suggestedPieces;
           if (!(line.pieces > 0)) continue;
         }
@@ -316,7 +292,7 @@ export function CartProvider({ children }) {
     (sum, i) => sum + (parseInt(i.pieces, 10) || 0),
     0,
   );
-  const { prices, pending, failed } = useProductPrices(items.map(i => i.productId), revision);
+  const { prices, available, pending, failed } = useProductPrices(items.map(i => i.productId), revision);
   const fresh = items.map(i => ({ ...withoutPrices(i), ...prices?.get(i.productId) }));
   const priced = fresh.every(i => Number.isFinite(i.price));
   const { lines: pricedItems, subtotal: totalAmount } = priced ?
@@ -333,6 +309,7 @@ export function CartProvider({ children }) {
       value={{
         items: pricedItems,
         pricesLoading: pending,
+        availableProducts: available,
         priceError: failed || !priced,
         hydrated,
         addItem,

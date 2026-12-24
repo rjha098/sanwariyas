@@ -17,6 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import api from "@/lib/api";
 import Toast from "@/components/ui/Toast";
 import Footer from "@/components/layout/Footer";
+import { DeleteAccount } from "@/components/auth/AccountRecovery";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import {
   PASSWORD_CHECKS,
@@ -173,6 +174,7 @@ const SECTIONS = [
     hint: "Link inquiries sent as a guest",
     Icon: IconInbox,
   },
+  { id: "privacy", label: "Privacy", hint: "Delete account and recovery", Icon: IconKey },
 ];
 
 const StatusPill = ({ ok, children }) => (
@@ -435,6 +437,7 @@ export default function AccountSecurityPage() {
                 </>
               )}
 
+              {active === "privacy" && <DeleteAccount />}
               {active === "claim" &&
                 (security ? (
                   <ClaimInquiries

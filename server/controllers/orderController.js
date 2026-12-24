@@ -27,7 +27,7 @@ export const createOrder = async (req, res) => {
 
     const buyer = {
       name: req.body.buyerName || userObj.name || "",
-      email: req.body.buyerEmail || userObj.email,
+      email: userObj.email,
       phone: "",
       company: req.body.buyerCompany || "",
     };
@@ -164,15 +164,15 @@ export const createOrder = async (req, res) => {
       buyer,
       items,
       shippingAddress,
-      { shippingQuoteId, shippingAddressId, checkoutId: req.body.checkoutId, customerGst: req.body.customerGst },
+      { forReview:true, replaces:req.body.replaces, shippingQuoteId, shippingAddressId, checkoutId: req.body.checkoutId, customerGst: req.body.customerGst },
     );
 
-    return res.status(order.reused ? 200 : 201).json({ success: true, order });
+    return res.status(order.reused ? 200 : 201).json({ success: true, order: orderService.customerOrder(order) });
   } catch (error) {
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || "Failed to place order.",
-      ...(error.code ? { code: error.code } : {}),
+      message: orderService.customerOrderError(error, "Failed to place order."),
+      ...(error.statusCode < 500 && typeof error.code === "string" ? { code: error.code } : {}),
     });
   }
 };
@@ -180,43 +180,31 @@ export const createOrder = async (req, res) => {
 export const getMyOrders = async (req, res) => {
   try {
     const orders = await orderService.getUserOrders(req.authUser.id);
-    return res.json({ success: true, orders });
+    return res.json({ success: true, orders: orders.map(orderService.customerOrder) });
   } catch (error) {
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || "Failed to fetch orders.",
+      message: "Failed to fetch orders.",
     });
   }
 };
 
 export const getOrderDetail = async (req, res) => {
   try {
-    const { role, id: userId } = req.authUser;
-
-    if (role === "customer") {
-      const owned = await orderService.isOrderOwnedByUser(
-        req.params.id,
-        userId,
-      );
-      if (!owned) {
-        return res.status(403).json({
-          success: false,
-          message: "You do not have access to this order.",
-        });
-      }
-    }
-
-    const order = await orderService.getOrderById(req.params.id);
-    return res.json({ success: true, order });
+    const order = await orderService.getOrderById(req.params.id, req.authUser);
+    if (order.cancellation && req.authUser.role === "staff")
+      order.cancellation = { state:order.cancellation.state };
+    return res.json({ success: true, order: req.authUser.role === "customer"
+      ? orderService.customerOrder(order) : order });
   } catch (error) {
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || "Server error.",
+      message: orderService.customerOrderError(error, "Server error."),
     });
   }
 };
 
-// PDF invoice built from the saved order. Customers can only download their OWN orders.
+// Resolve old links to the same authenticated detail page.
 export const viewOrderByLink = async (req, res) => {
   try {
     const view = await viewOrderByToken(req.params.token, req.authUser);
@@ -229,7 +217,7 @@ export const viewOrderByLink = async (req, res) => {
         });
     }
     res.set("Cache-Control", "no-store");
-    return res.json({ success: true, order: view });
+    return res.json({ success: true, orderId: view._id });
   } catch (error) {
     return res
       .status(500)
@@ -239,31 +227,23 @@ export const viewOrderByLink = async (req, res) => {
 
 export const downloadInvoice = async (req, res) => {
   try {
-    const { role, id: userId } = req.authUser;
-
-    if (role === "customer") {
-      const owned = await orderService.isOrderOwnedByUser(
-        req.params.id,
-        userId,
-      );
-      if (!owned) {
-        return res.status(403).json({
-          success: false,
-          message: "You do not have access to this order.",
-        });
-      }
-    }
-
-    let order = await orderService.getOrderById(req.params.id);
+    let order = await orderService.getOrderById(req.params.id, req.authUser);
     if (order.paymentStatus !== "paid") {
       return res.status(409).json({
         success: false,
         message: "An invoice is available only after payment is confirmed.",
       });
     }
-    if (order.tax?.treatment && !order.taxInvoiceNumber) {
+    if (order.tax?.treatment && !order.taxInvoiceNumber?.trim()) {
       await orderService.ensureTaxInvoiceNumber(order._id);
-      order = await orderService.getOrderById(req.params.id);
+      order = await orderService.getOrderById(req.params.id, req.authUser);
+      // The conditional number assignment can be declined (e.g. cancellation).
+      if (order.paymentStatus !== "paid" || !order.taxInvoiceNumber?.trim()) {
+        return res.status(409).json({
+          success: false,
+          message: "A numbered tax invoice is not available for this order.",
+        });
+      }
     }
     const pdf = await buildInvoicePdf(order, getCompanyDetails());
     const fileId = String(
@@ -283,7 +263,7 @@ export const downloadInvoice = async (req, res) => {
   } catch (error) {
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || "Could not generate the invoice.",
+      message: error.statusCode === 404 ? "Order not found" : "Could not generate the invoice.",
     });
   }
 };
@@ -313,8 +293,10 @@ export const updateOrderStatusAdmin = async (req, res) => {
     const prior = await Order.findById(req.params.id)
       .select("orderNumber status awbNumber courierPartner")
       .lean();
-    if (req.body.status === "confirmed" && req.authUser.role !== "admin")
+    if (["confirmed","cancelled"].includes(req.body.status) && req.authUser.role !== "admin")
       return res.status(403).json({ success: false, message: "Administrator confirmation required." });
+    if (req.body.status === "cancelled")
+      return res.status(409).json({ success:false, message:"Record and approve a reasoned support request to cancel." });
     const order = await orderService.updateOrderStatus(req.params.id, req.body, req.authUser);
     await logAudit({
       req,
@@ -339,6 +321,30 @@ export const updateOrderStatusAdmin = async (req, res) => {
       success: false,
       message: error.message || "Failed to update order.",
     });
+  }
+};
+
+export async function confirmAmount(req,res) {
+  try {
+    const result=await orderService.decideAmount(req.params.id,req.authUser,req.body || {});
+    if (result.revision) await logAudit({req,action:"order.amount-confirmed",entityType:"order",entityId:req.params.id,after:result});
+    return res.json({success:true,...result});
+  } catch(e) {
+    return res.status(e.statusCode||500).json({success:false,
+      message:e.statusCode && e.statusCode<500 ? e.message : "Refresh the order and review availability."});
+  }
+}
+
+export const cancellation = async (req,res) => {
+  try {
+    const action = req.body?.action;
+    const result = await orderService.reviewCancellation(req.params.id,req.authUser,req.body || {});
+    await logAudit({req, action:"order.cancellation."+action, entityType:"order",
+      entityId:req.params.id, after:result});
+    return res.json({success:true, ...result});
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({success:false,
+      message:orderService.customerOrderError(error,"Check the order status before retrying.")});
   }
 };
 

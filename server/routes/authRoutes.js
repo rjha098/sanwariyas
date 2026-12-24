@@ -10,7 +10,7 @@ import {
   verifyEmail,
   updateProfile,
   getMe,
-  deleteAccount,
+  deleteAccount, requestDeletionCode, startRecovery, verifyRecovery,
   heartbeat,
   toggleVisibility,
   getVisibility,
@@ -81,7 +81,10 @@ router.post("/reset-password", resetPassword);
 // Profile Routes (using requireAuth)
 router.get("/me", requireAuth, getMe);
 router.put("/profile", requireAuth, updateProfile);
+router.post("/delete-account/code", requireAuth, requestDeletionCode);
 router.delete("/delete-account", requireAuth, deleteAccount);
+router.post("/recovery/start", startRecovery);
+router.post("/recovery/verify", verifyRecovery);
 
 // Saved delivery addresses (always scoped to the signed-in user)
 router.get("/addresses", requireAuth, listAddresses);

@@ -1,13 +1,15 @@
 // FILE: client/src/app/operations-center/orders/[id]/page.js
 "use client";
 
+import NextImage from "next/image";
+import OrderReview from "@/components/orders/OrderReview";
 import { formatPhone } from "@/utils/formatPhone";
 
-import { useEffect, useState } from "react";
-import { useRouter, useParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  fetchOrderById,
+  reviewOrderAmount, fetchOrderById,
   updateAdminOrderStatus,
   downloadInvoicePdf,
 } from "@/lib/api";
@@ -70,6 +72,14 @@ export const generateTrackingLink = (courier, awb) => {
 };
 
 export default function AdminOrderDetailPage() {
+  const { id } = useParams();
+  const { user } = useAuth();
+  const invited = useSearchParams().get("from") === "email";
+  if (!/^[a-f0-9]{24}$/.test(id)) return <p>Order unavailable.</p>;
+  return <AdminDetail key={[id, user?.id || user?._id, user?.role, invited].join("/")} invited={invited} />;
+}
+
+function AdminDetail({ invited }) {
   const { token, isAdmin } = useAuth();
   const router = useRouter();
   const params = useParams();
@@ -87,8 +97,8 @@ export default function AdminOrderDetailPage() {
     type: "success",
   });
 
-  const showToast = (message, type = "success") =>
-    setToast({ isVisible: true, message, type });
+  const showToast = useCallback((message, type = "success") =>
+    setToast({ isVisible: true, message, type }), []);
   const hideToast = () => setToast((t) => ({ ...t, isVisible: false }));
 
   const handleDownloadInvoice = async () => {
@@ -118,23 +128,30 @@ export default function AdminOrderDetailPage() {
     }
   };
 
-  const loadOrder = () => {
+  const request = useRef(null);
+  const loadOrder = useCallback(() => {
     if (!token || !params.id) return;
-    fetchOrderById(token, params.id)
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    return fetchOrderById(token, params.id, invited, signal)
       .then((data) => {
+        if (signal.aborted) return;
+        if (data.order?._id !== params.id) throw Error("Order unavailable");
         setOrder(data.order);
         setNewStatus(data.order.status);
         setAwbNumber(data.order.awbNumber || "");
         setCourierPartner(data.order.courierPartner || "DTDC");
       })
-      .catch(() => showToast("Failed to load order.", "error"))
-      .finally(() => setLoading(false));
-  };
+      .catch(() => { if (!signal.aborted) showToast("Failed to load order.", "error"); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+  }, [token, params.id, invited, showToast]);
 
   useEffect(() => {
-    loadOrder();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, params.id]);
+    const timer = setTimeout(loadOrder, 0);
+    return () => { clearTimeout(timer); request.current?.abort(); };
+  }, [loadOrder]);
 
   const handleUpdateStatus = async () => {
     setSaving(true);
@@ -217,13 +234,12 @@ export default function AdminOrderDetailPage() {
           <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3">
             {order.refundRequired && (
               <p className="font-sans text-xs font-semibold text-red-700">
-                ⚠ REFUND REQUIRED — refund this payment from the Cashfree
-                dashboard.
+                Refund review flagged. Check Cashfree for prior refunds before taking action.
               </p>
             )}
             {order.paymentIssue && (
               <p className="font-sans text-xs text-red-700 mt-1">
-                {order.paymentIssue}
+                {order.refundRequired ? "Review the original payment and any duplicates with an administrator." : order.paymentIssue}
               </p>
             )}
             {order.zohoNeedsReview && (
@@ -241,6 +257,12 @@ export default function AdminOrderDetailPage() {
           </p>
         )}
       </div>
+
+      {isAdmin && order.review && order.paymentStatus!=="paid" && order.status==="pending" &&
+        <AmountReview key={order._id+":"+order.review.revision} order={order} token={token} refresh={loadOrder} />}
+      {isAdmin ? <OrderReview key={order._id + (order.cancellation?.state || "") + order.status}
+        admin order={order} token={token} busy={saving} refresh={loadOrder} /> :
+        order.cancellation && <p role="status" className="mb-5">Request {order.cancellation.state}</p>}
 
       {order.shippingAddress && (
         <div className="bg-white border border-brand-lightgold/40 rounded-xl p-6 mb-6">
@@ -280,9 +302,8 @@ export default function AdminOrderDetailPage() {
               className="py-3 flex justify-between items-center gap-3"
             >
               <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
 
-                <img
+                <NextImage width={48} height={48} unoptimized
                   src={getImageUrl(item.image)}
                   alt={item.name}
                   className="w-12 h-12 object-cover rounded-md border border-brand-lightgold/40 flex-shrink-0 bg-brand-cream"
@@ -301,7 +322,9 @@ export default function AdminOrderDetailPage() {
                     </p>
                   )}
                   <p className="font-sans text-xs text-brand-mud">
-                    {item.pieces} pieces ({item.sets} sets)
+                    {item.pieces} pieces ({item.sets} sets) · ₹{item.pricePerPiece}/piece
+                    {item.listPricePerPiece > item.pricePerPiece && " · Discount ₹"+((item.listPricePerPiece-item.pricePerPiece)*item.pieces).toFixed(2)}
+                    {item.sku && " · "+item.sku}
                     {item.hsnCode ? ` · HSN ${item.hsnCode}` : ""}
                     {typeof item.gstRate === "number"
                       ? ` · GST ${item.gstRate}%`
@@ -353,13 +376,15 @@ export default function AdminOrderDetailPage() {
         <h2 className="font-sans text-[11px] uppercase tracking-widest text-brand-mud mb-4">
           {order.status === "pending" && order.paymentStatus === "paid" ? "Paid · Awaiting admin confirmation" : "Dispatch & Tracking Details"}
         </h2>
-        <div className="flex flex-col sm:flex-row gap-3">
+        <fieldset disabled={["requested","approved"].includes(order.cancellation?.state)}
+          className="flex flex-col sm:flex-row items-center gap-3 disabled:opacity-60">
           <select
             value={newStatus}
             onChange={(e) => setNewStatus(e.target.value)}
             className="border border-brand-lightgold/60 px-3 py-2 text-sm rounded-md"
           >
             {[order.status, ...(NEXT_STATUS[order.status] || [])]
+              .filter(s => s !== "cancelled" || order.status === s)
               .filter((s) => s !== "confirmed" || order.status === s ||
                 (isAdmin && order.stockDeducted && !order.stockRestored && order.stockShortLines?.length === 0 &&
                   !order.refundRequired && !order.paymentIssue))
@@ -402,7 +427,7 @@ export default function AdminOrderDetailPage() {
           >
             {saving ? "Saving..." : order.status === "pending" && newStatus === "confirmed" ? "Confirm order" : "Save Details"}
           </button>
-        </div>
+        </fieldset>
 
         {order.awbNumber && (
           <div className="mt-4 p-4 bg-brand-cream/30 border border-brand-lightgold/50 rounded-lg flex items-center justify-between">
@@ -429,4 +454,62 @@ export default function AdminOrderDetailPage() {
       </div>
     </div>
   );
+}
+
+function AmountReview({order, token, refresh}) {
+  const r = order.review;
+  const quoted = order.shipping?.method === "quote";
+  const [kg,setKg]=useState(String(order.shipping?.calculation?.actualKg || r.actualKg || ""));
+  const [charge,setCharge]=useState(r.estimate == null && !r.revision ? "" : String(order.shipping?.charge ?? ""));
+  const [note,setNote]=useState("");
+  const [preview,setPreview]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const check=async confirm=>{
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result=await reviewOrderAmount(token,order._id,{
+        revision:r.revision,charge:Number(charge),actualKg:Number(kg),note,
+        action:confirm?"confirm":"preview",totalAmount:preview?.totalAmount,
+      });
+      if (confirm) {setPreview(null); await refresh();}
+      else setPreview(result);
+    } catch(e) {
+      setError(e.response?.data?.message || "Refresh this order before trying again.");
+      setPreview(null);
+    } finally {setBusy(false);}
+  };
+  return <section className="mb-6 rounded-xl border border-brand-lightgold bg-white p-5 text-sm leading-relaxed">
+    <h2 className="font-semibold text-lg">{r.expired ? "Review window closed" : r.approved ?
+      "Confirmed · Payment pending" : "Awaiting admin confirmation"}</h2>
+    <p>Estimated shipping · {r.estimate == null ? "Weight unavailable" : "₹"+r.estimate}
+      {" · "}{order.shipping?.totalWeightKg || "Unknown"} kg · Due {new Date(r.dueAt).toLocaleString("en-IN")}</p>
+    {r.replaces && <p>Replacement for {r.replaces}</p>}
+    {r.history?.map(h=><p key={h.revision}>Revision {h.revision} · {h.actualKg} kg · ₹{h.charge} shipping · ₹{h.amount} total · {h.note}</p>)}
+    {r.canRevise && order.cancellation?.state!=="requested" ? <>
+      <p className="my-2">Review every item below. For a rejection or changed items, record the reason under cancellations and approve the cancellation. The customer can submit an updated cart linked to this order.</p>
+      {quoted && <p>Quoted shipping is locked. A changed parcel requires a fresh checkout and quote.</p>}
+      <fieldset disabled={busy} onChange={()=>setPreview(null)} className="grid gap-3 sm:grid-cols-2">
+        <label>Actual weight (kg)
+          <input type="number" step=".001" min=".001" required readOnly={!!order.shipping?.calculation?.actualKg}
+            value={kg} onChange={e=>setKg(e.target.value)} className="block w-full border p-2" />
+        </label>
+        <label>Final shipping (₹)
+          <input type="number" min="0" step=".01" readOnly={quoted} required
+            value={charge} onChange={e=>setCharge(e.target.value)} className="block w-full border p-2" />
+        </label>
+        <label className="sm:col-span-2">Note for customer · Explain any adjustment
+          <input value={note} onChange={e=>setNote(e.target.value)} maxLength={350} required className="block w-full border p-2" />
+        </label>
+        {preview && <p role="status" className="sm:col-span-2">Stock and prices checked · Shipping ₹{preview.charge} · GST ₹{preview.gst} · Rounding ₹{preview.roundOff} · Total ₹{preview.totalAmount}</p>}
+        <button type="button" className="rounded bg-brand-coffee p-3 text-white disabled:opacity-50"
+          disabled={!note.trim() || !kg || !charge} onClick={()=>check(!!preview)}>
+          {busy ? "Checking…" : preview ? "Confirm amount and notify customer" : "Check stock and preview GST"}
+        </button>
+      </fieldset>
+    </> : <p>Changes locked. Resolve any active request or payment before further action.</p>}
+    {error && <p className="mt-2 text-red-700" role="alert">{error}</p>}
+  </section>;
 }

@@ -106,7 +106,7 @@ export const signupCustomer = async ({
   // Email or phone already used -> ONE neutral message (never says which).
   const existing = await User.findOne({
     $or: [{ email: cleanEmail }, { phone: cleanPhone }],
-  }).select("_id");
+  }).collation({ locale: "en", strength: 2 }).select("_id");
 
   if (existing) {
     const err = new Error(SIGNUP_DUPLICATE_MESSAGE);
@@ -146,16 +146,16 @@ export const signupCustomer = async ({
 };
 
 export const verifyUserEmail = async (token) => {
-  if (!token) {
+  if (typeof token !== "string" || !token.trim() || token.length > 512) {
     const err = new Error("Token is required.");
     err.statusCode = 400;
     throw err;
   }
 
-  const user = await User.findOne({
-    verifyToken: token,
+  const user = await User.findOneAndUpdate({
+    verifyToken: token, role: "customer", isActive: true,
     verifyExpiry: { $gt: new Date() },
-  });
+  }, { $set: { isVerified: true, verifyToken: null, verifyExpiry: null } });
 
   if (!user) {
     const err = new Error(
@@ -164,11 +164,6 @@ export const verifyUserEmail = async (token) => {
     err.statusCode = 400;
     throw err;
   }
-
-  user.isVerified = true;
-  user.verifyToken = null;
-  user.verifyExpiry = null;
-  await user.save();
 
   return { email: user.email };
 };
@@ -350,13 +345,17 @@ export const loginUser = async (identifier, password) => {
     throw err;
   }
 
-  return {
+  const verified = {
     id: user._id.toString(),
     email: user.email,
     phone: user.phone,
     name: user.name,
     role: user.role,
   };
+  // Only the session writer needs the credential snapshot. Never serialize it.
+  return Object.defineProperty(verified, "loginMatch", { value: {
+    password: user.password, currentSessionId: user.currentSessionId ?? null,
+  } });
 };
 
 // ═════════════════════════════════════════════════════════════════
@@ -417,8 +416,8 @@ export const initiateForgotPassword = async (identifier) => {
 
   const otp = generateOtp();
 
-  await User.updateOne(
-    { _id: user._id },
+  const issued = await User.updateOne(
+    { _id: user._id, isActive: true, email: cleanEmail, currentSessionId: user.currentSessionId ?? null },
     {
       $set: {
         resetOtpHash: resetHash(otp),
@@ -430,6 +429,7 @@ export const initiateForgotPassword = async (identifier) => {
     },
   );
 
+  if (!issued.matchedCount) return GENERIC_RESPONSE;
   // NOTE: the failed-attempt counter lives in OtpGuard and is deliberately NOT
   // reset here, so requesting a new code can never bypass the lockout.
 
@@ -590,8 +590,9 @@ const googleSignupSecret = () => {
 
 // Verifies the ID token with Google's public keys. google-auth-library is
 // loaded lazily so the server still boots if it is not installed yet.
+let verifier;
 export const verifyGoogleCredential = async (credential) => {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   if (!clientId) throw httpError(503, "Google sign-in is not configured.");
   if (
     typeof credential !== "string" ||
@@ -604,8 +605,9 @@ export const verifyGoogleCredential = async (credential) => {
   let payload;
   try {
     const { OAuth2Client } = await import("google-auth-library");
-    const client = new OAuth2Client(clientId);
-    const ticket = await client.verifyIdToken({
+    if (verifier?.audience !== clientId)
+      verifier = { audience: clientId, client: new OAuth2Client(clientId) };
+    const ticket = await verifier.client.verifyIdToken({
       idToken: credential,
       audience: clientId,
     });
@@ -614,12 +616,17 @@ export const verifyGoogleCredential = async (credential) => {
     if (error?.code === "ERR_MODULE_NOT_FOUND") {
       throw httpError(503, "Google sign-in is not available right now.");
     }
+    if (error?.response?.status >= 500 || ["ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "ECONNRESET"].includes(error?.code))
+      throw httpError(503, "Google is temporarily unavailable. Try again shortly.");
     // 400 (not 401) on purpose: the client's 401 interceptor treats 401 as
     // "session expired" and would try a token refresh.
-    throw httpError(400, "Google sign-in failed. Please try again.");
+    throw httpError(400, "Google sign-in expired or could not be verified. Choose your account again.");
   }
 
-  if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+  if (!Number.isFinite(payload?.exp) || payload.exp * 1000 <= Date.now())
+    throw httpError(400, "Google sign-in expired. Choose your account again.");
+  if (typeof payload.sub !== "string" || !payload.sub.trim() || typeof payload.email !== "string" ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email.trim()) || payload.email_verified !== true) {
     throw httpError(400, "Your Google email address is not verified.");
   }
 
@@ -635,7 +642,8 @@ export const googleSignIn = async (
   credential,
   verify = verifyGoogleCredential,
 ) => {
-  const g = await verify(credential);
+  const identity = await verify(credential);
+  const g = { ...identity, email: normalizeEmail(identity.email) };
 
   if (isReservedAdminEmail(g.email)) {
     throw httpError(403, GOOGLE_SIGNIN_DENIED);
@@ -655,7 +663,13 @@ export const googleSignIn = async (
     return { needsProfile: false, user };
   }
 
-  const existing = await User.findOne({ email: g.email });
+  // Fail closed on ambiguous legacy case variants. The verified subject
+  // above remains authoritative for accounts already linked.
+  const matches = await User.find({ email: g.email }).collation({ locale: "en", strength: 2 }).limit(2);
+  if (matches.length > 1) throw httpError(409, "Please contact support to check your sign-in methods.");
+  const [existing] = matches;
+  if (existing && (!existing.isActive || normalizeEmail(existing.email) !== g.email))
+    throw httpError(403, GOOGLE_SIGNIN_DENIED);
 
   if (existing) {
     // Never merge by email string alone. If this is an active customer account
@@ -676,7 +690,7 @@ export const googleSignIn = async (
       );
     }
     const linkToken = jwt.sign(
-      { type: "google_link", sub: g.sub, email: g.email },
+      { type: "google_link", sub: g.sub, email: g.email, account: String(existing._id) },
       googleSignupSecret(),
       { algorithm: "HS256", expiresIn: "15m" },
     );
@@ -759,7 +773,7 @@ export const googleCompleteSignup = async ({
       { phone: cleanPhone },
       { googleId: claims.sub },
     ],
-  }).select("email phone googleId");
+  }).collation({ locale: "en", strength: 2 }).select("email phone googleId");
 
   if (clash) {
     // Phone numbers are NOT proven by Google, so a phone clash gets the same

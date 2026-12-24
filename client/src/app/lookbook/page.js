@@ -1,7 +1,9 @@
 // FILE: client/src/app/lookbook/page.js
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import NextImage from "next/image";
+import { functionalAllowed } from "@/components/layout/CookieSettings";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { getImageUrl } from "@/lib/imageUrl";
 import Footer from "@/components/layout/Footer";
 import LookbookGrid from "@/components/lookbook/LookbookGrid";
@@ -81,7 +83,7 @@ export default function LookbookPage() {
 
   // ── one-time setup: settings, questions, saved view + answers ───────────
   useEffect(() => {
-    try {
+    if (functionalAllowed()) try {
       const v = localStorage.getItem(VIEW_KEY);
       if (v === "grid" || v === "magazine") setViewMode(v);
       const saved = JSON.parse(localStorage.getItem(ANSWERS_KEY) || "{}");
@@ -151,8 +153,7 @@ export default function LookbookPage() {
   }, [reloadKey, catalogueId]);
 
   // ── deep links: ?item=<id> opens the viewer, ?items=a,b,c preselects ────
-  useEffect(() => {
-    if (!complete) return;
+  const openDeepLink = useEffectEvent(() => {
     const params = new URLSearchParams(window.location.search);
     const bundle = params.get("items");
     if (bundle) {
@@ -176,13 +177,15 @@ export default function LookbookPage() {
         "Sorry, the designs from this link are no longer available. Here is the current catalogue.",
       );
     }
-    // run once after the first complete load
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    // Only replay a deep link when a catalogue finishes loading.
+    if (complete) openDeepLink();
   }, [complete]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers));
+      if (functionalAllowed()) localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers));
     } catch {
       // storage blocked – fine
     }
@@ -191,7 +194,7 @@ export default function LookbookPage() {
   const changeView = (mode) => {
     setViewMode(mode);
     try {
-      localStorage.setItem(VIEW_KEY, mode);
+      if (functionalAllowed()) localStorage.setItem(VIEW_KEY, mode);
     } catch {
       // ignore
     }
@@ -290,7 +293,6 @@ export default function LookbookPage() {
     if (cataloguesLoaded && catalogueId === null && catalogues.length === 1) {
       openCatalogue(catalogues[0]._id, true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cataloguesLoaded, catalogueId, catalogues]);
 
   const shareCatalogue = async () => {
@@ -371,8 +373,7 @@ export default function LookbookPage() {
                   >
                     <span className="lb-pick-cover">
                       {c.cover ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        <NextImage width={360} height={480} unoptimized
                           src={getImageUrl(c.cover)}
                           alt={`${c.title} cover`}
                           loading="lazy"

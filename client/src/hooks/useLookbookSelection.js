@@ -5,6 +5,7 @@
 // magazine, lightbox and the review panel.
 "use client";
 
+import { functionalAllowed } from "@/components/layout/CookieSettings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SELECTION } from "@/lib/lookbookWhatsApp";
 
@@ -13,6 +14,7 @@ const LEGACY_KEY = "sanwariyas_lookbook_shortlist"; // array of full item object
 const ID_RE = /^[a-f\d]{24}$/i;
 
 const readStored = (key) => {
+  if (!functionalAllowed()) return [];
   try {
     const v2 = JSON.parse(localStorage.getItem(key) || "null");
     if (Array.isArray(v2)) return v2.filter((x) => ID_RE.test(String(x)));
@@ -44,7 +46,7 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
   }, [storageKey]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !functionalAllowed()) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(ids));
     } catch {

@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // Read-only evidence for the combined importer. A hold is taken before the
 // order is saved. Settlement keeps its marker, and returns can stop mid-loop.
 const orderFields = {
@@ -71,15 +72,16 @@ function expectedState(order) {
 
 // Use exact order references written by orderService, never a substring match.
 const patterns = {
-  order_reserve: /^Held for (ORD-\d+)$/,
+  order_reserve: /^Held for (ORD-\d+|\d{5,16})$/,
   order_release:
-    /^(?:Hold released|Hold expired|Hold rolled back|Payment failed|Order cancelled|Order auto-cancelled) \((ORD-\d+)\)$/,
-  order_sale: /^Order (ORD-\d+)$/,
-  order_cancel: /^Order (ORD-\d+) cancelled$/,
+    /^(?:Hold released|Hold expired|Hold rolled back|Payment failed|Order cancelled|Order auto-cancelled) \((ORD-\d+|\d{5,16})\)$/,
+  order_sale: /^Order (ORD-\d+|\d{5,16})$/,
+  order_cancel: /^Order (ORD-\d+|\d{5,16}) cancelled$/,
 };
 function reference(move) {
   if (typeof move.note !== "string") return null;
-  return patterns[move.type]?.exec(move.note)?.[1];
+  const number = patterns[move.type]?.exec(move.note)?.[1];
+  return isOrderNumber(number) ? number : null;
 }
 
 function matches(line, events, held, expected) {
@@ -159,7 +161,7 @@ export async function blockedProducts(store, products, remember) {
     if (
       !expected ||
       typeof number !== "string" ||
-      !/^ORD-\d+$/.test(number) ||
+      !isOrderNumber(number) ||
       lines.some((l) => !l.product || !l.setId || !l.colour) ||
       new Set(lines.map(key)).size !== lines.length ||
       orders.has(number)

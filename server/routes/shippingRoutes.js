@@ -15,6 +15,11 @@ import {
 } from "../controllers/shippingController.js";
 
 const router = express.Router();
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  res.vary("Authorization");
+  next();
+});
 
 // Admin
 router.get("/admin/settings", requireAdmin, getSettings);

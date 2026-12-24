@@ -299,7 +299,7 @@ export default function BulkImportPanel({ token, onImported }) {
                     Photos: {formatBytes(summary.bytesBefore)} →{" "}
                     {formatBytes(summary.bytesAfter)} after WebP compression.
                     {summary.overTarget > 0 &&
-                      ` ${summary.overTarget} photo(s) stayed above the 300 KB target.`}
+                      ` ${summary.overTarget} photo(s) stayed above the 1,100 KiB detail target.`}
                   </p>
                 </>
               )}

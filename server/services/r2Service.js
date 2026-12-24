@@ -123,7 +123,7 @@ export const uploadVerifiedFile = async (
       ContentLength: stats.size,
       ContentType: contentType,
       CacheControl:
-        contentType === "application/pdf"
+        privateObject || contentType === "application/pdf"
           ? "private, no-store"
           : "public, max-age=31536000, immutable",
       IfNoneMatch: "*",
@@ -252,20 +252,10 @@ export const deleteByUrls = async (urls = []) => {
       if (!key || await retainImportImage(url)) continue;
       keys.push(key);
     }
-    for (let i = 0; i < keys.length; i += 1000) {
-      await getClient().send(
-        new DeleteObjectsCommand({
-          Bucket: process.env.R2_BUCKET,
-          Delete: {
-            Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })),
-            Quiet: true,
-          },
-        }),
-      );
-    }
-    return keys.length;
-  } catch (error) {
-    console.error("R2 delete failed:", error.message);
+    // Reuse the per-object error check even when R2 responds with HTTP 200.
+    return await deleteR2Keys(keys);
+  } catch {
+    console.error("R2 delete failed. Cleanup is unconfirmed.");
     return 0;
   }
 };

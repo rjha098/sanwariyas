@@ -258,7 +258,6 @@ export default function Navbar() {
           {/* LOGO */}
           <Link
             href="/"
-            aria-label="SANWARIYAS Wholesale Homepage"
             onMouseEnter={() => setLogoHovered(true)}
             onMouseLeave={() => setLogoHovered(false)}
             style={{
@@ -278,7 +277,7 @@ export default function Navbar() {
             >
               <Image
                 src="/images/logooo.png"
-                alt="SANWARIYAS Ethnic Wear Manufacturer Logo"
+                alt=""
                 fill
                 className="object-contain"
                 priority
@@ -310,13 +309,14 @@ export default function Navbar() {
                   letterSpacing: "0.28em",
                   textTransform: "uppercase",
                   marginTop: "4px",
-                  color: logoHovered ? "#AE5C49" : "#C07F4A",
+                  color: logoHovered ? "#7A3D2A" : "#8B502C",
                   transition: "color 0.3s ease",
                 }}
               >
                 A True Story Of Elegance
               </span>
             </div>
+            <span className="sr-only"> Home</span>
           </Link>
 
           {/* DESKTOP NAV */}
@@ -358,7 +358,7 @@ export default function Navbar() {
                         background: "none",
                         border: "none",
                         cursor: "pointer",
-                        color: isHovered ? "#BE6E5B" : "#C07F4A",
+                        color: isHovered ? "#7A3D2A" : "#8B502C",
                         transition: "color 0.2s ease",
                         display: "flex",
                         alignItems: "center",
@@ -381,7 +381,7 @@ export default function Navbar() {
                                 <Link
                                   href={sublink.href}
                                   title={sublink.label}
-                                  className="font-sans text-[13px] tracking-[0.08em] text-[#C07F4A] hover:text-brand-terracotta transition-colors flex items-center gap-2"
+                                  className="font-sans text-[13px] tracking-[0.08em] text-[#8B502C] hover:text-brand-rust transition-colors flex items-center gap-2"
                                 >
                                   <span className="w-1 h-1 rounded-full bg-brand-sand block"></span>
                                   {sublink.label}
@@ -415,11 +415,7 @@ export default function Navbar() {
                     fontWeight: isActive ? "600" : "500",
                     textDecoration: "none",
                     padding: "0",
-                    color: isActive
-                      ? "#7A3D2A"
-                      : isHovered
-                        ? "#BE6E5B"
-                        : "#C07F4A",
+                    color: isActive || isHovered ? "#7A3D2A" : "#8B502C",
                     transition: "color 0.2s ease",
                     display: "flex",
                     alignItems: "center",

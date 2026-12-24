@@ -243,6 +243,14 @@ export const updateRate = async (id, patch, actor) => {
         ? null : Number(scaled(patch.volumetricDivisor, 1, "volumetric divisor"));
       set.isDemo = false;
     }
+  } else if (patch.byWeight === true) {
+    if (patch.mode !== "rate" || patch.perPieceCharge != null)
+      throw fail("Select one shipping rate type.");
+    set.perPieceCharge = 0;
+    set.currency = "INR";
+    set.perKgCharge = Number(scaled(patch.perKgCharge, 100, "per-kg rate")) / 100;
+    set.incrementKg = Number(scaled(patch.incrementKg, 1000, "weight increment in kg")) / 1000;
+    set.isDemo = false;
   } else if (patch.perPieceCharge !== undefined) {
     const n = toNumber(patch.perPieceCharge, {
       min: 0,
@@ -265,7 +273,7 @@ export const updateRate = async (id, patch, actor) => {
   }
   const merged = { ...existing, ...set };
 
-  if (merged.active && merged.mode === "rate" && !(merged.perPieceCharge > 0)) {
+  if (merged.active && merged.mode === "rate" && !(merged.perPieceCharge > 0) && patch.byWeight !== true) {
     throw fail("Enter a positive per-piece rate.");
   }
 
@@ -334,7 +342,7 @@ function scaled(value, scale, label) {
 }
 
 function parcelRate(rate, body) {
-  if (!rate?.active || rate.isDemo || rate.mode !== "quote" || !rate.incrementKg ||
+  if (!rate?.active || rate.isDemo || rate.mode !== (rate.scope === "india" ? "rate" : "quote") || !rate.incrementKg ||
       !/^[A-Z]{3}$/.test(rate.currency || ""))
     throw fail("Configure a live international rate for this destination first.", 409);
   const grams = scaled(body.actualKg, 1000, "parcel weight (kg, up to three decimals)");
@@ -365,7 +373,7 @@ function parcelRate(rate, body) {
   };
 }
 
-const validCheckout = value => typeof value === "string" &&
+export const validCheckout = value => typeof value === "string" &&
   /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(value);
 
 function boundTo(q, checkoutId, shippingAddressId) {
@@ -451,9 +459,26 @@ export const resolveShipping = async ({ items, address, userId, quoteId, checkou
   const totalWeightKg = cartWeightKg(items, settings);
   const chargeableKg = domestic ? chargeableWeightKg(totalWeightKg, settings.slabKg) : 0;
   const base = { enabled: true, totalWeightKg, chargeableKg, currency: "INR" };
-  const rate = domestic ? await findRate(address) : null;
+  const rate = await findRate(address);
+  // Legacy per-piece rows (including seeded per-kg demo data) never opt in implicitly.
+  const weightRate = domestic && rate?.active && !rate.isDemo && rate.mode === "rate" &&
+    rate.perPieceCharge === 0 && rate.currency === "INR" && rate.incrementKg > 0 && rate.perKgCharge > 0;
+  if (weightRate || !domestic) {
+    const known = items.every(i=>Number.isSafeInteger(i.unitWeightGrams) && i.unitWeightGrams > 0);
+    if (!known) {
+      base.totalWeightKg = base.chargeableKg = 0;
+      base.estimateUnavailable = true;
+    } else if (rate?.active && !rate.isDemo && rate.incrementKg && rate.perKgCharge && rate.currency) {
+      const calc = parcelRate(rate, {actualKg:totalWeightKg});
+      base.estimate = calc;
+      base.chargeableKg = calc.chargeableKg;
+    }
+    if (weightRate) return { ...base, method:"rate", rateKey:"india:"+rate.key,
+      rateName:rate.name, perKgCharge:rate.perKgCharge, charge:base.estimate?.amount ?? 0,
+      estimatedDays:rate.estimatedDays || "", requiresQuote:false };
+  }
 
-  if (rate?.active && rate.mode === "rate" && Number.isFinite(rate.perPieceCharge) && rate.perPieceCharge > 0) {
+  if (domestic && rate?.active && rate.mode === "rate" && Number.isFinite(rate.perPieceCharge) && rate.perPieceCharge > 0) {
     const totalPieces = items.reduce(
       (sum, item) => sum + Number(item.pieces || 0),
       0,

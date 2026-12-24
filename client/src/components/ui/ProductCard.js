@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getImageUrl } from "@/lib/imageUrl";
+import { getImageUrl, canResizePublicImage } from "@/lib/imageUrl";
 import Image from "next/image";
 import { useProductPrice } from "@/hooks/useProductPrices";
 import { useAuth } from "@/hooks/useAuth";
@@ -63,8 +63,7 @@ export default function ProductCard({ product }) {
         <div className="overflow-hidden border border-brand-terracotta/20 shadow-sm hover:shadow-[0_15px_40px_rgba(190,110,91,0.15)] transition-all duration-500 hover:-translate-y-1 h-full flex flex-col rounded-md bg-white">
           {/* Image Section */}
           <div className="relative aspect-[3/4] overflow-hidden bg-brand-blush">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <Image fill sizes="(max-width: 767px) 50vw, (max-width: 1200px) 33vw, 320px" unoptimized={!canResizePublicImage(safeImageUrl)}
               src={safeImageUrl}
               alt={`Wholesale ${product.name} - Jaipur Ethnic Wear`}
               className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"

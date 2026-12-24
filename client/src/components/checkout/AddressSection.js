@@ -107,9 +107,14 @@ function validate(f) {
 // GeoNames cities500, India only. City names and states, ordered by population.
 // CC BY 4.0, https://www.geonames.org/ and https://creativecommons.org/licenses/by/4.0/
 const aliases = {
-  bangalore: "Bengaluru", bombay: "Mumbai", calcutta: "Kolkata",
-  madras: "Chennai", gurgaon: "Gurugram", allahabad: "Prayagraj",
+  bangalore: "Bengaluru",
+  bombay: "Mumbai",
+  calcutta: "Kolkata",
+  madras: "Chennai",
+  gurgaon: "Gurugram",
+  allahabad: "Prayagraj",
 };
+
 function CityInput({ india, value, state, invalid, onChange }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -127,16 +132,25 @@ function CityInput({ india, value, state, invalid, onChange }) {
       try {
         const { default: cities } = await import("@/utils/indianCities.json");
         const names = Object.entries(aliases)
-          .filter(([key]) => key.startsWith(query)).map(([, name]) => name);
-        const matches = cities.filter(([city]) =>
-          city.toLowerCase().startsWith(query) || names.includes(city));
-        if (state) matches.sort((a, b) => Number(b[1] === state) - Number(a[1] === state));
+          .filter(([key]) => key.startsWith(query))
+          .map(([, name]) => name);
+        const matches = cities.filter(
+          ([city]) =>
+            city.toLowerCase().startsWith(query) || names.includes(city),
+        );
+        if (state)
+          matches.sort(
+            (a, b) => Number(b[1] === state) - Number(a[1] === state),
+          );
         if (current) setResult({ query, state, options: matches.slice(0, 7) });
       } catch {
         if (current) setResult({ query, state, options: [], failed: true });
       }
     }, 220);
-    return () => { current = false; clearTimeout(timer); };
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [query, searching, state]);
 
   const choose = (city) => {
@@ -144,44 +158,81 @@ function CityInput({ india, value, state, invalid, onChange }) {
     setOpen(false);
     setActive(-1);
   };
+
   const input = {
-    type: "text", placeholder: "City *", value, className: inputCls,
-    "aria-label": "City", "aria-invalid": invalid,
+    type: "text",
+    placeholder: "City *",
+    value,
+    className: inputCls,
+    "aria-label": "City",
+    "aria-invalid": invalid,
     onChange: (e) => onChange(e.target.value),
   };
   if (!india) return <input {...input} autoComplete="address-level2" />;
 
   return (
     <div className="relative">
-      <input {...input} role="combobox" aria-autocomplete="list" autoComplete="off"
-        aria-expanded={options.length > 0} aria-controls={options.length ? id : undefined}
+      <input
+        {...input}
+        role="combobox"
+        aria-autocomplete="list"
+        autoComplete="off"
+        aria-expanded={options.length > 0}
+        aria-controls={options.length ? id : undefined}
         aria-activedescendant={options[active] ? id + "-" + active : undefined}
         onFocus={() => setOpen(true)}
-        onBlur={() => { setOpen(false); setActive(-1); }}
-        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(-1); }}
+        onBlur={() => {
+          setOpen(false);
+          setActive(-1);
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === "Escape" && open) {
-            e.preventDefault(); setOpen(false); setActive(-1);
+            e.preventDefault();
+            setOpen(false);
+            setActive(-1);
           } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             setOpen(true);
             if (!options.length) return;
-            const i = e.key === "ArrowDown" ? (active + 1) % options.length :
-              (active <= 0 ? options.length - 1 : active - 1);
+            const i =
+              e.key === "ArrowDown"
+                ? (active + 1) % options.length
+                : active <= 0
+                  ? options.length - 1
+                  : active - 1;
             setActive(i);
-            document.getElementById(id + "-" + i)?.scrollIntoView({ block: "nearest" });
+            document
+              .getElementById(id + "-" + i)
+              ?.scrollIntoView({ block: "nearest" });
           } else if (e.key === "Enter" && options[active]) {
-            e.preventDefault(); choose(options[active][0]);
+            e.preventDefault();
+            choose(options[active][0]);
           }
-        }} />
+        }}
+      />
       {options.length > 0 && (
-        <ul role="listbox" id={id} aria-label="Indian cities"
-          className="absolute z-30 left-0 right-0 max-h-56 overflow-y-auto rounded-md border border-brand-terracotta/25 bg-white shadow-lg">
+        <ul
+          role="listbox"
+          id={id}
+          aria-label="Indian cities"
+          className="absolute z-30 left-0 right-0 max-h-56 overflow-y-auto rounded-md border border-brand-terracotta/25 bg-white shadow-lg"
+        >
           {options.map(([name, region], i) => (
-            <li role="option" aria-selected={i === active} key={name + region} id={id + "-" + i}
+            <li
+              role="option"
+              aria-selected={i === active}
+              key={name + region}
+              id={id + "-" + i}
               className="cursor-pointer px-3 py-3 text-sm text-brand-rust hover:bg-brand-blush aria-selected:bg-brand-blush"
-              onMouseDown={(e) => e.preventDefault()} onClick={() => choose(name)}>
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(name)}
+            >
               {name} <span className="text-xs text-brand-tan">· {region}</span>
             </li>
           ))}
@@ -189,16 +240,21 @@ function CityInput({ india, value, state, invalid, onChange }) {
       )}
       {searching && !options.length && (
         <p role="status" className="text-xs mt-1 text-brand-coffee">
-          {!ready ? "Finding cities…" : result.failed ?
-            "Suggestions unavailable. Type your city manually." :
-            "No match. You can enter your city manually."}
+          {!ready
+            ? "Finding cities…"
+            : result.failed
+              ? "Suggestions unavailable. Type your city manually."
+              : "No match. You can enter your city manually."}
         </p>
       )}
-      {searching && <small className="text-[10px] text-brand-coffee">City data © GeoNames · CC BY 4.0</small>}
+      {searching && (
+        <small className="text-[10px] text-brand-coffee">
+          City data © GeoNames · CC BY 4.0
+        </small>
+      )}
     </div>
   );
 }
-
 
 export default function AddressSection({ token, selectedId, onSelect }) {
   const toast = useToast();

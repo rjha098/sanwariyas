@@ -1,10 +1,32 @@
 // FILE: client/src/components/home/FeaturedProductsSection.js
+"use client";
+import {useEffect,useState} from "react";
+import {fetchProducts} from "@/lib/api";
 import Link from "next/link";
-import ProductCard from "@/components/ui/ProductCard";
+import ProductCard from "@/components/shop/ShopProductCard";
 
-export default function FeaturedProductsSection({ products }) {
-  if (!products || products.length === 0) return null;
-
+export default function FeaturedProductsSection(){
+  const [products,setProducts]=useState([]);
+  useEffect(()=>{
+    let request;
+    async function refresh(){
+      if(document.hidden)return;
+      request?.abort();
+      request=new AbortController();
+      const {signal}=request;
+      try {
+        const data=await fetchProducts({featured:"true",limit:4},signal);
+        if(!signal.aborted)setProducts(data.products.filter(p=>p.isAvailable && p.canOrder && p.isFeatured));
+      }catch{
+        if(!signal.aborted)setProducts([]);
+      }
+    }
+    refresh();
+    const timer=setInterval(refresh,30000);
+    window.addEventListener("focus",refresh);
+    return ()=>{request?.abort();clearInterval(timer);window.removeEventListener("focus",refresh)};
+  },[]);
+  if(!products.length)return null;
   return (
     <>
       <script
@@ -22,7 +44,7 @@ export default function FeaturedProductsSection({ products }) {
               item: {
                 "@type": "Thing",
                 name: product.name,
-                url: `https://sanwariyas.com/lookbook#${product.slug || product._id}`,
+                url: `https://sanwariyas.com/products/${product.slug || product._id}`,
                 image: product.image || product.images?.[0],
               },
             })),
@@ -131,7 +153,7 @@ export default function FeaturedProductsSection({ products }) {
           <div className="text-center mt-16 md:mt-20">
             {/* ✅ SEO FIX: Maintained valid internal Link and Descriptive Title for Crawlability */}
             <Link
-              href="/lookbook"
+              href="/products"
               title="View Wholesale Ethnic Wear Lookbook"
               aria-label="View all wholesale ethnic wear collections and lookbook"
               className="group relative inline-flex items-center gap-3 border-2 border-brand-rust text-brand-rust font-sans text-[10px] md:text-xs tracking-[0.35em] uppercase font-bold px-10 py-4 rounded-xl hover:text-brand-blush transition-colors duration-500 hover:shadow-[0_14px_40px_rgba(122,61,42,0.25)] overflow-hidden"

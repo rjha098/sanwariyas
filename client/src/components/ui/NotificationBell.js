@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   fetchUnreadCount,
@@ -13,12 +13,21 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 
 export default function NotificationBell({ showMuteToggle = false }) {
-  const { token, isAuthenticated } = useAuth();
+  const { token, user, isAuthenticated } = useAuth();
+  if (!isAuthenticated || !token || !user) return null;
+  return <SessionBell key={user.id || user._id || user.email} token={token} showMuteToggle={showMuteToggle} />;
+}
+
+function SessionBell({ token, showMuteToggle }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(0);
   const [notifications, setNotifications] = useState([]);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => {
+    try { return localStorage.getItem("admin_muted") === "true"; }
+    catch { return false; }
+  });
+  const poll = useRef(null);
   const dropdownRef = useRef(null);
   const prevCountRef = useRef(0);
 
@@ -50,52 +59,57 @@ export default function NotificationBell({ showMuteToggle = false }) {
     }
   };
 
-  // Load mute preference on mount
-
-  useEffect(() => {
-    const muted = localStorage.getItem("admin_muted") === "true";
-    setIsMuted(muted);
-  }, []);
-
   const toggleMute = () => {
-    const newMuted = !isMuted;
-    setIsMuted(newMuted);
-    localStorage.setItem("admin_muted", newMuted);
+    const muted = !isMuted;
+    setIsMuted(muted);
+    try { localStorage.setItem("admin_muted", String(muted)); } catch {}
   };
 
-  const loadNotifications = async () => {
-    if (!token) return;
-    try {
-      const countRes = await fetchUnreadCount(token);
-      const newCount = countRes.count || 0;
-      //  Play Sound ONLY if new notification comes and NOT muted
-      if (newCount > prevCountRef.current && !isMuted) {
-        playBeep();
-      }
+  const receive = useEffectEvent((next, list) => {
+    if (next > prevCountRef.current && !isMuted) playBeep();
+    prevCountRef.current = next;
+    setCount(next);
+    setNotifications(list);
+  });
 
-      prevCountRef.current = newCount;
-      setCount(newCount);
-
-      const notifRes = await fetchNotifications(token);
-      setNotifications(notifRes.notifications || []);
-    } catch (err) {
-      if (err.response && err.response.status === 429) return;
-      // console.error(err);
-    }
-  };
-
-  //  GLOBAL 60s SYNC TIMER
   useEffect(() => {
-    if (!isAuthenticated || !token) return;
-    loadNotifications();
-
+    const load = async () => {
+      if (poll.current) return;
+      const request = new AbortController();
+      poll.current = request;
+      try {
+        const [badge, list] = await Promise.all([
+          fetchUnreadCount(token, request.signal),
+          fetchNotifications(token, request.signal),
+        ]);
+        if (!request.signal.aborted) receive(badge.count || 0, list.notifications || []);
+      } catch {
+        request.abort(); // Keep the last complete snapshot until the next poll.
+      } finally {
+        if (poll.current === request) poll.current = null;
+      }
+    };
+    const sync = () => {
+      poll.current?.abort();
+      poll.current = null;
+      load();
+    };
+    const initial = setTimeout(load, 0);
     const interval = setInterval(() => {
-      loadNotifications();
+      load();
       window.dispatchEvent(new Event("global_60s_sync"));
     }, 60000);
-
-    return () => clearInterval(interval);
-  }, [token, isAuthenticated, isMuted]);
+    window.addEventListener("notifications_read", sync);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+      window.removeEventListener("notifications_read", sync);
+      poll.current?.abort();
+      poll.current = null;
+      audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
+  }, [token]);
 
   //  Instantly set offline on Tab Close / Hide
   useEffect(() => {
@@ -130,14 +144,6 @@ export default function NotificationBell({ showMuteToggle = false }) {
     };
   }, [token]);
 
-  // Custom Event Listener to sync Bell instantly without page reload
-
-  useEffect(() => {
-    const handleUpdate = () => loadNotifications();
-    window.addEventListener("notifications_read", handleUpdate);
-    return () => window.removeEventListener("notifications_read", handleUpdate);
-  }, [token]);
-
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -154,6 +160,8 @@ export default function NotificationBell({ showMuteToggle = false }) {
     if (nextOpen && count > 0) {
       try {
         await markNotificationsRead(token);
+        poll.current?.abort();
+        setNotifications(rows => rows.map(row => ({...row, isRead: true})));
         setCount(0);
         prevCountRef.current = 0;
       } catch (err) {
@@ -164,9 +172,11 @@ export default function NotificationBell({ showMuteToggle = false }) {
 
   const handleNotificationClick = (n) => {
     setOpen(false);
-    if (n.link) {
-      router.push(n.link);
-    }
+    if (typeof n.link !== "string" || !/^\/(?![\/\\])/.test(n.link) ||
+        /[\u0000-\u001f\\]/.test(n.link)) return;
+    const target = new URL(n.link, window.location.origin);
+    if (target.origin === window.location.origin && !target.pathname.startsWith("//"))
+      router.push(target.pathname + target.search + target.hash);
   };
 
   const handleClearAll = async () => {
@@ -174,6 +184,7 @@ export default function NotificationBell({ showMuteToggle = false }) {
     try {
       await markNotificationsRead(token);
       await clearReadNotifications(token);
+      poll.current?.abort();
       setNotifications([]);
       setCount(0);
       prevCountRef.current = 0;
@@ -182,7 +193,6 @@ export default function NotificationBell({ showMuteToggle = false }) {
     }
   };
 
-  if (!isAuthenticated) return null;
 
   return (
     <div className="relative flex items-center gap-2" ref={dropdownRef}>

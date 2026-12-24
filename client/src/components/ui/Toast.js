@@ -2,7 +2,7 @@
 // Presentational toast. Backward compatible: same props as before
 // (message, type, isVisible, onClose) plus optional `duration` and an "info" type.
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 const STYLES = {
   success: {
@@ -38,19 +38,18 @@ export default function Toast({
 }) {
   const [mounted, setMounted] = useState(isVisible);
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const dismiss = useEffectEvent(() => onClose?.());
+  if (isVisible && !mounted) setMounted(true);
 
   useEffect(() => {
     if (isVisible) {
-      setMounted(true);
-      const timer = setTimeout(() => onCloseRef.current?.(), duration);
+      const timer = setTimeout(() => dismiss(), duration);
       return () => clearTimeout(timer);
-    } else {
+    } else if (mounted) {
       const t = setTimeout(() => setMounted(false), 500); // let the exit animation play
       return () => clearTimeout(t);
     }
-  }, [isVisible, duration]);
+  }, [isVisible, duration, mounted, message, type]);
 
   if (!mounted) return null;
 

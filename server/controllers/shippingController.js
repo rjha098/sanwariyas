@@ -7,12 +7,12 @@ import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 import { validateAddressInput } from "../utils/addressRules.js";
 import { checkDeliverable } from "../utils/internationalRules.js";
-import { buildOrderItemsForShipping } from "../services/orderService.js";
+import { buildOrderItemsForShipping, customerOrderError } from "../services/orderService.js";
 
 const respondError = (res, error) =>
   res
     .status(error.statusCode || 500)
-    .json({ success: false, message: error.message || "Request failed." });
+    .json({ success: false, message: customerOrderError(error, "Request failed.") });
 
 const wrap = (handler) => async (req, res) => {
   try {

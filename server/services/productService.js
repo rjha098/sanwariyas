@@ -17,85 +17,153 @@ import { isStockMasterZoho } from "./zohoService.js";
 
 import { removePrintedPrice } from "../utils/pageLabel.js";
 
-// Shared pages, metadata and search never carry financial data, even for signed-in browsers.
-const catalogueFields = "name slug sku category image images tags description shortDescription metaTitle metaDescription fabric occasion isFeatured isAvailable dispatchEligible stock lowStockThreshold lowStockSets setConfigs colourImages createdAt updatedAt";
-function catalogueProduct(row) {
-  for (const key of ["name", "description", "shortDescription", "metaTitle", "metaDescription", "fabric", "occasion", "category"]) {
-    if (typeof row[key] === "string" && /₹|\b(?:inr|rs\.?|price|mrp|rate|cost)\s*[:= -]*\d|\d\s*\/-/i.test(row[key]))
-      row[key] = removePrintedPrice(row[key]);
-  }
-  if (row.tags) row.tags = row.tags.map(t => removePrintedPrice(t)).filter(Boolean);
-  for (const set of row.setConfigs || []) if (set.label) set.label = removePrintedPrice(set.label);
+// Shared responses contain availability decisions only. Current prices still
+// require the existing authenticated check-availability endpoint.
+import { validateComposition, colourKey } from "../utils/setRules.js";
+const catalogueFields = "name slug sku category image images tags description shortDescription metaTitle metaDescription fabric occasion isFeatured isAvailable dispatchEligible stock setConfigs colourImages";
+const safeLabel = s => typeof s === "string" && /₹|\b(?:inr|rs\.?|price|mrp|rate|cost)\s*[:= -]*\d|\d\s*\/-/i.test(s) ? removePrintedPrice(s) : s;
+
+function catalogueProduct({ stock, dispatchEligible, setConfigs = [], colourImages = [], ...row }) {
+  for (const hidden of ["price","originalPrice","bulkDiscountTiers","lowStockSets","lowStockThreshold","stockVersion","stockReceipt","zohoItemId"]) delete row[hidden];
+  for (const key of ["name","description","shortDescription","metaTitle","metaDescription","fabric","occasion","category"])
+    row[key] = safeLabel(row[key]);
+  row.tags = (row.tags || []).map(t => removePrintedPrice(t)).filter(Boolean);
+  row.colourImages = colourImages.map(({colour, images}) => ({colour, images}));
+  row.setConfigs = setConfigs.map(({setId,label,piecesPerSet,sizes=[],colours=[]}) => {
+    const checked = validateComposition(sizes);
+    const valid = !checked.errors.length && checked.piecesPerSet === piecesPerSet &&
+      sizes.every(s => Number.isSafeInteger(s.qty)) && setConfigs.filter(s => s.setId === setId).length === 1;
+    const counts = new Map();
+    for (const c of colours) {
+      const k = colourKey(c.colour);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    return {
+      setId, label: label ? removePrintedPrice(label) : label, piecesPerSet,
+      sizes: sizes.map(({size,qty}) => ({size,qty})),
+      colours: colours.map(({colour,availableSets}) => ({
+        colour, canOrder: valid && Boolean(colourKey(colour)) && counts.get(colourKey(colour)) === 1 &&
+          Number.isSafeInteger(availableSets) && availableSets > 0,
+      })),
+    };
+  });
+  row.canOrder = row.setConfigs.length ? row.setConfigs.some(s => s.colours.some(c => c.canOrder))
+    : stock == null || (Number.isSafeInteger(stock) && stock >= 5);
+  if (row.canOrder && dispatchEligible !== false) row.dispatchEstimate = "24–48 hours";
   return row;
 }
 
-// Fetch products with optional filters and pagination
-// Default: page 1, 12 products per page
-
-const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const getAllProducts = async ({
-  category,
-  featured,
-  fabric,
-  search,
-  page = 1,
-  limit = 12,
-}) => {
-  // Only "isAvailable" hides a product (stock 0 does NOT).
-  const query = { isAvailable: true };
-  if (category && typeof category === "string") query.category = category;
-  if (fabric && typeof fabric === "string" && fabric.toLowerCase() !== "all") {
-    query.fabric = {
-      $regex: escapeRegex(fabric.trim().slice(0, 60)),
-      $options: "i",
-    };
+const escapeRegex = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const fold = value => String(value || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu," ").trim();
+const compact = value => value.replaceAll(" ", "");
+const singular = word => word.length > 3 && !word.endsWith("ss") ? word.replace(/s$/, "") : word;
+function near(a,b) {
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length-b.length)>1 ||
+    !/^\p{L}+$/u.test(a) || !/^\p{L}+$/u.test(b)) return false;
+  let i = 0;
+  while (i<a.length && a[i]===b[i]) i++;
+  if (a.length!==b.length) return a.length>b.length ? a.slice(i+1)===b.slice(i) : a.slice(i)===b.slice(i+1);
+  return a.slice(i+1)===b.slice(i+1) ||
+    (a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2));
+}
+function searchable(p) {
+  const attrs = [p.category,p.fabric,p.occasion,...(p.tags || []),
+    ...(p.setConfigs || []).flatMap(s => [s.label,...(s.colours || []).map(c=>c.colour),...(s.sizes || []).map(c=>c.size)]),
+    ...(p.colourImages || []).map(c=>c.colour)];
+  const name = fold(safeLabel(p.name)), sku = fold(p.sku);
+  return { id:p._id, name:compact(name), sku:compact(sku), title:name.split(" ").map(singular), codes:sku.split(" "),
+    other:[...new Set(attrs.map(s=>fold(removePrintedPrice(s||""))).join(" ").split(" ").filter(Boolean).map(singular))] };
+}
+function rank(p,key,words) {
+  if (p.sku===key) return 0;
+  if (p.name===key) return 1;
+  if (key.length>=2 && (p.name.includes(key)||p.sku.includes(key))) return 2;
+  let score = 2;
+  for (const word of words) {
+    const matches = t => t===word || (word.length>=2 && t.includes(word));
+    if (p.title.some(matches)) continue;
+    if (p.other.some(matches) || p.codes.some(matches)) score=Math.max(score,3);
+    else if (p.title.some(t=>near(t,word)) || p.other.some(t=>near(t,word))) score=4;
+    else return -1;
   }
-  if (search && typeof search === "string" && search.trim()) {
-    const safe = escapeRegex(search.trim().slice(0, 80));
-    query.$or = [
-      { name: { $regex: safe, $options: "i" } },
-      { category: { $regex: safe, $options: "i" } },
-      { tags: { $regex: safe, $options: "i" } },
-    ];
+  return score;
+}
+
+// Only public search terms are cached. Every request checks current visibility
+// and reads current inventory. Stream the tail of larger catalogues.
+let directory;
+const searchFields = "sku name category fabric occasion tags setConfigs.label setConfigs.colours.colour setConfigs.sizes.size colourImages.colour";
+const readTerms = after => Product.find({isAvailable:true,...(after && {_id:{$gt:after}})})
+  .select(searchFields).sort({_id:1}).maxTimeMS(6000).lean();
+async function rankedIds(query,text) {
+  const q = fold(text);
+  if (!q) return [];
+  const words = q.split(" ").map(singular), key = compact(q), db = Product.db.db;
+  if (!directory || directory.db !== db || directory.until < Date.now()) {
+    const first = readTerms().limit(20000).then(rows => rows.map(searchable));
+    directory = {db,first,until:Date.now()+15000};
+    first.catch(()=>{ if (directory?.first===first) directory=null; });
   }
-  if (featured === "true") query.isFeatured = true;
-
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.min(60, Math.max(1, parseInt(limit, 10) || 12));
-  const skip = (pageNum - 1) * limitNum;
-
-  const total = await Product.countDocuments(query);
-  const products = await Product.find(query).select(catalogueFields)
-    .sort({ isFeatured: -1, createdAt: -1 })
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  return {
-    products: products.map(catalogueProduct),
-    pagination: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      pages: Math.ceil(total / limitNum),
-    },
+  const rows = await directory.first;
+  const buckets = [[],[],[],[],[]];
+  const collect = p => {
+    const priority=rank(p,key,words);
+    if (priority>=0) buckets[priority].push(p.id);
   };
+  for (const p of rows) collect(p);
+  if (rows.length===20000) {
+    for await (const p of readTerms(rows.at(-1).id).cursor()) collect(searchable(p));
+  }
+  const ids=buckets.flat(), visible=new Set();
+  for(let i=0;i<ids.length;i+=5000) {
+    const matches=await Product.find({...query,_id:{$in:ids.slice(i,i+5000)}}).select("_id").maxTimeMS(4000).lean();
+    for (const p of matches) visible.add(String(p._id));
+  }
+  return ids.filter(id=>visible.has(String(id)));
+}
+const getAllProducts = async ({category,featured,fabric,search,page=1,limit=12}) => {
+  const invalid = () => { throw Object.assign(new Error("Invalid catalogue filters."),{statusCode:400}); };
+  for (const value of [category,fabric,search,featured])
+    if (value!==undefined && (typeof value!=="string" || value.length>100 || /[\u0000-\u001f]/.test(value))) invalid();
+  if ((search && search.length>80) || (featured && !["true","false"].includes(featured))) invalid();
+  const number = v => {
+    if (!["number","string"].includes(typeof v) || !/^[1-9]\d{0,6}$/.test(v)) invalid();
+    return Number(v);
+  };
+  const pageNum=number(page), limitNum=Math.min(60,number(limit)), skip=(pageNum-1)*limitNum;
+  if (skip>1000000) invalid();
+  const query={isAvailable:true};
+  if (category?.trim()) query.category=category.trim();
+  if (fabric?.trim() && fabric.toLowerCase()!=="all")
+    query.fabric={$regex:escapeRegex(fabric.trim()),$options:"i"};
+  if (featured==="true") {
+    query.isFeatured=true;
+    query.$or=[{"setConfigs.colours.availableSets":{$gt:0}},
+      {"setConfigs.0":{$exists:false},$or:[{stock:null},{stock:{$gte:5}}]}];
+  }
+  const ids=search?.trim() ? await rankedIds(query,search) : null;
+  const total=ids ? ids.length : await Product.countDocuments(query).maxTimeMS(5000);
+  const pageIds=ids?.slice(skip,skip+limitNum);
+  const fetch=Product.find(pageIds ? {...query,_id:{$in:pageIds}} : query).select(catalogueFields).maxTimeMS(5000).lean();
+  if (!ids) fetch.sort({isFeatured:-1,createdAt:-1,_id:-1}).skip(skip).limit(limitNum);
+  const rows=await fetch;
+  if (pageIds) {
+    const order=new Map(pageIds.map((id,i)=>[String(id),i]));
+    rows.sort((a,b)=>order.get(String(a._id))-order.get(String(b._id)));
+  }
+  return { products:rows.map(catalogueProduct).filter(p=>!query.isFeatured||p.canOrder),
+    pagination:{total,page:pageNum,limit:limitNum,pages:Math.ceil(total/limitNum)} };
 };
-
-const getProductBySlug = async (slug) => {
-  // distinct = get all UNIQUE values of the 'category' field
-  // Returns: ["Sarees", "Lehengas", "Suits", "Gowns"]
-  // No duplicates even if 20 products have category "Sarees"
-
-  const product = await Product.findOne({ slug, isAvailable: true }).select(catalogueFields).lean();
-  if (!product) throw new Error("Product not found");
-  return catalogueProduct(product);
+const getProductBySlug = async slug => {
+  const p=await Product.findOne({slug,isAvailable:true}).select(catalogueFields).lean();
+  if(!p) throw new Error("Product not found");
+  return catalogueProduct(p);
 };
-
 const getCategories = async () => {
-  const categories = await Product.distinct("category", { isAvailable: true });
-  return categories;
+  const [categories,fabrics]=await Promise.all(["category","fabric"].map(field=>
+    Product.distinct(field,{isAvailable:true}).maxTimeMS(5000)));
+  const labels=rows=>rows.filter(s=>typeof s==="string" && s.trim() && safeLabel(s)===s);
+  return {categories:labels(categories),fabrics:labels(fabrics)};
 };
 
 const getAdminProducts = async ({
@@ -335,6 +403,7 @@ const createProduct = async (payload, actor = "admin") => {
   await ensureValidProduct(data);
   if (data.stock != null) data.stockVersion = 1;
   const product = await new Product(data).save(productWrite);
+    directory=null;
   if (data.stock != null)
     await logMovement({ product, type: "manual_set", before: null, after: data.stock,
       actor, note: "Product created" });
@@ -475,6 +544,7 @@ const updateProduct = async (id, payload, actor = "admin") => {
   existing.$where = existing.$where ? { $and: [existing.$where, guard] } : guard;
   try {
     await existing.save(productWrite);
+    directory=null;
   } catch (error) {
     if (error.name === "DocumentNotFoundError" || error.name === "VersionError")
       throw productConflict();
@@ -523,6 +593,7 @@ const deleteProduct = async (id) => {
       _id: product._id, ...productWriteFilter(product, until),
     }, productWrite);
     if (!result.acknowledged || result.deletedCount !== 1) throw productConflict();
+    directory=null;
   } finally {
     await lease.release();
   }
@@ -536,7 +607,7 @@ const deleteProduct = async (id) => {
 // depending on pagination limits — this works correctly no matter how
 // large the product catalog grows.
 export const checkProductsAvailability = async (ids, priced = false) => {
-  const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
+  const validIds = ids.filter(id=>typeof id==="string" && /^[a-f0-9]{24}$/i.test(id));
   const products = await Product.find({
     _id: { $in: validIds },
     isAvailable: true,

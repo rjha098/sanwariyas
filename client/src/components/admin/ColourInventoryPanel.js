@@ -1,6 +1,7 @@
 // FILE: client/src/components/admin/ColourInventoryPanel.js
 "use client";
 
+import NextImage from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addInventoryColour,
@@ -50,15 +51,12 @@ const Badge = ({ status }) => (
 );
 
 function ColourRow({ token, product, set, colour, onChanged, notify }) {
-  const [value, setValue] = useState(String(colour.availableSets));
+  const [draft, setDraft] = useState(null);
+  const value = draft && draft.base === colour.availableSets ? draft.text : String(colour.availableSets);
+  if (draft && draft.base !== colour.availableSets) setDraft(null);
   const [busy, setBusy] = useState(false);
   const [imagesOpen, setImagesOpen] = useState(false);
   const dimmed = colour.matches === false;
-
-  useEffect(
-    () => setValue(String(colour.availableSets)),
-    [colour.availableSets],
-  );
 
   const run = async (fn, okText) => {
     setBusy(true);
@@ -126,8 +124,7 @@ function ColourRow({ token, product, set, colour, onChanged, notify }) {
           <div className="ci-colour">
             <span className="ci-colour__thumbs">
               {colour.images.slice(0, 3).map((u) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={u} src={getImageUrl(u)} alt="" loading="lazy" />
+                <NextImage width={32} height={40} unoptimized key={u} src={getImageUrl(u)} alt="" loading="lazy" />
               ))}
               {colour.images.length === 0 && <em>no images</em>}
             </span>
@@ -149,7 +146,7 @@ function ColourRow({ token, product, set, colour, onChanged, notify }) {
               value={value}
               inputMode="numeric"
               onChange={(e) =>
-                setValue(e.target.value.replace(/\D/g, "").slice(0, 6))
+                setDraft({ base: colour.availableSets, text: e.target.value.replace(/\D/g, "").slice(0, 6) })
               }
               onBlur={save}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
@@ -258,8 +255,7 @@ function ColourImages({ token, product, colour, onChanged, notify }) {
       <div className="ci-images__grid">
         {keep.map((u, i) => (
           <figure key={u}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={getImageUrl(u)} alt={`${colour.colour} ${i + 1}`} />
+            <NextImage width={160} height={200} unoptimized src={getImageUrl(u)} alt={`${colour.colour} ${i + 1}`} />
             <figcaption>
               <button
                 type="button"
@@ -319,13 +315,10 @@ function ColourImages({ token, product, colour, onChanged, notify }) {
 
 function ProductCard({ token, product, onChanged, notify }) {
   const [newColour, setNewColour] = useState({});
-  const [lowLevel, setLowLevel] = useState(String(product.lowStockSets));
+  const [lowDraft, setLowDraft] = useState(null);
+  const lowLevel = lowDraft && lowDraft.base === product.lowStockSets ? lowDraft.text : String(product.lowStockSets);
+  if (lowDraft && lowDraft.base !== product.lowStockSets) setLowDraft(null);
   const [history, setHistory] = useState(null);
-
-  useEffect(
-    () => setLowLevel(String(product.lowStockSets)),
-    [product.lowStockSets],
-  );
 
   const addColour = async (set) => {
     const draft = newColour[set.setId] || { name: "", sets: "0" };
@@ -372,8 +365,7 @@ function ProductCard({ token, product, onChanged, notify }) {
     <article className="ci-card">
       <header className="ci-card__head">
         {product.image && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <NextImage width={64} height={80} unoptimized
             src={getImageUrl(product.image)}
             alt=""
             className="ci-card__img"
@@ -509,7 +501,7 @@ function ProductCard({ token, product, onChanged, notify }) {
             value={lowLevel}
             inputMode="numeric"
             onChange={(e) =>
-              setLowLevel(e.target.value.replace(/\D/g, "").slice(0, 5))
+              setLowDraft({ base: product.lowStockSets, text: e.target.value.replace(/\D/g, "").slice(0, 5) })
             }
             onBlur={saveLow}
             aria-label="Low stock level in sets"
@@ -549,7 +541,7 @@ function ProductCard({ token, product, onChanged, notify }) {
 
 export default function ColourInventoryPanel({ token, refreshKey = 0 }) {
   const [open, setOpen] = useState(false);
-  const requestId = useRef(0);
+  const currentRequest = useRef(null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -565,7 +557,9 @@ export default function ColourInventoryPanel({ token, refreshKey = 0 }) {
 
   const load = useCallback(async () => {
     if (!token) return;
-    const id = ++requestId.current;
+    currentRequest.current?.abort();
+    const request = new AbortController();
+    currentRequest.current = request;
     setLoading(true);
     try {
       const result = await fetchColourInventory(token, {
@@ -574,18 +568,18 @@ export default function ColourInventoryPanel({ token, refreshKey = 0 }) {
         colour,
         status,
         limit: 10,
-      });
-      if (id !== requestId.current) return;
+      }, request.signal);
+      if (request.signal.aborted) return;
       if (page > result.pagination.pages) {
         setPage(result.pagination.pages);
         return;
       }
       setData(result);
     } catch (err) {
-      if (id === requestId.current)
+      if (!request.signal.aborted)
         setMessage({ text: errorText(err), isError: true });
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, [token, page, search, colour, status]);
 
@@ -594,7 +588,7 @@ export default function ColourInventoryPanel({ token, refreshKey = 0 }) {
     const t = setTimeout(load, 250);
     return () => {
       clearTimeout(t);
-      requestId.current++;
+      currentRequest.current?.abort();
     };
   }, [open, load, refreshKey]);
 

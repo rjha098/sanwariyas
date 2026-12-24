@@ -7,6 +7,7 @@ import { actorFrom, logAudit } from "../services/auditService.js";
 
 const getProducts = async (req, res) => {
   try {
+    if(Object.keys(req.query).some(key=>/[\[\]$]/.test(key)))return res.status(400).json({success:false,message:"Invalid catalogue filters."});
     const { category, featured, fabric, search, page, limit } = req.query;
     const data = await productService.getAllProducts({
       category,
@@ -19,8 +20,7 @@ const getProducts = async (req, res) => {
     res.json({ success: true, ...data });
   } catch (error) {
     res
-      .status(500)
-      .json({ success: false, message: "Could not load products." });
+      .status(error.statusCode===400?400:500).json({ success: false, message: "Could not load products." });
   }
 };
 
@@ -29,16 +29,16 @@ const getProducts = async (req, res) => {
 // — no pagination limit involved, so it stays correct at any catalog size.
 const checkProductsAvailability = async (req, res) => {
   try {
-    const { ids } = req.body;
-    if (!Array.isArray(ids)) {
+    const ids=req.body?.ids;
+    if (!Array.isArray(ids) || ids.length>500) {
       return res
         .status(400)
-        .json({ success: false, message: "ids must be an array." });
+        .json({ success: false, message: "Supply up to 500 product IDs." });
     }
     const result = await productService.checkProductsAvailability(ids, Boolean(req.authUser));
     res.json({ success: true, ...result });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Could not check availability." });
   }
 };
 
@@ -48,16 +48,16 @@ const getProductBySlug = async (req, res) => {
     res.json({ success: true, product });
   } catch (error) {
     const status = error.message === "Product not found" ? 404 : 500;
-    res.status(status).json({ success: false, message: error.message });
+    res.status(status).json({ success: false, message: status === 404 ? "Product not found" : "Could not load product." });
   }
 };
 
 const getCategories = async (req, res) => {
   try {
-    const categories = await productService.getCategories();
-    res.json({ success: true, categories });
+    const filters=await productService.getCategories();
+    res.json({success:true,...filters});
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Could not load categories." });
   }
 };
 

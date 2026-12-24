@@ -1,12 +1,17 @@
 // FILE: client/src/app/my-orders/[id]/page.js
 "use client";
+import NextImage from "next/image";
+import Link from "next/link";
+import OrderSummary from "@/components/orders/OrderSummary";
+import { orderSignIn } from "@/lib/tokenStorage";
+import OrderReview from "@/components/orders/OrderReview";
 import { formatPhone } from "@/utils/formatPhone";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
-import { isBuyNowOrder, clearBuyNowOrderMark } from "@/lib/buyNow";
+import { isBuyNowOrder } from "@/lib/buyNow";
 import {
   fetchOrderById,
   verifyPayment,
@@ -41,8 +46,24 @@ const generateTrackingLink = (courier, awb) => {
 };
 
 function MyOrderDetailPageInner() {
-  const { token, isAuthenticated, authChecking } = useAuth();
-  const { loadItems, clearCart } = useCart();
+  const { isAuthenticated, authChecking, isCustomer, user } = useAuth();
+  const { id } = useParams();
+  const search = useSearchParams();
+  const router = useRouter();
+  const valid = /^[a-f0-9]{24}$/.test(id);
+  useEffect(() => {
+    if (valid && !authChecking && !isAuthenticated)
+      router.replace(orderSignIn("/my-orders/" + id, search));
+  }, [authChecking, isAuthenticated, router, id, search, valid]);
+  if (!valid || (isAuthenticated && !isCustomer))
+    return <main className="sw-page pt-36 text-center">Order unavailable for this account.</main>;
+  if (authChecking || !isAuthenticated) return <main className="sw-page pt-36 text-center">Checking session…</main>;
+  return <OrderDetail key={[id, user?.id || user?._id].join("/")} />;
+}
+
+function OrderDetail() {
+  const { token } = useAuth();
+  const { loadItems, clearCart, items:currentCart } = useCart();
   const toast = useToast();
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const router = useRouter();
@@ -57,11 +78,9 @@ function MyOrderDetailPageInner() {
     useState(returningFromPayment);
   const [retryingPayment, setRetryingPayment] = useState(false);
 
-  useEffect(() => {
-    if (!authChecking && !isAuthenticated) {
-      router.replace("/login");
-    }
-  }, [authChecking, isAuthenticated, router]);
+  const summary = searchParams.get("view") === "summary";
+  const [readVersion, setReadVersion] = useState(0);
+  const [syncError, setSyncError] = useState("");
 
   const [uncertain, setUncertain] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -76,7 +95,8 @@ function MyOrderDetailPageInner() {
         if (cancelled) return;
         if (!data.success || data.order?._id !== params.id)
           throw Error("Unconfirmed payment");
-        setOrder(data.order);
+        setOrder(last => data.order.cancellation || !last?.cancellation ? data.order :
+          { ...data.order, cancellation:last.cancellation });
         if (
           data.order.status !== "cancelled" &&
           data.paymentStatus === "pending" &&
@@ -96,6 +116,8 @@ function MyOrderDetailPageInner() {
       if (!cancelled) setVerifyingPayment(false);
     };
 
+    setError("");
+    setSyncError("");
     // Read the saved order first. A slow initial read cannot overwrite a later payment.
     setVerifyingPayment(true);
     fetchOrderById(token, params.id)
@@ -108,9 +130,7 @@ function MyOrderDetailPageInner() {
           saved.paymentStatus !== "paid" &&
           (returningFromPayment ||
             refresh ||
-            saved.cfOrderId ||
-            saved.paymentAttempt ||
-            saved.paymentIssue)
+            saved.needsPaymentCheck)
         ) {
           void poll();
         } else {
@@ -120,7 +140,9 @@ function MyOrderDetailPageInner() {
       })
       .catch(() => {
         if (!cancelled) {
-          setError("Failed to load order.");
+          setOrder(null);
+          setError("Order unavailable. Check your account or try again.");
+          setVerifyingPayment(false);
           setLoading(false);
         }
       });
@@ -130,44 +152,84 @@ function MyOrderDetailPageInner() {
     };
   }, [token, params.id, returningFromPayment, refresh]);
 
-  // Cart is emptied only once payment is CONFIRMED.
+  // Passive refresh never starts a payment, polls a provider or updates an order.
+  // Dispose pending reads on account, order, token or payment transitions.
   useEffect(() => {
-    if (
-      returningFromPayment &&
-      order?._id === params.id &&
-      order.paymentStatus === "paid" &&
-      order.status !== "cancelled"
-    ) {
-      if (isBuyNowOrder(order._id)) {
-        // Buy Now order: the customer's normal cart must stay untouched.
-        clearBuyNowOrderMark();
-      } else {
-        clearCart();
+    if (!token || verifyingPayment || retryingPayment || loading || error) return;
+    let current = true;
+    let inFlight = false;
+    const sync = async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        const { order: saved } = await fetchOrderById(token, params.id);
+        if (!current) return;
+        if (saved?._id !== params.id) throw Error("Order unavailable");
+        setSyncError("");
+        setOrder(saved);
+      } catch (err) {
+        if (!current) return;
+        if ([401, 403, 404].includes(err.response?.status)) {
+          setOrder(null);
+          setError("Order unavailable. Check your account or try again.");
+        } else {
+          setSyncError("Could not update this order. Showing the last saved details.");
+        }
+      } finally {
+        inFlight = false;
       }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    returningFromPayment,
-    params.id,
-    order?._id,
-    order?.paymentStatus,
-    order?.status,
-  ]);
+    };
+    if (readVersion) void sync();
+    window.addEventListener("focus", sync);
+    window.addEventListener("pageshow", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      current = false;
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("pageshow", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [token, params.id, verifyingPayment, retryingPayment, loading, error, readVersion, refresh]);
+
+  function switchView(showSummary) {
+    if (summary === showSummary) return;
+    const query = new URLSearchParams();
+    if (returningFromPayment) query.set("payment", "return");
+    if (showSummary) query.set("view", "summary");
+    router.replace("/my-orders/" + params.id + (query.size ? "?" + query : ""), { scroll: false });
+    setReadVersion(n => n + 1);
+  }
+
+  // A repeat read of a paid Buy Now order must not empty the normal cart.
+  const handledReturn = useRef(false);
+  const paidReturn = returningFromPayment && order?._id === params.id &&
+    order.paymentStatus === "paid" && order.status !== "cancelled";
+  useEffect(() => {
+    if (!paidReturn || handledReturn.current) return;
+    handledReturn.current = true;
+    // Keep the existing tab marker across reloads until the next Buy Now or sign-out.
+    // A delayed payment must never erase a different cart.
+    const lines=items=>JSON.stringify(items.map(i=>JSON.stringify([
+      String(i.productId || i.product),i.setId||"",i.colour||"",i.setId?i.sets:i.pieces,
+    ])).sort());
+    if (!isBuyNowOrder(params.id) && (!order.review || lines(currentCart)===lines(order.items))) clearCart();
+  }, [paidReturn, params.id, clearCart,currentCart,order]);
 
   const [pay, setPay] = useState(null);
 
   const handleRetryPayment = async () => {
     if (
-      !order ||
+      !order || (order.review && !order.review.canPay) ||
       retryingPayment ||
-      uncertain ||
+      syncError ||
+      uncertain || order.cancellation?.state === "requested" ||
       verifyingPayment ||
       order.status === "cancelled"
     )
       return;
     setRetryingPayment(true);
     try {
-      const { paymentSessionId } = await createPaymentSession(token, order._id);
+      const { paymentSessionId } = await createPaymentSession(token, order._id,order.review);
       setPay({ status: "opening" });
       const final = await runPaymentFlow({
         token,
@@ -251,7 +313,7 @@ function MyOrderDetailPageInner() {
     router.push("/cart");
   };
 
-  if (authChecking || loading) {
+  if (loading) {
     return (
       <>
         <div className="mo-loading" aria-busy="true">
@@ -270,6 +332,7 @@ function MyOrderDetailPageInner() {
           <p className="font-sans text-sm text-red-600">
             {error || "Order not found."}
           </p>
+          <Link className="sw-btn sw-btn--outline ml-3" href="/my-orders">My Orders</Link>
         </div>
         <Footer />
       </>
@@ -285,7 +348,8 @@ function MyOrderDetailPageInner() {
         onRetry={handleRetryPayment}
       />
       <main className="sw-page pt-32 pb-20 px-4 print:pt-4">
-        <div className="mo-wrap sw-page-enter">
+        <meta name="robots" content="noindex, nofollow" />
+        <div className="mo-wrap sw-page-enter [overflow-wrap:anywhere]">
           <button
             onClick={() => router.push("/dashboard")}
             className="mo-back print:hidden"
@@ -295,7 +359,7 @@ function MyOrderDetailPageInner() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h1 className="sw-heading sw-heading--lg">{order.orderNumber}</h1>
-            <div className="flex gap-2 print:hidden">
+            <div className="flex flex-wrap gap-2 print:hidden">
               {order.paymentStatus === "paid" && (
                 <button
                   type="button"
@@ -319,6 +383,37 @@ function MyOrderDetailPageInner() {
             </div>
           </div>
 
+          <div role="group" aria-label="Order view" className="flex flex-wrap items-center gap-2 mb-5 print:hidden">
+            {["Order details", "Email summary"].map((label, i) => (
+              <button type="button" key={label} aria-pressed={summary === Boolean(i)}
+                onClick={() => switchView(Boolean(i))}
+                className={`sw-btn sw-btn--sm ${summary === Boolean(i) ? "sw-btn--primary" : "sw-btn--outline"}`}>
+                {label}
+              </button>
+            ))}
+            <button type="button" className="sw-btn sw-btn--outline sw-btn--sm"
+              disabled={verifyingPayment || retryingPayment}
+              onClick={() => setReadVersion(n => n + 1)}>Refresh order</button>
+          </div>
+          {syncError && <p role="alert" className="sw-alert sw-alert--error mb-4">{syncError}</p>}
+          <OrderReview key={order._id + (order.cancellation?.state || "") + order.status} order={order} token={token}
+            busy={verifyingPayment || retryingPayment || Boolean(syncError)}
+            refresh={()=>setReadVersion(n=>n+1)} />
+          {order.paymentStatus === "paid" && order.cfPaymentCurrency &&
+            order.cfPaymentCurrency !== "INR" && Number(order.cfPaymentAmount) > 0 && (
+              <p className="mb-4 text-sm">Payment received in {order.cfPaymentCurrency} · {order.cfPaymentAmount}</p>
+          )}
+          {order.shipping?.method === "quote" && (
+            <section className="sw-card p-5 mb-5 text-sm" aria-label="Shipping quote">
+              <h2 className="sw-eyebrow mb-2">Shipping quote</h2>
+              {order.shipping.quoteCurrency && Number(order.shipping.quoteAmount) > 0 &&
+                <span>{order.shipping.quoteCurrency} {order.shipping.quoteAmount} · </span>}
+              Shipping charge ₹{Number(order.shipping.charge || 0).toLocaleString("en-IN")}
+              {order.shipping.chargeableKg > 0 && ` · ${order.shipping.chargeableKg} kg chargeable`}
+              {order.shipping.estimatedDays && ` · ${order.shipping.estimatedDays}`}
+            </section>
+          )}
+
           {verifyingPayment && (
             <div className="sw-card p-6 mb-6 text-center">
               <p className="font-sans text-sm text-brand-coffee">
@@ -328,6 +423,19 @@ function MyOrderDetailPageInner() {
             </div>
           )}
 
+          {order.review && order.paymentStatus !== "paid" && order.status !== "cancelled" && (
+            <section className="sw-card p-5 mb-5" aria-label="Order review">
+              <h2 className="font-semibold">{order.review.expired ? "Window closed · Contact support" :
+                order.review.approved ? "Confirmed · Payment pending" : "Awaiting admin confirmation"}</h2>
+              <p>{order.review.approved ? "Final shipping ₹"+order.shipping.charge+" · Total payable ₹"+order.totalAmount :
+                (order.review.estimate==null ? "Shipping estimate unavailable" : "Estimated shipping ₹"+order.review.estimate)+". No payment is due yet."}</p>
+              {order.review.approved && <p>Revision {order.review.revision} · {order.review.actualKg} kg · {order.review.note}</p>}
+              {order.review.replaces && <Link href={"/my-orders/"+order.review.replaces} className="underline">View original order</Link>}
+              <p>{order.review.approved ? "Payment" : "Review"} deadline · {new Date(order.review.dueAt).toLocaleString("en-IN")}</p>
+            </section>)}
+          {!order.review && order.paymentStatus !== "paid" && order.status !== "cancelled" && (
+            <p className="mb-4 text-sm capitalize">Order status · {order.status} · Payment {order.paymentStatus}</p>
+          )}
           {!verifyingPayment && order.paymentStatus === "paid" && (
             <div className="sw-alert sw-alert--success mb-6 flex items-center justify-between">
               <p className="font-sans text-sm font-medium">
@@ -346,8 +454,9 @@ function MyOrderDetailPageInner() {
           {order.status === "cancelled" && order.paymentStatus !== "paid" && (
             <div className="sw-alert sw-alert--error mb-6 print:hidden">
               <p className="font-sans text-sm text-red-700">
-                This order was cancelled, so it can no longer be paid. You can
-                use “Reorder” to place it again.
+                This order was cancelled. No further payment is due.
+                {order.review && <> For item changes, update your cart first, then{" "}
+                  <Link className="underline" href={"/checkout?replace="+order._id}>submit the updated cart as a replacement</Link>.</>}
               </p>
             </div>
           )}
@@ -372,7 +481,7 @@ function MyOrderDetailPageInner() {
               </div>
             )}
           {!verifyingPayment &&
-            !uncertain &&
+            !uncertain && (!order.review || order.review.canPay) && order.cancellation?.state !== "requested" &&
             order.status !== "cancelled" &&
             (order.paymentStatus === "pending" ||
               order.paymentStatus === "failed") && (
@@ -384,15 +493,15 @@ function MyOrderDetailPageInner() {
                 </p>
                 <button
                   onClick={handleRetryPayment}
-                  disabled={retryingPayment}
+                  disabled={retryingPayment || !!syncError}
                   className="sw-btn sw-btn--primary"
                 >
-                  {retryingPayment ? "Starting..." : "Pay Now"}
+                  {retryingPayment ? "Starting..." : order.review ? "Pay Now · ₹"+order.totalAmount.toLocaleString("en-IN") : "Pay Now"}
                 </button>
               </div>
             )}
 
-          {order.shippingAddress && (
+          {!summary && order.shippingAddress && (
             <div className="sw-card p-6 mb-6">
               <p className="sw-eyebrow mb-2">Shipping To</p>
               <p className="font-sans text-sm text-brand-african leading-relaxed">
@@ -445,13 +554,13 @@ function MyOrderDetailPageInner() {
             ) : (
               <div className="sw-card p-6 mb-6 flex items-center justify-center">
                 <p className="font-sans text-sm text-brand-coffee text-center">
-                  Your order is currently being processed. Tracking details will
-                  appear here once dispatched.
+                  Tracking details will appear here once dispatched.
                 </p>
               </div>
             ))}
 
-          <div className="sw-card p-6 mb-6">
+          {summary ? <OrderSummary order={order} /> : (
+          <div className="sw-card p-6 mb-6" aria-label="Order invoice">
             <h2 className="sw-eyebrow mb-4">Invoice</h2>
             <div className="divide-y divide-brand-lightgold/30">
               {order.items.map((item, idx) => (
@@ -460,8 +569,7 @@ function MyOrderDetailPageInner() {
                   className="py-3 flex justify-between items-center gap-3"
                 >
                   <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <NextImage width={48} height={48} unoptimized
                       src={getImageUrl(item.image)}
                       alt={item.name}
                       className="w-12 h-12 object-cover rounded-md border border-brand-lightgold/40 flex-shrink-0 bg-brand-cream"
@@ -519,13 +627,14 @@ function MyOrderDetailPageInner() {
             </div>
             <div className="flex justify-between items-center pt-4 border-t border-brand-lightgold/40">
               <p className="font-sans text-xs uppercase tracking-widest text-brand-coffee">
-                {order.tax ? "Total payable (incl. GST)" : "Total"}
+                {order.review && !order.review.approved ? "Estimated total" : order.tax ? "Total payable (incl. GST)" : "Total"}
               </p>
               <p className="font-display text-2xl text-brand-african">
                 ₹{order.totalAmount.toLocaleString("en-IN")}
               </p>
             </div>
           </div>
+          )}
         </div>
       </main>
       <Footer />

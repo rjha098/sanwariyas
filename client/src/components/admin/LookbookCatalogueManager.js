@@ -3,6 +3,7 @@
 // generated images, preview, publish, archive or delete.
 "use client";
 
+import NextImage from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
@@ -235,7 +236,7 @@ function CatalogueCard({ c, busyId, onReview, onAction, showToast }) {
     <li className="lb-panel">
       <div className="lb-cat-row">
         {c.cover ? (
-          <img
+          <NextImage width={84} height={112} unoptimized
             className="lb-cat-cover"
             src={getImageUrl(c.cover)}
             alt=""
@@ -834,7 +835,7 @@ function CatalogueEditor({ token, id, onClose, onChanged, toast }) {
                       </p>
                     </div>
                   ) : (
-                    <img
+                    <NextImage width={320} height={427} unoptimized
                       src={getImageUrl(
                         item.thumb || item.display || item.image,
                       )}

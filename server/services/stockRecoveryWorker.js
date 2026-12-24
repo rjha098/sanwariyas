@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // server/services/stockRecoveryWorker.js
 import mongoose from "mongoose";
 import StockRecovery from "../models/StockRecovery.js";
@@ -75,7 +76,7 @@ async function processReturn(_id, journal, R, guard) {
   try {
     if (
       typeof claim.orderNumber !== "string" ||
-      !/^ORD-\d+$/.test(claim.orderNumber)
+      !isOrderNumber(claim.orderNumber)
     ) {
       await journal.review(claim, "STOCK_RETURN_UNSAFE");
       return { _id, status: "review" };

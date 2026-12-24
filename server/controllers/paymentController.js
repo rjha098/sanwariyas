@@ -1,3 +1,4 @@
+import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/controllers/paymentController.js
 //   GET  /api/payments/config            -> which Cashfree mode the server uses
 //   POST /api/payments/session/:orderId  -> start / resume payment for an order
@@ -33,7 +34,7 @@ async function settle(order, cfOrderId, evidence) {
 
 // Customers must never see provider / config internals.
 const publicMessage = (e, fallback) => {
-  if (e?.statusCode && e.statusCode < 500) return e.message;
+  if (e?.statusCode && e.statusCode < 500) return orderService.customerOrderError(e, fallback);
   if (/Payment configuration error/i.test(e?.message || ""))
     return "Payments are temporarily unavailable.";
   return fallback;
@@ -45,10 +46,13 @@ export const getPaymentConfig = (req, res) => {
 };
 
 export const createSession = async (req, res) => {
+  let locked;
   try {
-    const order = await orderService.getOrderById(req.params.orderId);
+    let order = await orderService.getOrderById(req.params.orderId);
     if (!ownsOrder(req, order)) return deny(res);
 
+    if (order.cancellation?.state === "requested")
+      return res.status(409).json({ success:false, message:"Your cancellation request is being reviewed." });
     if (order.paymentStatus === "paid") {
       return res.status(400).json({
         success: false,
@@ -79,6 +83,11 @@ export const createSession = async (req, res) => {
       return res.status(400).json({ success: false, message: delivery.error });
     }
 
+    if ((order.tax.customerCountry && checkDeliverable(order.tax.customerCountry).country?.key !== delivery.country.key) ||
+        (order.tax.treatment === "export_lut") !== delivery.international ||
+        !["domestic", "export_lut"].includes(order.tax.treatment)) {
+      return res.status(409).json({ success: false, message: "Check the delivery and tax country before paying. Contact support." });
+    }
     const shippingExpiry = await requirePayableShipping(order);
     const pause = () =>
       res.status(503).json({
@@ -93,12 +102,17 @@ export const createSession = async (req, res) => {
         taxableAmount <= 0 || totalTax < 0 || Math.abs(roundOff) > 0.5 ||
         Math.round(taxableAmount * 100) + Math.round(totalTax * 100) + Math.round(roundOff * 100)
           !== paymentService.toPaise(order.totalAmount) ||
-        !/^ORD-\d+$/.test(order.orderNumber) ||
+        !isOrderNumber(order.orderNumber) ||
         !Number.isSafeInteger(order.paymentAttempt ?? 0) || (order.paymentAttempt ?? 0) < 0 ||
         (!order.cfOrderId && order.paymentAttempt > 1) ||
         (order.cfOrderId && !paymentService.issuedAttempt(order, order.cfOrderId)))
       return pause();
 
+    if (order.review) {
+      if (req.authUser.role!=="customer") return deny(res);
+      order=await orderService.openReviewedPayment(order,req.body);
+      locked={_id:order._id,"review.sessionKey":order.review.sessionKey};
+    }
     // Compare the exact payment attempt before reserving or returning a session.
     const needsHold = (order.items || []).some((i) => i.setId && i.colour);
     let cycle = order.setStockReserved
@@ -109,8 +123,11 @@ export const createSession = async (req, res) => {
       if (shippingExpiry && fields.paymentSessionId) await requirePayableShipping(order);
       const filter = {
         _id: order._id,
+        ...(locked?{...locked,"review.dueAt":{$gt:new Date()},"review.sessionUntil":{$gt:new Date()},
+          "review.revision":order.review.revision,"review.amount":order.totalAmount}:{}),
         userId: order.userId,
         orderNumber: order.orderNumber,
+        "cancellation.state": { $ne: "requested" },
         paymentIssue: { $in: ["", null] },
         refundRequired: { $ne: true },
         cfPaymentId: { $in: ["", null] },
@@ -154,8 +171,8 @@ export const createSession = async (req, res) => {
       filter.$expr = { $and: [
         { $eq: [{ $literal: order.items }, "$items"] },
         { $eq: [{ $literal: order.tax }, "$tax"] },
-        ...(shippingExpiry ? [
-          { $gt: [{ $literal: shippingExpiry }, "$$NOW"] },
+        ...(shippingExpiry || locked ? [
+          { $gt: [{ $literal: shippingExpiry || order.review.dueAt }, "$$NOW"] },
           { $eq: [{ $literal: order.shippingAddress }, "$shippingAddress"] },
           { $eq: [{ $literal: order.shipping }, "$shipping"] },
         ] : []),
@@ -232,7 +249,7 @@ export const createSession = async (req, res) => {
 
       if (typeof token !== "string" || !token.trim()) return pause();
 
-      if (!collision) await orderService.reserveForOrder(order);
+      if (!collision && !locked) await orderService.reserveForOrder(order);
 
       if (
         !(await save({
@@ -259,7 +276,7 @@ export const createSession = async (req, res) => {
     }
 
     if (order.paymentIssue || order.refundRequired || order.cfPaymentId) return pause();
-    await orderService.reserveForOrder(order);
+    if (!locked) await orderService.reserveForOrder(order);
 
     // Reuse the reserved number after an interrupted create or session save.
     // Only a verified terminal collision can advance to another ID.
@@ -290,6 +307,9 @@ export const createSession = async (req, res) => {
 
       const cfId = previous || pass ? `${base}-R${attempt}` : base;
 
+      if (locked && Math.min(+order.review.dueAt, +order.setReservedUntil || Infinity,
+          +order.review.pieceUntil || Infinity) <= Date.now()+4*60000)
+        return res.status(409).json({success:false,message:"Too little time remains for a safe payment. Contact support."});
       if (!(await save({ paymentAttempt: attempt }))) return pause();
 
       let session;
@@ -341,6 +361,9 @@ export const createSession = async (req, res) => {
     const status = [400, 403, 404, 409].includes(error.statusCode) ? error.statusCode : 503;
     return res.status(status).json({ success: false,
       message: publicMessage(error, "Payment status is uncertain. Check My Orders before retrying.") });
+  } finally {
+    if (locked) await Order.updateOne(locked,{$unset:{"review.sessionKey":1,"review.sessionUntil":1}},
+      {timestamps:false}).catch(()=>console.warn("[payments] session lock will expire"));
   }
 };
 
@@ -357,6 +380,24 @@ function matchesFailure(data, order) {
   );
 }
 
+export const refundStatus = async (req,res) => {
+  try {
+    const actor = req.authUser;
+    if (!["customer","admin"].includes(actor?.role)) return deny(res);
+    const order = await orderService.getOrderById(req.params.orderId,actor);
+    if (order.paymentStatus !== "paid") return res.status(409).json({success:false,message:"No verified payment."});
+    const refunds = await paymentService.readRefunds(order);
+    const current = await Order.exists({_id:order._id,userId:order.userId,
+      updatedAt:order.updatedAt, paymentStatus:"paid", cfPaymentId:order.cfPaymentId});
+    if (!current) throw Error("Order changed.");
+    return res.json({success:true,refunds});
+  } catch (error) {
+    return res.status(error.statusCode === 404 ? 404 : 503).json({
+      success:false,message:"Refund status unavailable. Contact support before taking further action.",
+    });
+  }
+};
+
 export const verifyPayment = async (req, res) => {
   try {
     const order = await orderService.getOrderById(req.params.orderId);
@@ -372,10 +413,10 @@ export const verifyPayment = async (req, res) => {
         return res.json({
           success: true,
           paymentStatus: "paid",
-          order: healed,
+          order: orderService.customerOrder(healed),
         });
       }
-      return res.json({ success: true, paymentStatus: "paid", order });
+      return res.json({ success: true, paymentStatus: "paid", order: orderService.customerOrder(order) });
     }
 
     const unavailable = () => res.status(503).json({
@@ -384,7 +425,7 @@ export const verifyPayment = async (req, res) => {
     const reserved = order.paymentAttempt ?? 0;
     const current = paymentService.attemptNumber(order);
     if (!order.cfOrderId && !reserved && !order.paymentSessionId && !order.paymentIssue)
-      return res.json({ success: true, paymentStatus: order.paymentStatus, order });
+      return res.json({ success: true, paymentStatus: order.paymentStatus, order: orderService.customerOrder(order) });
     const id = reserved > current
       ? (reserved === 1 ? order.orderNumber : order.orderNumber + "-R" + reserved)
       : order.cfOrderId;
@@ -406,7 +447,7 @@ export const verifyPayment = async (req, res) => {
         });
       }
       const updated = await settle(order, id, await paymentService.paymentEvidence(order, cfOrder));
-      return res.json({ success: true, paymentStatus: "paid", order: updated });
+      return res.json({ success: true, paymentStatus: "paid", order: orderService.customerOrder(updated) });
     }
 
     if (!paymentService.matchesOrder(cfOrder, order) || order.paymentIssue ||
@@ -424,20 +465,20 @@ export const verifyPayment = async (req, res) => {
       return res.json({
         success: true,
         paymentStatus: updated.paymentStatus,
-        order: updated,
+        order: orderService.customerOrder(updated),
       });
     }
 
     const fresh = await orderService.getOrderById(req.params.orderId);
     if (String(fresh.userId) !== String(order.userId)) return unavailable();
     if (fresh.paymentStatus === "paid")
-      return res.json({ success: true, paymentStatus: "paid", order: fresh });
+      return res.json({ success: true, paymentStatus: "paid", order: orderService.customerOrder(fresh) });
     if (fresh.cfOrderId !== order.cfOrderId || fresh.paymentAttempt !== order.paymentAttempt ||
         fresh.paymentSessionId !== order.paymentSessionId || fresh.paymentIssue)
       return unavailable();
     // ACTIVE is not a failed attempt, even if an earlier attempt failed.
-    return res.json({ success: true, paymentStatus: "pending", order: fresh,
-      canResume: Boolean(clear && id === fresh.cfOrderId && fresh.status === "pending") });
+    return res.json({ success: true, paymentStatus: "pending", order: orderService.customerOrder(fresh),
+      canResume: Boolean(fresh.cancellation?.state !== "requested" && clear && id === fresh.cfOrderId && fresh.status === "pending") });
   } catch (error) {
     console.error("[payments] verification unavailable");
     return res.status(error.statusCode === 404 ? 404 : 503).json({

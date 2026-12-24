@@ -21,7 +21,7 @@ const store = () => {
 // Cart and Buy Now persist quantities only. Refresh prices using the live account.
 export function withoutPrices(item) {
   const line = { ...item };
-  for (const key of ["price", "originalPrice", "bulkDiscountTiers", "unitPrice", "subtotal", "pricePerPiece", "discountPercent"]) delete line[key];
+  for (const key of ["available","stock","availableSets","lowStockThreshold","lowStockSets","price", "originalPrice", "bulkDiscountTiers", "unitPrice", "subtotal", "pricePerPiece", "discountPercent"]) delete line[key];
   return line;
 }
 
@@ -65,10 +65,8 @@ export function loadBuyNow(currentEmail = "") {
       /^[a-f0-9]{24}$/i.test(it.productId) &&
       typeof it.name === "string" &&
       (it.setId
-        ? typeof it.colour === "string" && !getSetLineError(it)
-        : !getQuantityError(it.pieces, {
-            stock: typeof it.stock === "number" ? it.stock : undefined,
-          })) &&
+        ? typeof it.colour === "string" && !getSetLineError(withoutPrices(it))
+        : !getQuantityError(it.pieces)) &&
       // never reuse another customer's Buy Now data
       !(rec.email && currentEmail && rec.email !== currentEmail);
     if (!ok) {

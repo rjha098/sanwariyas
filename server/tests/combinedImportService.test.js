@@ -165,6 +165,38 @@ afterEach(async () => {
 });
 afterAll(async () => { await connection?.close(); await mongo?.stop(); });
 
+it("sends the same detailed original through manual and colour ZIP uploads", async () => {
+  const raw = await sharp({create:{width:2400,height:1200,channels:3,background:"#981929"}})
+    .withMetadata({orientation:6}).jpeg({quality:95}).toBuffer();
+  const file = {path:join(root,"manual.tmp")};
+  await writeFile(file.path,raw);
+  vi.doMock("../services/r2Service.js",()=>r2);
+  try {
+    const {processProductImages}=await import("../middlewares/productImageUpload.js");
+    const ok=vi.fn();
+    await processProductImages({files:{image:[file]}},{status:()=>({json:e=>{throw Error(e.message)}})},ok);
+    expect(ok).toHaveBeenCalledOnce();
+  } finally { vi.doUnmock("../services/r2Service.js"); }
+  const output=objects.get(file.publicUrl.slice(prefix.length));
+  expect(await sharp(output).metadata()).toMatchObject({format:"webp",width:1100,height:2200});
+  const {data}=await sharp(output).resize(1,1).raw().toBuffer({resolveWithObject:true});
+  [152,25,41].forEach((v,i)=>expect(Math.abs(v-data[i])).toBeLessThan(6));
+  await run([row("DETAIL")],{},"completed",[["red.jpg",raw]]);
+  const product=await store.products.findOne({sku:"DETAIL"});
+  expect(objects.get(product.colourImages[0].images[0].slice(prefix.length))).toEqual(output);
+  expect(objects.get(file.publicUrl.slice(prefix.length))).toEqual(output);
+});
+
+it("retains small dimensions and does not crush dense texture to 300 KiB", async()=>{
+  const {optimizeImage}=await import("../services/imageService.js");
+  expect(await optimizeImage(red)).toMatchObject({width:60,height:90});
+  const dense=await sharp({create:{width:2000,height:1700,channels:3,noise:{type:"gaussian",mean:120,sigma:45}}}).jpeg().toBuffer();
+  const result=await optimizeImage(dense);
+  expect(result.width).toBeGreaterThanOrEqual(1920);
+  expect(result.bytes).toBeGreaterThan(300*1024);
+  expect(result.height/result.width).toBeCloseTo(.85,2);
+});
+
 it("imports the generated sample, serves the right galleries and leaves a repeat unchanged", async () => {
   const { generateCombinedImportTemplate } = await import("../scripts/generateCombinedImportTemplate.js");
   const { parseCombinedWorkbook } = await import("../utils/combinedImportWorkbook.js");

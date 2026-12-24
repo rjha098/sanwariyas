@@ -2,6 +2,7 @@
 
 "use client";
 
+import NextImage from "next/image";
 import { useEffect, useRef, useState } from "react";
 
 import { fetchAdminCatalogues, fetchAdminCatalogue } from "@/lib/lookbookApi";
@@ -459,7 +460,7 @@ export default function LookbookProductLinker({ token }) {
               Approved Lookbook Image
             </h4>
 
-            <img
+            <NextImage width={320} height={420} unoptimized
               src={selectedItem.display || selectedItem.image}
               alt="Approved garment"
               className="mx-auto max-h-[420px] max-w-full rounded-lg object-contain"
@@ -509,7 +510,7 @@ export default function LookbookProductLinker({ token }) {
                   }`}
                 >
                   {product.image && (
-                    <img
+                    <NextImage width={56} height={64} unoptimized
                       src={product.image}
                       alt=""
                       className="h-16 w-14 rounded object-contain"
@@ -569,7 +570,7 @@ export default function LookbookProductLinker({ token }) {
                     ].filter(Boolean),
                   ),
                 ].map((url) => (
-                  <img
+                  <NextImage width={112} height={112} unoptimized
                     key={url}
                     src={url}
                     alt="Existing product image"
@@ -582,7 +583,7 @@ export default function LookbookProductLinker({ token }) {
             <div>
               <p className="mb-2 text-sm font-medium">Image to Add</p>
 
-              <img
+              <NextImage width={225} height={300} unoptimized
                 src={preview.linkedImage || preview.lookbook.image}
                 alt="New gallery image"
                 className="mx-auto max-h-[300px] max-w-full rounded-lg object-contain"

@@ -45,8 +45,8 @@ const RESTRICTED = new Set([
 export const canonicalCountry = (input) => {
   const n = norm(input);
   if (!n) return null;
-  const key = ALIASES[n] || n;
-  const entry = COUNTRY_DIAL_CODES[key];
+  const key = Object.hasOwn(ALIASES, n) ? ALIASES[n] : n;
+  const entry = Object.hasOwn(COUNTRY_DIAL_CODES, key) ? COUNTRY_DIAL_CODES[key] : null;
   return entry ? { key, name: entry.name, dial: entry.dial } : null;
 };
 
@@ -159,7 +159,7 @@ export const isInternationalEnabled = () =>
 // Delivery-country gate for quotes and orders.
 // Returns { country, international } or { error }.
 export const checkDeliverable = (countryInput) => {
-  const country = canonicalCountry(countryInput || "India");
+  const country = canonicalCountry(countryInput == null ? "India" : countryInput);
   if (!country) return { error: "Enter a valid country name." };
   if (isRestrictedCountry(country.key)) {
     return {

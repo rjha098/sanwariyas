@@ -1,6 +1,7 @@
 // FILE: client/src/components/admin/InventoryPanel.js
 "use client";
 
+import NextImage from "next/image";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   fetchInventory,
@@ -479,8 +480,7 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
                       <tr className="border-t border-brand-gold/10 align-middle">
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-3">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
+                            <NextImage width={32} height={40} unoptimized
                               src={getImageUrl(p.image)}
                               alt=""
                               loading="lazy"

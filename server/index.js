@@ -80,6 +80,11 @@ connectDB();
 mongoose.connection.once("open", () => {
   resumeInterruptedCatalogues();
   startImportMaintenance();
+  if (!shuttingDown && process.env.NODE_ENV === "test" && process.env.ACCOUNT_CLEANUP_TEST_ENABLED === "1") {
+    void import("./services/accountClosure.js").then(({ startAccountCleanup }) => {
+      if (!shuttingDown) startAccountCleanup();
+    }).catch(() => console.warn("[account] Test cleanup disabled."));
+  }
   // Do not load recovery models on a normal application boot.
   const c = mongoose.connection;
   if (!shuttingDown && process.env.NODE_ENV === "test" &&
@@ -271,6 +276,12 @@ app.use("/api/", (req, res, next) => {
 });
 app.use("/api/", hide500Details);
 app.use("/api/", generalLimiter);
+app.use("/api/auth", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
+app.use("/api/auth/delete-account", authLimiter);
+app.use("/api/auth/recovery", authLimiter);
 app.use("/api/auth/login", authLimiter);
 app.use("/api/auth/verify-otp", authLimiter);
 app.use("/api/auth/customer/signup", authLimiter);

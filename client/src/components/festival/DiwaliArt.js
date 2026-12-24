@@ -1,6 +1,7 @@
 // FILE: client/src/components/festival/DiwaliArt.js
 "use client";
 
+import { useFunctional } from "@/components/layout/CookieSettings";
 import { useId } from "react";
 
 const sid = (raw) => raw.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -9,6 +10,7 @@ const sid = (raw) => raw.replace(/[^a-zA-Z0-9_-]/g, "");
    blocked (ad-blocker, offline) it fails silently and the CSS falls back to
    the serif stack — nothing breaks. */
 export function DiwaliFonts() {
+  if (!useFunctional()) return null;
   return (
     <link
       rel="stylesheet"

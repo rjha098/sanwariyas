@@ -68,6 +68,61 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
     await mongoose.disconnect();
     await db?.stop();
   });
+  it("catalogue ranks SKU and name, normalises attributes and hides stock across all public reads", async () => {
+    const common = {price:9173, description:"Printed", image:"/front.jpg",
+      category:"Kurtis",fabric:"Cotton",stock:5,isFeatured:true};
+    const [hero] = await Product.create([
+      {...common,name:"Indigo Kurti",sku:"AJ-109",slug:"indigo",
+        setConfigs:[4,5].map(n=>({setId:"A"+n,piecesPerSet:n,sizes:[{size:"M",qty:n}],
+          colours:[{colour:"Blue",availableSets:n===4?9:0}]}))},
+      {...common,name:"AJ 109",sku:"CT-001",slug:"exact"},
+      {...common,name:"Classic AJ109",sku:"CT-002",slug:"partial",stock:4},
+      {...common,name:"Hidden Cotton Kurti",slug:"unlisted",isAvailable:false},
+    ]);
+    const read = async path => {
+      const res = await call("/products" + path);
+      expect(res.status).toBe(200);
+      const body=await res.text();
+      expect(body).not.toMatch(/unlisted|"(stock|lowStockSets|lowStockThreshold|dispatchEligible|stockReceipt|availableSets|price|originalPrice|bulkDiscountTiers|zohoItemId)"/i);
+      return JSON.parse(body);
+    };
+    const shippingAddress={addressLine1:"1 Market Road",city:"Jaipur",state:"Rajasthan",country:"India",pincode:"302001"};
+    for(const line of [{productId:hero.id,setId:"A4",colour:"Blue",sets:10},{productId:product.id,pieces:40}]){
+      const res=await call("/orders/quote",buyer,{items:[line],shippingAddress});
+      expect(res.status).toBe(400);
+      const body=await res.json();
+      expect(body.message).toMatch(/requested quantity is no longer available/);
+      expect(body.message).not.toMatch(/9|37/);
+    }
+    const result=await read("?search=aj109");
+    expect(result.products.map(p=>p.slug)).toEqual(["indigo","exact","partial"]);
+    expect(result.products.map(p=>p.canOrder)).toEqual([true,true,false]);
+    const detail=(await read("/indigo")).product;
+    expect(detail.setConfigs.map(s=>s.colours[0].canOrder)).toEqual([true,false]);
+    for(const query of ["ＡＪ １０９"," coTton   Kurti ","cotton-kurtis blue","cototn indigo","indig"]){
+      const data=await read("?fabric=cotton&category=Kurtis&search="+encodeURIComponent(query));
+      expect(data.products[0].slug).toBe("indigo");
+    }
+    expect((await read("?search=aj109&limit=1&page=2")).products[0].slug).toBe("exact");
+    expect((await read("?search=AJ-108")).products).toEqual([]);
+    expect((await read("?search=(.*)")).products).toEqual([]);
+    expect((await read("/categories")).fabrics).toContain("Cotton");
+    await Product.updateOne({_id:hero._id},{$set:{"setConfigs.0.colours.0.availableSets":0}});
+    expect((await read("?search=indigo")).products[0].canOrder).toBe(false);
+    expect((await read("?featured=true")).products.map(p=>p.slug)).toEqual(["exact"]);
+    await Product.updateOne({_id:hero._id},{$set:{isAvailable:false}});
+    expect((await read("?search=indigo")).products).toEqual([]);
+    expect((await call("/products/indigo")).status).toBe(404);
+  });
+  it("catalogue rejects query injection and abusive limits", async () => {
+    for(const q of ["search%5B%24ne%5D=x","category=a&category=b","limit=0","page=1e6","search="+"a".repeat(81)])
+      expect((await call("/products?"+q)).status).toBe(400);
+    const res=await (await call("/products?limit=999&search=%20%20")).json();
+    expect(res.pagination.limit).toBe(60);
+    expect(res.products.length).toBeGreaterThan(0);
+  });
+
+
   it("keeps shared product responses public and verifies each private price read", async () => {
     for (const path of ["/products?search=suit", "/products/test-suit"]) {
       const res = await call(path);
@@ -113,9 +168,23 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
     const key = { _id: id() };
     await Order.collection.insertOne({ ...key, userId: buyer._id, orderNumber: "ORD-QA",
       status: "pending", paymentStatus: "pending", stockDeducted: false, stockRestored: false,
+      paymentSessionId: "private-session", adminNotes: "internal-only",
       createdAt: new Date(1), items: [{ product: product._id, pieces: 3 }] });
     const move = async (who, status = "confirmed") => (await call("/orders/" + key._id + "/status",
       who, { status, role: "admin" }, "PATCH")).status;
+    const detail = "/orders/" + key._id;
+    expect((await call(detail)).status).toBe(401);
+    for (const route of [detail, "/orders/my-orders"]) {
+      const reply = await call(route, buyer);
+      expect(reply.status).toBe(200);
+      expect(await reply.text()).not.toMatch(/private-session|internal-only/);
+    }
+    expect((await call(detail, vendor)).status).toBe(404);
+    expect((await call(detail + "/invoice", vendor)).status).toBe(404);
+    expect((await call(detail + "?admin=1", buyer)).status).toBe(403);
+    expect((await call(detail + "?admin=1", staff)).status).toBe(403);
+    expect((await call(detail + "?admin=1", admin)).status).toBe(200);
+    expect((await call(detail, staff)).status).toBe(200);
     expect(await move(admin)).toBe(409);
     await Order.collection.updateOne(key, { $set: { paidAt: new Date(), paymentStatus: "paid" } });
     expect(await move(admin)).toBeGreaterThanOrEqual(400);
@@ -133,6 +202,11 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
       paymentStatus: "paid", confirmedBy: String(admin._id), confirmedAt: expect.any(Date) });
     expect(await AuditLog.countDocuments({ action: "order.confirmed" })).toBe(1);
     expect(await Notice.countDocuments({ relatedOrderId: key._id })).toBe(1);
+    const reply = await call(detail, buyer);
+    expect(reply.headers.get("cache-control")).toContain("no-store");
+    const { order } = await reply.json();
+    expect(order.status).toBe("confirmed");
+    expect(order.confirmedBy).toBeUndefined();
     expect(await move(staff, "processing")).toBe(200);
     expect((await Product.findById(product._id)).stock).toBe(37);
   });
@@ -147,7 +221,10 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
     await markOrderPaid(o._id, { cfPaymentId: "short" });
     const move = status => call("/orders/" + o._id + "/status", admin, { status }, "PATCH");
     expect((await move("confirmed")).status).toBe(409);
-    expect((await move("cancelled")).status).toBe(200);
+    expect((await move("cancelled")).status).toBe(409);
+    for (const action of ["support","approve"])
+      expect((await call("/orders/" + o._id + "/cancellation", admin,
+        {action,stage:"pending",reason:"Verified unavailable pieces"})).status).toBe(200);
     expect((await Order.findById(o._id)).refundRequired).toBe(true);
     expect((await Product.findById(p._id)).stock).toBe(2);
   });

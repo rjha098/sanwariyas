@@ -1,7 +1,8 @@
 // FILE: client/src/components/admin/BlogManager.js
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import NextImage from "next/image";
+import { useState, useEffect, useEffectEvent } from "react";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
 
@@ -18,38 +19,36 @@ export default function BlogManager({ token, showToast }) {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, pages: 1 });
 
-  const loadBlogs = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const params = { page, limit: 10 };
-      if (search) params.search = search;
-      const res = await api.get("/blogs/admin/list", {
-        headers: { Authorization: `Bearer ${token}` },
-        params,
-      });
-      setBlogs(res.data.data || []);
-      setPagination(res.data.pagination || { total: 0, pages: 1 });
-    } catch (err) {
-      if (err.response && err.response.status === 404) {
-        setBlogs([]);
-        setPagination({ total: 0, pages: 1 });
-      } else {
-        showToast?.(
-          err.userMessage ||
-            err.response?.data?.message ||
-            "Failed to load blogs.",
-          "error",
-        );
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [token, page, search]);
-
+  const [revision, setRevision] = useState(0);
+  const report = useEffectEvent(message => showToast?.(message, "error"));
   useEffect(() => {
-    loadBlogs();
-  }, [loadBlogs]);
+    if (!token) return;
+    const request = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await api.get("/blogs/admin/list", {
+          headers: { Authorization: `Bearer ${token}` },
+          params: { page, limit: 10, ...(search ? { search } : {}) },
+          signal: request.signal,
+        });
+        if (request.signal.aborted) return;
+        setBlogs(res.data.data || []);
+        setPagination(res.data.pagination || { total: 0, pages: 1 });
+      } catch (err) {
+        if (request.signal.aborted) return;
+        if (err.response?.status === 404) {
+          setBlogs([]);
+          setPagination({ total: 0, pages: 1 });
+        } else {
+          report(err.userMessage || err.response?.data?.message || "Failed to load blogs.");
+        }
+      } finally {
+        if (!request.signal.aborted) setLoading(false);
+      }
+    }, search ? 200 : 0);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [token, page, search, revision]);
 
   const handleDelete = async (id, title) => {
     if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return;
@@ -59,7 +58,7 @@ export default function BlogManager({ token, showToast }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       showToast?.("Blog deleted successfully.", "success");
-      loadBlogs();
+      setRevision(n => n + 1);
     } catch (err) {
       showToast?.("Failed to delete blog.", "error");
     } finally {
@@ -178,7 +177,7 @@ export default function BlogManager({ token, showToast }) {
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
                         {blog.featuredImage && (
-                          <img
+                          <NextImage width={40} height={40} unoptimized
                             src={`${BACKEND_URL}${blog.featuredImage}`}
                             alt={blog.title}
                             className="w-10 h-10 rounded-lg object-cover flex-shrink-0"

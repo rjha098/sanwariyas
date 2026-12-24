@@ -9,6 +9,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
   isIOS,
@@ -52,6 +53,7 @@ const friendlyError = (err) => {
 };
 
 export default function PushNotificationPrompt() {
+  const path = usePathname();
   const { isAuthenticated, token } = useAuth();
   const [mode, setMode] = useState(null); // null | "ask" | "ios-install" | "blocked" | "done"
   const [busy, setBusy] = useState(false);
@@ -139,7 +141,7 @@ export default function PushNotificationPrompt() {
     return () => clearTimeout(t);
   }, [mode]);
 
-  if (!mode) return null;
+  if (!mode || /^\/(?:checkout|my-orders|operations-center\/orders)(?:\/|$)/.test(path || "")) return null;
 
   return (
     <div

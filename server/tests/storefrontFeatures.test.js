@@ -17,12 +17,14 @@ import fs from "fs";
 import { MongoMemoryServer } from "mongodb-memory-server";
 
 const emails = [];
+let lostReply = false;
 vi.mock("resend", () => ({
   Resend: class {
     constructor() {
       this.emails = {
-        send: async (m) => {
-          emails.push(m);
+        send: async (m, opts) => {
+          emails.push({ ...m, key: opts?.idempotencyKey });
+          if (lostReply) { lostReply = false; throw Error("lost reply"); }
           return { id: "x" };
         },
       };
@@ -32,7 +34,8 @@ vi.mock("resend", () => ({
 
 process.env.AUTH_SECRET = "storefront-test-secret";
 process.env.RESEND_API_KEY = "re_test";
-process.env.CLIENT_URL = "https://shop.example";
+process.env.CLIENT_URL = "https://shop.example/";
+process.env.ADMIN_EMAIL = "admin@example.test";
 process.env.GST_DEFAULT_HSN = "6211";
 process.env.GST_DEFAULT_RATE = "5";
 
@@ -49,9 +52,9 @@ const { createAccessToken } = await import("../utils/authUtils.js");
 const { syncCart } = await import("../services/cartSyncService.js");
 const { createOrder, markOrderPaid } =
   await import("../services/orderService.js");
-const { issueOrderLink, viewOrderByToken } =
+const { issueOrderLink } =
   await import("../services/orderAccessService.js");
-const { buildConfirmationEmail } =
+const { buildConfirmationEmail, sendOrderConfirmationEmail } =
   await import("../services/orderEmailService.js");
 const { previewImport } = await import("../services/setInventoryService.js");
 const { buildInvoicePdf, INVOICE_TERMS, LOGO_BRAND_COLOUR } =
@@ -194,10 +197,11 @@ describe("wishlist", () => {
     await call("POST", `/wishlist/${sp._id}`, a.headers);
     let items = (await (await call("GET", "/wishlist", a.headers)).json())
       .items;
+    expect(items[0].availability).not.toHaveProperty("sets");
     expect(items[0]).toMatchObject({
       name: sp.name,
       slug: sp.slug,
-      availability: { status: "in", sets: 12 },
+      availability: { status:"in", label:"In stock" },
     });
     await Product.updateOne(
       { _id: sp._id },
@@ -282,23 +286,24 @@ describe("cart sync", () => {
     ];
     const before = JSON.stringify(await Product.find({}).lean());
     const r = await syncCart(lines);
+    expect(JSON.stringify(r)).not.toMatch(/"(available|stock|availableSets|totalSetsInProduct|lowStockSets)"|only \d+ (sets|pieces)/i);
     expect(JSON.stringify(await Product.find({}).lean())).toBe(before);
     const by = Object.fromEntries(r.lines.map((l) => [l.lineKey, l]));
     expect(by.k1.status).toBe("changed");
     expect(by.k1.messages.join(" ")).toMatch(/price changed from ₹450 to ₹500/);
     expect(by.k1.messages.join(" ")).toMatch(
-      /only 2 sets available now \(you have 5\)/,
+      /requested quantity unavailable.*one set/,
     );
     expect(by.k1.messages.join(" ")).toMatch(/size composition .* changed/);
-    expect(by.k1.current.suggestedSets).toBe(2);
+    expect(by.k1.current.suggestedSets).toBe(1);
     expect(by.k2.status).toBe("ok");
     expect(by.k2.messages).toEqual([]);
     expect(by.k3.status).toBe("unavailable");
     expect(by.k3.messages[0]).toMatch(/Green is no longer offered/);
     expect(by[String(legacy._id)].messages[0]).toMatch(
-      /only 12 pieces available now/,
+      /requested quantity unavailable.*five pieces/,
     );
-    expect(by[String(legacy._id)].current.suggestedPieces).toBe(10);
+    expect(by[String(legacy._id)].current.suggestedPieces).toBe(5);
     expect(by[String(gone._id)].status).toBe("unavailable");
     expect(r.summary).toMatchObject({ changed: 2, unavailable: 2 });
   });
@@ -320,13 +325,13 @@ describe("secure order link and confirmation email", () => {
   };
   const buyer = {
     name: "Asha <b>Bold</b>",
-    email: "asha@x.com",
+    email: accounts[0].email,
     phone: "9876543210",
     company: "",
   };
   const newOrder = async () => {
     const p = await setProduct();
-    const user = new mongoose.Types.ObjectId();
+    const user = accounts[0]._id;
     const order = await createOrder(
       user,
       buyer,
@@ -336,94 +341,114 @@ describe("secure order link and confirmation email", () => {
     return { p, order, user };
   };
 
-  it("sends a customer email with a working link exactly once when payment is confirmed", async () => {
+  const owner = () => tok("customer", String(accounts[0]._id)).headers;
+  const stranger = () => tok("customer", String(accounts[1]._id)).headers;
+  const get = (path, who = owner()) => call("GET", "/orders/" + path, who);
+
+  it("delivers each CTA once under concurrent payment events and a repeated confirmation", async () => {
     const { order } = await newOrder();
-    await markOrderPaid(order._id, { cfPaymentId: "cf_pay_123456" });
-    await markOrderPaid(order._id, { cfPaymentId: "cf_pay_123456" });
-    const toCustomer = emails.filter((m) => m.to === "asha@x.com");
-    expect(toCustomer).toHaveLength(1);
-    expect(toCustomer[0].subject).toContain(order.orderNumber);
-    const url =
-      /href="(https:\/\/shop\.example\/order-view\/[A-Za-z0-9_-]+)"/.exec(
-        toCustomer[0].html,
-      )?.[1];
-    expect(url).toBeTruthy();
-    expect(toCustomer[0].html).not.toContain(String(order._id));
-    expect(toCustomer[0].html).toContain("&lt;b&gt;Bold&lt;/b&gt;");
-    const token = url.split("/").pop();
-    const view = await (await call("GET", `/orders/view/${token}`)).json();
-    expect(view.success).toBe(true);
-    expect(view.order).toMatchObject({
-      orderNumber: order.orderNumber,
-      paymentStatus: "paid",
-      status: expect.any(String),
-    });
-    expect(view.order.items[0]).toMatchObject({
-      colour: "Pink",
-      sets: 2,
-      pieces: 10,
-    });
-    expect(view.order.items[0].setSizes.map((s) => s.size)).toEqual([
-      "M",
-      "L",
-      "XL",
-    ]);
-    expect(view.order.totals).toBeNull();
-    expect(view.order.payment.amount).toBeUndefined();
-    expect(view.order.items[0].pricePerPiece).toBeUndefined();
-    expect(view.order.items[0].subtotal).toBeUndefined();
-    expect(view.order.status).toBe("pending");
-    expect(toCustomer[0].html).toContain("awaiting admin confirmation");
-    const ownerView = await viewOrderByToken(token, { id: String(order.userId), role: "customer" });
-    expect(ownerView.totals.totalAmount).toBe(order.totalAmount);
-    expect(view.order.payment.reference).toBe("••••3456");
-    expect(JSON.stringify(view)).not.toMatch(
-      new RegExp(`${order._id}|asha@x.com|9876543210`),
-    );
-    expect(view.order.shipping.phone).toBe("••••••3210");
+    const pay = () => markOrderPaid(order._id, { cfPaymentId: "cf_pay_123456" });
+    await Promise.all([pay(), pay()]);
+    await pay();
+    expect(emails).toHaveLength(2);
+    expect(await OrderAccessToken.countDocuments()).toBe(0);
+    for (const [recipient, label, path, key] of [
+      [buyer.email, "View Your Order", "/my-orders/" + order._id + "?view=summary", "confirmation/"],
+      [process.env.ADMIN_EMAIL, "Open Order in Admin Panel", "/operations-center/orders/" + order._id + "?from=email", "admin-confirmation/"],
+    ]) {
+      const msg = emails.find(m => m.to === recipient);
+      const url = "https://shop.example" + path;
+      expect(msg.key).toBe(key + order._id);
+      expect(msg.subject).toContain(order.orderNumber);
+      expect(msg.html).toContain(">" + label + "</a>");
+      expect(msg.html).toContain("&lt;b&gt;Bold&lt;/b&gt;");
+      expect([...msg.html.matchAll(/href="([^"]+)"/g)].map(m => m[1])).toEqual([url, url]);
+      expect(msg.text).toContain(url);
+    }
+    expect(emails[0].html).toContain("awaiting admin confirmation");
+    const detail = await (await get(order._id)).json();
+    expect(detail.order).toMatchObject({ paymentStatus: "paid", status: "pending",
+      orderNumber: order.orderNumber, totalAmount: order.totalAmount });
+    expect(detail.order.items[0]).toMatchObject({ colour: "Pink", sets: 2, pieces: 10 });
+    expect(detail.order.items[0].setSizes.map(z => z.size)).toEqual(["M", "L", "XL"]);
   });
 
-  it("shows the live payment status and never marks anything paid by being opened", async () => {
+  it("retries the identical message and key, refusing untrusted recipients or origins", async () => {
     const { order } = await newOrder();
-    const { url } = await issueOrderLink(order._id);
-    const token = url.split("/").pop();
-    expect((await viewOrderByToken(token)).paymentStatus).toBe("pending");
+    const saved = { ...order, paymentStatus: "paid" };
+    for (const audience of ["customer", "admin"]) {
+      lostReply = true;
+      expect((await sendOrderConfirmationEmail(saved, audience)).sent).toBe(true);
+      expect(emails.at(-1)).toEqual(emails.at(-2));
+    }
+    expect((await sendOrderConfirmationEmail({ ...saved, buyerEmail: accounts[1].email })).sent).toBe(false);
+    const current = process.env.CLIENT_URL;
+    try {
+      for (const url of ["", "http://shop.example", "https://x@example.test", "https://shop.example/?next=/"]) {
+        process.env.CLIENT_URL = url;
+        expect(() => buildConfirmationEmail(saved)).toThrow();
+      }
+    } finally { process.env.CLIENT_URL = current; }
+    expect(emails).toHaveLength(4);
+  });
+
+  it("resolves a legacy link only for its owner or admin without changing payment or returning private data", async () => {
+    const { order } = await newOrder();
+    const token = (await issueOrderLink(order._id)).url.split("/").pop();
+    const path = "view/" + token;
+    expect((await get(path, {})).status).toBe(401);
+    expect((await get(path, stranger())).status).toBe(404);
+    for (const headers of [owner(), tok("admin").headers]) {
+      const reply = await get(path, headers);
+      expect(reply.headers.get("cache-control")).toContain("no-store");
+      expect(await reply.json()).toEqual({ success: true, orderId: String(order._id) });
+    }
+    expect((await (await get(order._id)).json()).order.paymentStatus).toBe("pending");
     expect((await Order.findById(order._id)).paymentStatus).toBe("pending");
     await markOrderPaid(order._id, { cfPaymentId: "p" });
-    expect((await viewOrderByToken(token)).paymentStatus).toBe("paid");
+    expect((await (await get(order._id)).json()).order.paymentStatus).toBe("paid");
+    await Order.deleteOne({ _id: order._id });
+    expect((await get(path)).status).toBe(404);
+    expect((await get(order._id)).status).toBe(404);
   });
 
-  it("rejects invalid, expired, tampered and other customers' links; stores only a hash", async () => {
-    const a = await newOrder();
-    const b = await newOrder();
-    const { url } = await issueOrderLink(a.order._id);
-    const token = url.split("/").pop();
+  it("rejects invalid, expired and tampered legacy links and stores only a hash", async () => {
+    const { order } = await newOrder();
+    const token = (await issueOrderLink(order._id)).url.split("/").pop();
     const stored = await OrderAccessToken.findOne({}).lean();
     expect(stored.tokenHash).not.toContain(token);
     expect(stored.tokenHash).toHaveLength(64);
-    expect((await call("GET", "/orders/view/short")).status).toBe(404);
-    expect(
-      (await call("GET", `/orders/view/${token.slice(0, -2)}xx`)).status,
-    ).toBe(404);
-    expect((await call("GET", `/orders/view/${a.order._id}`)).status).toBe(404);
-    expect((await viewOrderByToken(token)).orderNumber).toBe(
-      a.order.orderNumber,
-    );
-    expect((await viewOrderByToken(token)).orderNumber).not.toBe(
-      b.order.orderNumber,
-    );
-    await OrderAccessToken.updateOne(
-      { _id: stored._id },
-      { $set: { expiresAt: new Date(Date.now() - 1000) } },
-    );
-    expect((await call("GET", `/orders/view/${token}`)).status).toBe(404);
+    const changed = (token[0] === "a" ? "b" : "a") + token.slice(1);
+    for (const bad of ["short", changed, order._id])
+      expect((await get("view/" + bad)).status).toBe(404);
+    await OrderAccessToken.updateOne({ _id: stored._id }, { $set: { expiresAt: new Date(1) } });
+    expect((await get("view/" + token)).status).toBe(404);
+  });
+
+  it("allows only exact role-specific return destinations, including the shipping and cart flows", async () => {
+    const { loginTarget, orderSignIn } = await import("../../client/src/lib/tokenStorage.js");
+    const id = String(accounts[0]._id);
+    const order = "/my-orders/" + id + "?view=summary";
+    const admin = "/operations-center/orders/" + id + "?from=email";
+    for (const path of [order, admin]) {
+      const url = new URL(path, process.env.CLIENT_URL);
+      const back = new URL(orderSignIn(url.pathname, url.search), url).searchParams.get("redirect");
+      expect(loginTarget(back, path === order ? "customer" : "admin")).toBe(path);
+      expect(loginTarget(back, path === order ? "admin" : "customer")).toBeNull();
+      expect(loginTarget(back, "staff")).toBeNull();
+    }
+    for (const dest of ["//outside.test", "/\\outside.test", "/%2foutside.test", "/products/..",
+        "/order-view/secret", "javascript:alert(1)", order + "&bad=1", "/my-orders/" + id + "?payment=return"])
+      expect(loginTarget(dest, "customer")).toBe("/");
+    for (const dest of ["/cart", "/wishlist", "/products/sku-a", "/account/security#claim",
+        "/checkout?shippingQuote=" + id, "/checkout?buynow=1"])
+      expect(loginTarget(dest, "customer")).toBe(dest);
   });
 
   it("email template includes order details and escapes customer text", async () => {
     const { order } = await newOrder();
     const html = buildConfirmationEmail(
       { ...order, buyerName: "<script>x</script>" },
-      { url: "https://shop.example/order-view/abc", expiresAt: new Date() },
     ).html;
     expect(html).not.toContain("<script>");
     expect(html).toContain("2 sets × 5 pcs = 10 pcs");
@@ -607,5 +632,93 @@ describe.skipIf(!hasPdftotext)("invoice PDF", () => {
   });
   it("keeps the brand colour of the logo", () => {
     expect(LOGO_BRAND_COLOUR).toBe("#BE7C48");
+  });
+});
+
+describe("invoice purchase snapshots", () => {
+  const owner = () => tok("customer", String(accounts[0]._id)).headers;
+  const readInvoice = (id, headers) => call("GET", "/orders/" + id + "/invoice", headers);
+
+  it("uses saved SKU and net pricing after catalogue edits, with identical owner/admin content", async () => {
+    const p = await setProduct({
+      sku: "SW-SAVED-1",
+      bulkDiscountTiers: [{ minPieces: 10, discountPercent: 10 }],
+    });
+    const order = await createOrder(
+      accounts[0]._id,
+      { name: "Test buyer", email: accounts[0].email, phone: "9876543210" },
+      [{ productId: String(p._id), setId: "A", colour: "Pink", sets: 2,
+        sku: "SPOOF", listPricePerPiece: 1 }],
+      { addressLine1: "1 Rd", city: "Jaipur", state: "Rajasthan", pincode: "302001", country: "India" },
+    );
+    expect((await readInvoice(order._id, owner())).status).toBe(409);
+    await markOrderPaid(order._id, { cfPaymentId: "demo-invoice" });
+    await Product.updateOne({ _id: p._id }, { $set: { price: 799, sku: "SW-CHANGED" } });
+    const paid = await Order.findById(order._id).lean();
+    expect(paid.invoiceTermsVersion).toBe(2);
+    await Order.updateOne({ _id: order._id }, { $unset: { invoiceTermsVersion: 1 } }, { timestamps: false });
+    expect((await Order.findById(order._id).lean()).invoiceTermsVersion).toBe(2);
+    expect(paid.items[0]).toMatchObject({
+      sku: "SW-SAVED-1", listPricePerPiece: 500, pricePerPiece: 450, subtotal: 4500,
+    });
+    expect((await readInvoice(order._id)).status).toBe(401);
+    const other = tok("customer", String(accounts[1]._id)).headers;
+    expect((await readInvoice(order._id, other)).status).toBe(404);
+
+    const { default: PDFDocument } = await import("pdfkit");
+    const text = vi.spyOn(PDFDocument.prototype, "text");
+    try {
+      let first;
+      for (const headers of [owner(), tok("admin").headers]) {
+        text.mockClear();
+        const res = await readInvoice(order._id, headers);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toContain("application/pdf");
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+        expect(res.headers.get("content-disposition")).toContain(
+          "Invoice-" + paid.taxInvoiceNumber.replace(/[^A-Za-z0-9._-]/g, "_") + ".pdf",
+        );
+        expect(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
+        const printed = text.mock.calls.map(([value]) => value);
+        expect(printed).toEqual(expect.arrayContaining([
+          "SKU", "SW-SAVED-1", "450.00", "Bulk discount", "- Rs. 500.00", paid.taxInvoiceNumber,
+        ]));
+        const wording = printed.join(" ");
+        expect(wording).not.toMatch(/SPOOF|SW-CHANGED|No returns or replacements|Goods once sold/);
+        for (const phrase of ["change-of-mind", "48 hours", "replacement or exchange", "manually through Cashfree", "rights under applicable law"])
+          expect(wording).toContain(phrase);
+        if (first) expect(printed).toEqual(first);
+        first = printed;
+      }
+    } finally { text.mockRestore(); }
+    expect(await Order.findById(order._id).lean()).toEqual(paid);
+  });
+
+  it("does not infer a historical SKU or discount from a current product", async () => {
+    const { default: PDFDocument } = await import("pdfkit");
+    const text = vi.spyOn(PDFDocument.prototype, "text");
+    try {
+      await buildInvoicePdf({
+        invoiceNumber: "OLD-3", orderNumber: "ORD-3", createdAt: new Date(),
+        items: [{ product: { sku: "NEW-SKU", price: 200 }, name: "Old product",
+          pricePerPiece: 90, pieces: 10, sets: 2, subtotal: 900 }],
+        totalPieces: 10, totalAmount: 900, paymentStatus: "paid",
+      }, getCompanyDetails());
+      const printed = text.mock.calls.map(([value]) => value);
+      expect(printed).toEqual(expect.arrayContaining(["OLD-3", "SKU", "—", "Rs. 900.00"]));
+      expect(printed.join(" ")).not.toMatch(/NEW-SKU|Bulk discount|change-of-mind/);
+      for (const term of INVOICE_TERMS) expect(printed.join(" ")).toContain(term);
+    } finally { text.mockRestore(); }
+  });
+
+  it("refuses a GST PDF if numbering is declined for a cancelled order", async () => {
+    const { insertedId } = await Order.collection.insertOne({
+      userId: accounts[0]._id, orderNumber: "ORD-43", invoiceNumber: "INV-43",
+      paymentStatus: "paid", status: "cancelled", tax: { treatment: "domestic" },
+    });
+    const res = await readInvoice(insertedId, owner());
+    expect(res.status).toBe(409);
+    expect((await res.json()).message).toMatch(/numbered tax invoice/i);
+    expect((await Order.findById(insertedId).lean()).taxInvoiceNumber).toBeFalsy();
   });
 });
