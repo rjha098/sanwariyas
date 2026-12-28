@@ -691,6 +691,7 @@
 //   }
 // };
 
+import {logFailure} from "../middlewares/hide500Details.js";
 import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/controllers/paymentController.js
 //   GET  /api/payments/config            -> which Cashfree mode & capabilities the server uses
@@ -749,6 +750,33 @@ export const getPaymentConfig = (req, res) => {
   });
 };
 
+function bindingFor(order,id,policy) {
+  if (!policy.ok || !order.review?.revision || order.review.amount!==order.totalAmount ||
+      !(order.review.dueAt instanceof Date && +order.review.dueAt>Date.now()) || order.tax?.currency!=="INR" ||
+      order.tax.treatment!==(policy.international?"export_lut":"domestic") ||
+      (order.tax.customerCountry && checkDeliverable(order.tax.customerCountry).country?.key!==policy.country.key)) return null;
+  return JSON.stringify([id,paymentService.getPaymentMode(),policy.country.key,policy.methods,
+    order.review.revision,order.totalAmount,order.tax.currency]);
+}
+async function eligibleAttempt(order,id,hints,provider) {
+  const attempt=await Order.findById(order._id)
+    .select("+paymentPolicy +review +cancellation paymentAttempt userId status paymentStatus totalAmount shippingAddress tax paymentIssue refundRequired cfPaymentId paidAt stockRestored stockDeducted")
+    .read("primary").lean();
+  if (!attempt || String(attempt.userId)!==String(order.userId) ||
+      attempt.status!=="pending" || !["failed","pending"].includes(attempt.paymentStatus) ||
+      attempt.paymentIssue || attempt.refundRequired || attempt.cfPaymentId || attempt.paidAt ||
+      attempt.stockRestored || attempt.stockDeducted ||
+      ["requested","approved"].includes(attempt.cancellation?.state)) return false;
+  const policy=resolvePaymentMethods({country:order.shippingAddress?.country,
+    currency:order.tax?.currency,clientHints:hints});
+  const key=bindingFor(order,id,policy);
+  const current=resolvePaymentMethods({country:attempt.shippingAddress?.country,
+    currency:attempt.tax?.currency,clientHints:hints});
+  return Boolean(key && bindingFor(attempt,id,current)===key && attempt.paymentPolicy===key &&
+    attempt.paymentAttempt===paymentService.attemptNumber(order,id) &&
+    (!provider || paymentService.confirmsMethods(provider,policy)));
+}
+
 export const createSession = async (req, res) => {
   let locked;
   try {
@@ -787,7 +815,7 @@ export const createSession = async (req, res) => {
     // International orders are payable only while international payments are switched on.
     const delivery = checkDeliverable(order.shippingAddress?.country);
     if (delivery.error) {
-      return res.status(400).json({ success: false, message: delivery.error });
+      return res.status(400).json({ success: false, code:delivery.code, message: delivery.error });
     }
 
     if (
@@ -807,7 +835,7 @@ export const createSession = async (req, res) => {
     // R49/R50: Enforce country-based payment policy BEFORE reserving stock or advancing attempts.
     // Browser hints can only narrow Apple Pay; any browser-submitted paymentMethods/country is ignored.
     const clientHints =
-      req.body?.applePaySupported === false ? { applePaySupported: false } : {};
+      {applePaySupported:req.body?.applePaySupported===true};
     const paymentPolicy = resolvePaymentMethods({
       country: order.shippingAddress?.country,
       currency: order.tax?.currency || "INR",
@@ -821,6 +849,10 @@ export const createSession = async (req, res) => {
       });
     }
 
+    const policyDenied=()=>res.status(409).json({success:false,code:"PAYMENT_POLICY_CHANGED",
+      message:"This payment session is no longer eligible. Check My Orders or contact support."});
+    if (!order.review) return res.status(409).json({success:false,
+      message:"Admin approval of the final total is required. Contact support."});
     const shippingExpiry = await requirePayableShipping(order);
     const pause = () =>
       res.status(503).json({
@@ -1014,8 +1046,8 @@ export const createSession = async (req, res) => {
       if (paymentService.attemptNumber(order, id) < order.paymentAttempt)
         return pause();
 
-      const token =
-        cf.payment_session_id || (!collision && order.paymentSessionId);
+      if (!await eligibleAttempt(order,id,clientHints,cf)) return policyDenied();
+      const token = cf.payment_session_id;
 
       if (typeof token !== "string" || !token.trim()) return pause();
 
@@ -1029,6 +1061,7 @@ export const createSession = async (req, res) => {
       )
         return pause();
 
+      if (!await eligibleAttempt(order,id,clientHints,cf)) return policyDenied();
       return res.json({
         success: true,
         paymentSessionId: token,
@@ -1092,7 +1125,17 @@ export const createSession = async (req, res) => {
           message:
             "Too little time remains for a safe payment. Contact support.",
         });
-      if (!(await save({ paymentAttempt: attempt }))) return pause();
+      const key=bindingFor(order,cfId,paymentPolicy);
+      if (!key) return policyDenied();
+      // A lost create response may already have opened the reserved attempt.
+      // Never re-label it with today's approval, even if its token was lost.
+      if (counter===attempt && counter>last) {
+        const result=await resume(cfId,true);
+        if(result!==terminal) return result;
+        if(!await save({cfOrderId:cfId,paymentSessionId:""})) return pause();
+        continue;
+      }
+      if (!(await save({ paymentAttempt: attempt, paymentPolicy:key }))) return pause();
 
       let session;
 
@@ -1102,6 +1145,7 @@ export const createSession = async (req, res) => {
           clientHints,
         });
       } catch (e) {
+        if (e?.code==="PAYMENT_RESTRICTIONS_UNVERIFIED") return policyDenied();
         if (e?.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
           throw e;
         }
@@ -1134,6 +1178,7 @@ export const createSession = async (req, res) => {
       )
         return pause();
 
+      if (!await eligibleAttempt(order,cfId,clientHints)) return policyDenied();
       return res.json({
         success: true,
         paymentSessionId: token,
@@ -1144,7 +1189,7 @@ export const createSession = async (req, res) => {
 
     return pause();
   } catch (error) {
-    console.error("[payments] session unavailable");
+    if(!(error.statusCode<500)) logFailure(req,"payment.session",error);
     const status = [400, 403, 404, 409].includes(error.statusCode)
       ? error.statusCode
       : 503;
@@ -1176,6 +1221,30 @@ function matchesFailure(data, order) {
         data.order_currency.toUpperCase() === "INR")) &&
     String(data.order_status ?? "").toUpperCase() !== "PAID"
   );
+}
+
+import { auditIdentity } from "../utils/authUtils.js";
+export async function resolveRefund(req,res) {
+  if (req.authUser?.role!=="admin" || !auditIdentity(req.authUser)) return deny(res);
+  const refs=req.body?.references;
+  if (!Array.isArray(refs) || !refs.length || refs.length>100 || new Set(refs).size!==refs.length ||
+      refs.some(v=>typeof v!=="string" || !/^[A-Za-z0-9_-]{1,120}$/.test(v)))
+    return res.status(400).json({success:false,message:"Enter each Cashfree refund reference once."});
+  try {
+    const row=await orderService.getOrderById(req.params.orderId,req.authUser);
+    if (!row.refundRequired || row.paymentStatus!=="paid") throw Error();
+    const verified=await paymentService.readRefunds(row,refs);
+    const result=await Order.updateOne({_id:row._id,updatedAt:row.updatedAt,status:row.status,
+      paymentStatus:"paid",refundRequired:true,totalAmount:row.totalAmount,cfOrderId:row.cfOrderId,
+      cfPaymentId:row.cfPaymentId,duplicatePaymentIds:row.duplicatePaymentIds || [],
+      restoreJob:{$exists:false}},{$set:{refundRequired:false},
+        $push:{refundHistory:{actor:auditIdentity(req.authUser),at:new Date(),verified,
+          action:"refund.resolved",order:row.orderNumber}}},{writeConcern:{w:"majority",j:true}});
+    if (result.modifiedCount!==1) throw Error();
+    return res.json({success:true});
+  } catch {
+    return res.status(409).json({success:false,message:"Full refund could not be confirmed. Refresh and check Cashfree."});
+  }
 }
 
 export const refundStatus = async (req, res) => {
@@ -1336,12 +1405,13 @@ export const verifyPayment = async (req, res) => {
       canResume: Boolean(
         fresh.cancellation?.state !== "requested" &&
         clear &&
-        id === fresh.cfOrderId &&
-        fresh.status === "pending",
+        id === fresh.cfOrderId && fresh.paymentSessionId && !fresh.refundRequired &&
+        fresh.status === "pending" && cfOrder.payment_session_id &&
+        await eligibleAttempt(fresh,id,{applePaySupported:req.query?.applePaySupported==="true"},cfOrder),
       ),
     });
   } catch (error) {
-    console.error("[payments] verification unavailable");
+    if(!(error.statusCode<500)) logFailure(req,"payment.verify",error);
     return res.status(error.statusCode === 404 ? 404 : 503).json({
       success: false,
       message: "Could not verify the payment right now.",
@@ -1508,9 +1578,7 @@ export const handleWebhook = async (req, res) => {
         !paymentService.matchesOrder(event.data.order, order) ||
         (status !== undefined && status !== "PAID")
       ) {
-        console.error(
-          `[payments] webhook amount/currency mismatch for ${order.orderNumber}`,
-        );
+        logFailure(req,"payment.webhookMismatch");
         await orderService.recordPaymentIssue(
           order._id,
           `Payment webhook did not match the order amount/currency (Cashfree order ${cfOrderId}). Not marked paid — check Cashfree dashboard.`,
@@ -1555,7 +1623,7 @@ export const handleWebhook = async (req, res) => {
 
     return res.status(200).json({ success: true });
   } catch (error) {
-    console.error("[payments] webhook processing deferred");
+    if(!(error.statusCode<500)) logFailure(req,"payment.webhook",error);
     return res.status(500).json({ success: false });
   }
 };

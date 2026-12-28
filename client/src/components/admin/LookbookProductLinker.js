@@ -46,7 +46,7 @@ export default function LookbookProductLinker({ token }) {
 
   const [confirmed, setConfirmed] = useState(false);
 
-  const [loadingCatalogues, setLoadingCatalogues] = useState(false);
+  const [loadingCatalogues, setLoadingCatalogues] = useState(Boolean(token));
 
   const [loadingItems, setLoadingItems] = useState(false);
 
@@ -63,6 +63,25 @@ export default function LookbookProductLinker({ token }) {
 
   const saveLock = useRef(false);
   const mounted = useRef(false);
+
+  const [session, setSession] = useState(token);
+  if (session !== token) {
+    setSession(token);
+    setCatalogues([]);
+    setLoadingCatalogues(Boolean(token));
+    setItems([]);
+    setLoadingItems(Boolean(token && catalogueId));
+    setItemId("");
+    setProductId("");
+    setQuery("");
+    setProducts([]);
+    setSearching(false);
+    setPreview(null);
+    setConfirmed(false);
+    setDescription("");
+    setUpdateDescription(false);
+    setLoadingPreview(false);
+  }
 
   const selectedItem = items.find((item) => item._id === itemId);
 
@@ -100,8 +119,6 @@ export default function LookbookProductLinker({ token }) {
 
     let active = true;
 
-    setLoadingCatalogues(true);
-
     fetchAdminCatalogues(token)
       .then(verifyResponse)
       .then((response) => {
@@ -130,15 +147,7 @@ export default function LookbookProductLinker({ token }) {
   useEffect(() => {
     let active = true;
 
-    setItems([]);
-    setItemId("");
-    setPreview(null);
-    setConfirmed(false);
-    setLoadingItems(false);
-
     if (!token || !catalogueId) return;
-
-    setLoadingItems(true);
 
     fetchAdminCatalogue(token, catalogueId)
       .then(verifyResponse)
@@ -176,14 +185,9 @@ export default function LookbookProductLinker({ token }) {
   useEffect(() => {
     const controller = new AbortController();
 
-    setProducts([]);
-    setSearching(false);
-
     const value = query.trim();
 
     if (!token || !value) return;
-
-    setSearching(true);
 
     const timer = setTimeout(async () => {
       try {
@@ -216,17 +220,9 @@ export default function LookbookProductLinker({ token }) {
   useEffect(() => {
     const controller = new AbortController();
 
-    setPreview(null);
-    setConfirmed(false);
-    setUpdateDescription(false);
-    setDescription("");
-    setLoadingPreview(false);
-
     if (!token || !catalogueId || !itemId || !productId) {
       return;
     }
-
-    setLoadingPreview(true);
 
     previewLookbookProduct(
       token,
@@ -262,8 +258,18 @@ export default function LookbookProductLinker({ token }) {
   const resetReview = () => {
     setConfirmed(false);
     setPreview(null);
+    setDescription("");
+    setUpdateDescription(false);
+    setLoadingPreview(false);
     setError("");
     setNotice("");
+  };
+
+  const startSearch = (value) => {
+    if (query === value) return;
+    setProducts([]);
+    setSearching(Boolean(token && value.trim()));
+    setQuery(value);
   };
 
   const changeCatalogue = (id) => {
@@ -271,10 +277,11 @@ export default function LookbookProductLinker({ token }) {
 
     resetReview();
     setCatalogueId(id);
+    setLoadingItems(Boolean(token && id));
     setItems([]);
     setItemId("");
     setProductId("");
-    setQuery("");
+    startSearch("");
   };
 
   const changeItem = (id) => {
@@ -286,7 +293,7 @@ export default function LookbookProductLinker({ token }) {
 
     const item = items.find((entry) => entry._id === id);
 
-    setQuery(item?.extractedDetails?.productCode || item?.styleNumber || "");
+    startSearch(item?.extractedDetails?.productCode || item?.styleNumber || "");
   };
 
   const changeQuery = (value) => {
@@ -294,7 +301,7 @@ export default function LookbookProductLinker({ token }) {
 
     resetReview();
     setProductId("");
-    setQuery(value);
+    startSearch(value);
   };
 
   const changeProduct = (id) => {
@@ -304,6 +311,7 @@ export default function LookbookProductLinker({ token }) {
 
     resetReview();
     setProductId(id);
+    setLoadingPreview(Boolean(token && catalogueId && itemId && id));
   };
 
   const refresh = () => {
@@ -312,7 +320,10 @@ export default function LookbookProductLinker({ token }) {
     resetReview();
     setItemId("");
     setProductId("");
-    setQuery("");
+    startSearch("");
+    setLoadingCatalogues(Boolean(token));
+    setLoadingItems(Boolean(token && catalogueId));
+    setItems([]);
     setRefreshKey((previous) => previous + 1);
   };
 

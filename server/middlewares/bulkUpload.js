@@ -46,7 +46,7 @@ export const handleBulkUpload = (req, res, next) => {
     if (!error) return next();
     const message =
       error.code === "LIMIT_FILE_SIZE"
-        ? `File is too large (ZIP limit ${MAX_ZIP_MB} MB).`
+        ? `Upload limits are ${Math.min(MAX_CSV_MB,MAX_ZIP_MB)} MB per CSV and ${MAX_ZIP_MB} MB per ZIP.`
         : "Upload one valid product spreadsheet and one ZIP file.";
     return res.status(400).json({ success: false, message });
   });

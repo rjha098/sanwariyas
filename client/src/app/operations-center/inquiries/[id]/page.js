@@ -8,7 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import api from "@/lib/api";
 import { deleteNotificationByInquiry } from "@/lib/api";
-import { getImageUrl } from "@/lib/imageUrl";
+import SampleImageGallery from "@/components/ui/SampleImageGallery";
 import { inquiryListHrefFromSearch } from "@/lib/adminRoutes";
 import ContactLogPanel from "@/components/admin/ContactLogPanel";
 
@@ -151,7 +151,8 @@ export default function InquiryDetailsPage() {
 
   useEffect(() => {
     if (params.id && token) {
-      fetchInquiryDetails(false);
+      const timer=setTimeout(()=>fetchInquiryDetails(false),0);
+      return ()=>clearTimeout(timer);
     }
   }, [params.id, token, fetchInquiryDetails]);
 
@@ -394,26 +395,7 @@ export default function InquiryDetailsPage() {
           <h3 className="text-[11px] tracking-[0.2em] uppercase text-brand-gold mb-3 font-sans">
             Sample Images ({inquiry.sampleImages.length})
           </h3>
-          <div className="flex flex-wrap gap-4">
-            {inquiry.sampleImages.map((path, index) => (
-              <a
-                key={path}
-                href={getImageUrl(path)}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open full size in a new tab"
-                className="block w-40 h-40 border border-brand-lightgold/60 bg-gray-50 overflow-hidden hover:border-brand-coffee transition-colors"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element -- backend-hosted upload */}
-                <img
-                  src={getImageUrl(path)}
-                  alt={`Customer sample ${index + 1}`}
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-              </a>
-            ))}
-          </div>
+          <SampleImageGallery images={inquiry.sampleImages} />
           <p className="font-sans text-[11px] text-brand-mud/60 mt-2">
             Click an image to open it full size.
           </p>

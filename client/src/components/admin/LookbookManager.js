@@ -2,6 +2,7 @@
 
 "use client";
 
+import { getImageUrl } from "@/lib/imageUrl";
 import NextImage from "next/image";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import LookbookQuestionsManager from "@/components/admin/LookbookQuestionsManager";
@@ -14,9 +15,6 @@ import {
   bulkDeleteLookbookItems,
 } from "@/lib/api";
 
-const BACKEND_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/api\/?$/, "");
 
 const DEFAULT_CATEGORIES = [
   "Anarkali",
@@ -401,7 +399,7 @@ export default function LookbookManager({ token, showToast }) {
             {editingItem && (
               <div className="flex items-center gap-4 bg-brand-parchment border border-brand-lightgold/60 p-3">
                 <NextImage unoptimized
-                  src={`${BACKEND_URL}${editingItem.image}`}
+                  src={getImageUrl(editingItem.image)}
                   alt={editingItem.title}
                   width={64}
                   height={80}
@@ -563,7 +561,7 @@ export default function LookbookManager({ token, showToast }) {
                         </td>
                         <td className="py-3 px-2">
                           <NextImage unoptimized
-                            src={`${BACKEND_URL}${item.image}`}
+                            src={getImageUrl(item.image)}
                             alt={item.title}
                             width={64}
                             height={64}

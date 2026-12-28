@@ -3,6 +3,7 @@
 // Shows every selected style (style number + name + photo) and the answers.
 "use client";
 
+import { getImageUrl } from "@/lib/imageUrl";
 import NextImage from "next/image";
 import { useState, useEffect, useEffectEvent } from "react";
 import {
@@ -11,9 +12,6 @@ import {
   deleteLookbookInquiry,
 } from "@/lib/lookbookApi";
 
-const BACKEND_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/api\/?$/, "");
 
 const STATUS = {
   new: "bg-amber-100 text-amber-800",
@@ -216,7 +214,7 @@ export default function LookbookInquiriesManager({ token, showToast }) {
                         >
                           {it.image && (
                             <NextImage width={180} height={240} unoptimized
-                              src={`${BACKEND_URL}${it.image}`}
+                              src={getImageUrl(it.image)}
                               alt={it.title}
                               loading="lazy"
                               className="w-full aspect-[3/4] object-cover bg-brand-parchment"

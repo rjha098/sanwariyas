@@ -67,8 +67,7 @@ const inquirySchema = new mongoose.Schema(
     budgetRange: { type: String, trim: true, maxlength: 50 },
     message: { type: String, required: true, trim: true, maxlength: 3000 },
 
-    // Optional product sample images — relative public paths only, e.g.
-    // "/uploads/inquiries/1730000000000-ab12cd34ef56ab78.jpg" (never binary data)
+    // Private R2 keys or historical relative paths. Serve only via the authorized route.
     sampleImages: {
       type: [String],
       default: [],

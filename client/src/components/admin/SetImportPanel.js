@@ -39,7 +39,8 @@ export default function SetImportPanel({ token, onImported }) {
   }, [token]);
 
   useEffect(() => {
-    loadBatches();
+    const timer=setTimeout(()=>loadBatches(),0);
+    return ()=>clearTimeout(timer);
   }, [loadBatches]);
 
   const downloadTemplate = async () => {

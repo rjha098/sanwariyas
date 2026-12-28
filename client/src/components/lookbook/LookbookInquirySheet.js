@@ -26,7 +26,11 @@ const fallback = (e) => {
   e.currentTarget.src = "/images/placeholder.png";
 };
 
-export default function LookbookInquirySheet({
+export default function LookbookInquirySheet(props) {
+  return props.open ? <OpenInquirySheet {...props} /> : null;
+}
+
+function OpenInquirySheet({
   open,
   items,
   questions,
@@ -47,15 +51,6 @@ export default function LookbookInquirySheet({
   const [stage, setStage] = useState("form"); // "form" | "opened"
   const [confirmClear, setConfirmClear] = useState(false);
   const closeRef = useRef(null);
-
-  // Contact details stay in this inquiry only, never in persistent storage.
-  useEffect(() => {
-    if (!open) return;
-    setStage("form");
-    setErrors({});
-    setConfirmClear(false);
-    setForm({ name: "", businessName: "", phone: "", state: "" });
-  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;

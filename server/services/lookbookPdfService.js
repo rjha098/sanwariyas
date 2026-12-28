@@ -1,3 +1,4 @@
+import { retirePreviews } from "./mediaStorage.js";
 // FILE: server/services/lookbookPdfService.js
 
 import fs from "fs";
@@ -525,7 +526,7 @@ const upsertItem = async ({
     );
 
     await retryStorageCleanup(() =>
-      deleteR2Keys(oldKeys, { privateObject: true }),
+      retirePreviews(catalogueId,oldKeys),
     ).catch((error) => {
       console.error(
         "[lookbook-preview] Old asset cleanup failed:",
@@ -671,6 +672,9 @@ export const processCatalogue = async (catalogueId) => {
   try {
     const catalogue = await LookbookCatalogue.findById(id);
     if (!catalogue || catalogue.status !== "processing") return;
+    // Do not publish new local variants when resuming an interrupted historical job.
+    if (catalogue.storageProvider !== "r2")
+      throw new Error("Migrate the legacy catalogue to private R2 before resuming.");
 
     await assertToolsAvailable();
 
@@ -715,10 +719,7 @@ export const processCatalogue = async (catalogueId) => {
 
     await fsp.mkdir(WORK_ROOT, { recursive: true });
     workDir = await fsp.mkdtemp(path.join(WORK_ROOT, `${id}-`));
-    const outDir =
-      catalogue.storageProvider === "r2"
-        ? path.join(workDir, "variants")
-        : catalogueDirFor(id);
+    const outDir = path.join(workDir, "variants");
     await fsp.mkdir(outDir, { recursive: true });
 
     const done = new Set(catalogue.donePages || []);

@@ -1,6 +1,8 @@
 // FILE: client/src/app/operations-center/blog/create/page.js
 "use client";
 
+import NextImage from "next/image";
+
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
@@ -674,7 +676,7 @@ export default function CreateBlogPage() {
 
                   {imagePreview ? (
                     <div className="relative">
-                      <img
+                      <NextImage unoptimized width={800} height={400}
                         src={imagePreview}
                         alt="Preview"
                         className="w-full h-40 object-cover rounded-lg"
@@ -729,7 +731,7 @@ export default function CreateBlogPage() {
 
                   {bannerPreview ? (
                     <div className="relative">
-                      <img
+                      <NextImage unoptimized width={800} height={400}
                         src={bannerPreview}
                         alt="Banner Preview"
                         className="w-full h-24 object-cover rounded-lg"

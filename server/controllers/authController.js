@@ -45,10 +45,8 @@ let envAdminLastActiveAt = null;
 const setRefreshTokenCookie = (res, token, role) => {
   const isProduction = process.env.NODE_ENV === "production";
 
-  // Admin/Staff cookies  is  deleted in  7 days , for  customer  30  days
-
-  const days = role === "admin" || role === "staff" ? 7 : 30;
-  const maxAgeMs = days * 24 * 60 * 60 * 1000;
+  // Every refresh token uses the same seven-day lifetime.
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
 
   res.cookie("refreshToken", token, {
     httpOnly: true,
@@ -69,6 +67,7 @@ const clearRefreshTokenCookie = (res) => {
   });
 };
 
+import {loginLookup,normalizePhone} from "../utils/normalize.js";
 import * as authService from "../services/authService.js";
 import * as accountService from "../services/accountService.js";
 import User from "../models/User.js";
@@ -78,7 +77,7 @@ export const customerSignup = async (req, res) => {
     await authService.signupCustomer(req.body);
     return res
       .status(201)
-      .json({ success: true, message: "Account created! You can now log in." });
+      .json({ success: true, message: "Check your inbox to verify your email before signing in." });
   } catch (error) {
     // Rare race condition: two signups with the same email/phone hit the
     // DB at nearly the same time and both pass the earlier existence check.
@@ -96,7 +95,7 @@ export const customerSignup = async (req, res) => {
 
 export const verifyEmail = async (req, res) => {
   try {
-    await authService.verifyUserEmail(req.query.token);
+    await authService.verifyUserEmail(req.body?.token);
     return res.json({
       success: true,
       message: "Email verified! You can now log in.",
@@ -139,7 +138,7 @@ export const login = async (req, res) => {
     const isAdminId =
       safeCompare(id, adminUsername) ||
       safeCompare(id, adminEmail) ||
-      (adminPhone !== "" && cleanPhoneInput === adminPhone);
+      (adminPhone !== "" && cleanPhoneInput === normalizePhone(adminPhone));
 
     if (isAdminId) {
       if (adminPassword && adminEmail && safeCompare(password.trim(), adminPassword)) {
@@ -175,7 +174,7 @@ export const login = async (req, res) => {
     // CUSTOMER DIRECT LOGIN (RFC 4122 Standard UUID)
     const sessionId = crypto.randomUUID();
 
-    const won = await User.updateOne({ _id: user.id, isActive: true, role: "customer",
+    const won = await User.updateOne({ _id: user.id, isActive: true, role: "customer", isVerified:true,
       ...user.loginMatch }, { $set: { currentSessionId: sessionId } });
     if (!won.modifiedCount) return res.status(409).json({ success: false, message: "Sign-in changed. Try again." });
 
@@ -242,15 +241,13 @@ export const verifyOtp = async (req, res) => {
         .trim()
         .replace(/[\s-]/g, "");
 
-      if (emailForOtp === adminUsername || emailForOtp === adminPhone) {
+      if (emailForOtp === adminUsername || (adminPhone && loginLookup(emailForOtp)?.phone && normalizePhone(emailForOtp)===normalizePhone(adminPhone))) {
         emailForOtp = adminEmail;
       } else if (emailForOtp !== adminEmail && !emailForOtp.includes("@")) {
-        const dbUser = await User.findOne({
-          phone: emailForOtp,
-          isActive: true,
-        });
-
-        if (dbUser) emailForOtp = dbUser.email;
+        const lookup=loginLookup(emailForOtp);
+        const matches=lookup ? await User.find({...lookup,isActive:true}).limit(2).select("email").lean() : [];
+        if(matches.length!==1) return res.status(400).json({success:false,message:"Invalid or expired code."});
+        emailForOtp=matches[0].email;
       }
 
       const identity = await authService.verifyAdminOtp(emailForOtp, otp);

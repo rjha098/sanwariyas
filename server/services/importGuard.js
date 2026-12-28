@@ -90,6 +90,14 @@ export async function retainImportImage(url) {
     ];
     const fields = ["image", "images", "colourImages.images"];
     const checks = await Promise.all([
+      found(mongoose.connection.db.collection("lookbookinquiries"), { "items.image": url }),
+      found(mongoose.connection.db.collection("lookbooks"), {
+        $or: ["image","full","display","thumb"].map(field => ({ [field]: url })),
+      }),
+      found(mongoose.connection.db.collection("blogs"), { $or: [
+        { featuredImage: url }, { bannerImage: url },
+        { content: new RegExp(url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) },
+      ] }),
       found(store.products, { $or: fields.map((key) => ({ [key]: url })) }),
       found(store.orders, { "items.image": url }),
       found(store.quotes, { "checkoutItems.image": url }),

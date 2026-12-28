@@ -134,7 +134,7 @@ export function combinedUpload(root, preview) {
           .status(413)
           .json({
             success: false,
-            message: "File exceeds the configured size limit.",
+            message: `Upload limits are ${settings(process.env).workbook/1048576} MB per workbook and ${settings(process.env).zip.bytes/1048576} MB per ZIP.`,
           });
       }
       if (error.code === "ENOSPC")

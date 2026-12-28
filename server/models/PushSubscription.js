@@ -29,13 +29,10 @@ const pushSubscriptionSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-pushSubscriptionSchema.pre("validate", function (next) {
+pushSubscriptionSchema.pre("validate", function () {
   if (!this.userId && !this.ownerEmail) {
-    return next(
-      new Error("A push subscription needs an owner (userId or ownerEmail)."),
-    );
+    throw new Error("A push subscription needs an owner (userId or ownerEmail).");
   }
-  next();
 });
 
 export default mongoose.model("PushSubscription", pushSubscriptionSchema);

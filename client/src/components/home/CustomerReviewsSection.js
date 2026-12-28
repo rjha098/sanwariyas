@@ -83,7 +83,7 @@ function ReviewCard({ review }) {
             overflow: "hidden",
           }}
         >
-          "{review.quote}"
+          &quot;{review.quote}&quot;
         </p>
       </div>
 

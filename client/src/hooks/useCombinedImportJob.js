@@ -1,7 +1,7 @@
 // FILE: client/src/hooks/useCombinedImportJob.js
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useMemo, useSyncExternalStore, useState } from "react";
 import { fetchCombinedImportJob, isImportJobId } from "@/lib/combinedImportApi";
 
 const storageKey = "sanwariyas.combinedImport.job";
@@ -22,8 +22,22 @@ function remember(id) {
   }
 }
 
+function readJobId() {
+  try {
+    const id = sessionStorage.getItem(storageKey);
+    return isImportJobId(id) ? id : null;
+  } catch { return null; }
+}
+function watchJob(notify) {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+}
+
 export function useCombinedImportJob(token, onImported) {
-  const [target, setTarget] = useState(null);
+  const savedId = useSyncExternalStore(watchJob, readJobId, () => null);
+  const [chosen, setTarget] = useState(undefined);
+  const target = useMemo(() => chosen === undefined
+    ? (savedId ? { id: savedId } : null) : chosen, [savedId, chosen]);
   const [job, setJob] = useState(null);
   const [notice, setNotice] = useState("");
   const [paused, setPaused] = useState(false);
@@ -33,15 +47,6 @@ export function useCombinedImportJob(token, onImported) {
   useEffect(() => {
     refresh.current = onImported;
   }, [onImported]);
-
-  useEffect(() => {
-    try {
-      const id = sessionStorage.getItem(storageKey);
-      if (isImportJobId(id)) setTarget({ id });
-    } catch {
-      // A new import can still be started without browser storage.
-    }
-  }, []);
 
   function track(id) {
     if (!isImportJobId(id)) return;

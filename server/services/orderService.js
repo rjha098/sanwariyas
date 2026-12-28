@@ -1,3 +1,4 @@
+import { auditIdentity } from "../utils/authUtils.js";
 import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/services/orderService.js
 
@@ -7,8 +8,9 @@ import Product from "../models/Product.js";
 import Notification from "../models/Notification.js";
 import crypto from "crypto";
 import Counter from "../models/Counter.js";
-import { logMovement, notifyIfLowStock } from "./inventoryService.js";
-import { deductSetLine, restoreSetLine, notifyColourLowStock } from "./setInventoryService.js";
+import { stockPlan, finishSale, publishHold, unwindHold } from "./orderStockWork.js";
+import { notifyIfLowStock } from "./inventoryService.js";
+import { changeOrderSets, notifyColourLowStock } from "./setInventoryService.js";
 import {
   QUOTE_MESSAGE, validCheckout, requirePayableShipping,
   findMyQuoteForCart,
@@ -134,30 +136,19 @@ const pieceFilter = (item, credit) => ({
       { $eq: ["$setConfigs", { $literal: [] }] }] }] },
 });
 
-const holdSetLines = async (items, label) => {
-  const held = [];
-  for (const item of items.filter(isSetLine)) {
-    const ok = await deductSetLine(item, {
-      note: `Held for ${label}`,
-      actor: "system",
-      type: "order_reserve",
-    });
-    if (!ok) {
-      for (const h of held) {
-        await restoreSetLine(h, {
-          note: `Hold rolled back (${label})`,
-          actor: "system",
-          type: "order_release",
-        }).catch(() => {});
-      }
-      throw httpError(
-        `${item.name} (${item.colour}) is no longer available in the quantity you chose. Please refresh your cart.`,
-        409,
-      );
-    }
-    held.push(item);
+async function completeHold(orderId,pin,hold) {
+  try {
+    const moves=await publishHold(orderId,pin,hold);
+    await saleAlerts(moves);
+  } catch (error) {
+    const reversed=await unwindHold(orderId,pin);
+    if(reversed?.stockWork.kind==="fresh" && reversed.shipping?.quoteId)
+      await releaseUnusedQuote(reversed.shipping.quoteId,reversed.userId,orderId);
+    if (!reversed && await Order.exists({_id:orderId,setStockReserved:true,
+        "setReservation.cycleId":hold.setReservation.cycleId,stockRecoveryId:{$exists:false}})) return;
+    throw error;
   }
-};
+}
 
 // Idempotent: holds the order's set lines if it does not hold them yet, otherwise extends the hold.
 // Local checkout uses the same product receipt and conditional write as a return.
@@ -328,9 +319,10 @@ export const reserveForOrder = async (order) => {
   const observed = order.setReservation
     ? { "setReservation.cycleId": order.setReservation.cycleId }
     : {};
+  const job=stockPlan(order,"renew");
   const claim = localReturnScope() ? null : await Order.findOneAndUpdate(
     { ...eligible, ...observed, setStockReserved: { $ne: true } },
-    { $set: { setStockReserved: true, ...hold } },
+    { $set: { setStockReserved:false, stockRecoveryId:job.id, stockWork:job } },
     { ...opts, new: false, runValidators: true },
   )
     .select("+setReservation")
@@ -346,25 +338,7 @@ export const reserveForOrder = async (order) => {
       throw httpError("Reservation changed. Please refresh the order.", 409);
     return;
   }
-  try {
-    await holdSetLines(claim.items, claim.orderNumber || String(claim._id));
-  } catch (error) {
-    // Never unwind a different hold, even if the expiry time is identical.
-    const restore = { setStockReserved: false };
-    const unset = { setReservedUntil: 1 };
-    if (claim.setReservation === undefined) unset.setReservation = 1;
-    else restore.setReservation = claim.setReservation;
-    await Order.updateOne(
-      {
-        ...eligible,
-        setStockReserved: true,
-        "setReservation.cycleId": hold.setReservation.cycleId,
-      },
-      { $set: restore, $unset: unset },
-      opts,
-    );
-    throw error;
-  }
+  await completeHold(order._id,job.id,hold);
 };
 
 function newSetHold() {
@@ -377,6 +351,7 @@ function newSetHold() {
 
 // Do not overwrite a failure that still owns the reservation.
 const noOpenFailure = {
+  restoreJob: { $exists: false },
   paidReturnKey: { $exists: false },
   "setReservation.releaseKey": { $exists: false },
   paymentFailureReceipts: { $not: { $elemMatch: { state: { $ne: "done" } } } },
@@ -394,9 +369,15 @@ const releaseHeldReservation = async (
 ) => {
   if (localReturnScope())
     return returnHeldStock(orderId, why, expectedExpiry, failure);
+  const row = await Order.findById(orderId).select("+restoreJob +setReservation").lean();
+  if (!row) return false;
+  if (row.restoreJob) {
+    await finishRestoration(orderId);
+    return false;
+  }
   const claim = await Order.findOneAndUpdate(
     {
-      _id: orderId,
+      _id: orderId, updatedAt:row.updatedAt,
       stockRecoveryId: { $exists: false },
       ...(failure ? { $expr: failureSnapshot(failure) } : {}),
       ...noOpenFailure,
@@ -413,20 +394,24 @@ const releaseHeldReservation = async (
       stockDeducted: { $ne: true },
       paymentStatus: { $ne: "paid" },
     },
-    { $set: { setStockReserved: false }, $unset: { setReservedUntil: 1 } },
+    { $set: { restoreJob: restorationPlan(row, "order_release", "system", why) } },
     { writeConcern: { w: "majority", j: true } },
   );
   if (!claim) return false;
-  for (const item of claim.items.filter(isSetLine)) {
-    await restoreSetLine(item, {
-      note: `${why} (${claim.orderNumber})`,
-      actor: "system",
-      type: "order_release",
-    });
-  }
+  await finishRestoration(orderId);
   return true;
 };
 
+// Share an overlapping pre-check only. A later request must see new expiries.
+const pendingExpiry = new WeakMap();
+function sweepForCheckout() {
+  const db=Order.db.getClient();
+  if(!pendingExpiry.has(db)) {
+    const task=releaseExpiredReservations().finally(()=>pendingExpiry.delete(db));
+    pendingExpiry.set(db,task);
+  }
+  return pendingExpiry.get(db);
+}
 const expiryPages = new WeakMap();
 export const releaseExpiredReservations = async () => {
   const cutoff = new Date();
@@ -911,17 +896,31 @@ async function newReview(userId,cart,shipping,gst,options) {
     cart.map(x=>[x?.productId,x?.setId,x?.colour,x?.pieces,x?.sets]), shipping,gst,
     options.shippingQuoteId,options.shippingAddressId,replaces,
   ])).digest("hex");
-  const prior=await Order.findOne({userId,"review.checkoutId":checkoutId}).select("+review +cancellation").lean();
+  // Quote IDs and their expiry can change on refresh. Only a deliberate new
+  // purchase gets its own key. Old orders remain protected by checkoutId.
+  const lines=cart.map(x=>JSON.stringify([String(x?.productId).toLowerCase(),x?.setId||"",
+    x?.colour||"",Number(x?.setId?x?.sets:x?.pieces)])).sort();
+  const address=["addressLine1","addressLine2","city","state","pincode","country","alternatePhone"]
+    .map(k=>String(shipping[k]||"").trim().toLowerCase().replace(/\s+/g," "));
+  const activeIntent=crypto.createHash("sha256").update(JSON.stringify([
+    lines,address,gst,replaces||"",options.newPurchase===true?checkoutId:""
+  ])).digest("hex");
+  const prior=await Order.findOne({userId,"review.checkoutId":checkoutId}).select("+review +cancellation +stockRecoveryId").lean();
   if (prior && prior.review.signature!==signature) throw stale();
   if (prior?.stockRecoveryId) throw stale();
-  return {prior,initial:{checkoutId,signature,revision:0,dueAt:new Date(Date.now()+48*hour),
+  const existing = prior || await Order.findOne({userId,activeIntent,status:"pending",paidAt:null})
+    .select("+review +cancellation +stockRecoveryId").lean();
+  if (existing && (existing.stockRecoveryId || existing.status!=="pending" ||
+      existing.paymentStatus==="paid" || !existing.review || +existing.review.dueAt<=Date.now()))
+    throw stale();
+  return {prior:existing,activeIntent,initial:{checkoutId,signature,revision:0,dueAt:new Date(Date.now()+48*hour),
     ...(replaces?{replaces}:{})}};
 }
 
 function publicReview(row) {
   const r=row.review;
   if (!r) return;
-  const expired=+r.dueAt<=Date.now();
+  const expired=!(r.dueAt instanceof Date && +r.dueAt>Date.now());
   const approved=r.revision>0 && r.amount===row.totalAmount;
   const canPay=approved && !expired && row.status==="pending" && row.paymentStatus!=="paid" &&
     !row.paymentIssue && !row.refundRequired && row.cancellation?.state!=="requested";
@@ -963,7 +962,9 @@ async function commitReview(row,filter,fields) {
         if (!p || hasSetConfigs(p) || (p.stock!=null && (!Number.isSafeInteger(p.stock) || p.stock < item.pieces+used)))
           throw httpError("Stock needs review. Please contact support.",409);
       }
-      fields["review.pieceUntil"]=new Date(Date.now()+RESERVE_MS);
+      // A repeated status check must not extend an active gateway reservation.
+      if (!fields["review.sessionKey"] || !row.paymentAttempt || !(+row.review.pieceUntil>Date.now()))
+        fields["review.pieceUntil"]=new Date(Date.now()+RESERVE_MS);
       await lease.guard();
     }
     const now=new Date();
@@ -971,7 +972,7 @@ async function commitReview(row,filter,fields) {
       "review.dueAt":{$gt:now},
       ...(row.items.some(isSetLine)?{setStockReserved:true,setReservedUntil:{$gt:now}}:{}),
       $expr:{$and:["items","shipping","shippingAddress","tax"].map(k=>({$eq:["$"+k,{$literal:row[k]}]}))},
-    },{$set:fields},{new:true,runValidators:true,writeConcern:{w:"majority",j:true}})
+    },{$set:fields},{new:true,timestamps:!fields["review.sessionKey"],runValidators:true,writeConcern:{w:"majority",j:true}})
       .select("+review +setReservation").lean();
     if (!snapshot) throw stale();
     return snapshot;
@@ -979,7 +980,7 @@ async function commitReview(row,filter,fields) {
 }
 
 export async function decideAmount(id,actor,body) {
-  if (actor?.role!=="admin" || !actor.id) throw httpError("Access denied.",403);
+  if (actor?.role!=="admin" || !auditIdentity(actor)) throw httpError("Access denied.",403);
   const row=await getOrderById(id);
   const r=row.review;
   if (!r || !publicReview(row).canRevise || row.cancellation?.state==="requested" ||
@@ -1000,13 +1001,13 @@ export async function decideAmount(id,actor,body) {
   if (body.totalAmount!==totalAmount) throw stale();
   const time=new Date(), revision=r.revision+1;
   const history=[...(r.history||[]),{amount:totalAmount,charge,actualKg,revision,note:body.note.trim(),
-    approvedAt:time,approvedBy:String(actor.id)}];
+    approvedAt:time,approvedBy:auditIdentity(actor)}];
   const dueAt=new Date(Math.min(+time+24*hour,expiry?+expiry:Infinity,r.revision?+r.dueAt:Infinity));
   if (+dueAt<=Date.now()) throw stale();
   const result=await commitReview(row,{...unpaidReview(row),...unissued},{
-    items,tax,totalAmount,"shipping.charge":charge,confirmedAt:time,confirmedBy:String(actor.id),
+    items,tax,totalAmount,"shipping.charge":charge,confirmedAt:time,confirmedBy:auditIdentity(actor),
     "review.revision":revision,"review.dueAt":dueAt,"review.actualKg":actualKg,
-    "review.amount":totalAmount,"review.history":history,"review.approvedBy":String(actor.id),
+    "review.amount":totalAmount,"review.history":history,"review.approvedBy":auditIdentity(actor),
     "review.approvedAt":time,"review.note":body.note.trim(),
   });
   await reviewNotice(result,"ready-"+revision,"Final shipping confirmed. Review the amount and pay in My Orders.");
@@ -1056,7 +1057,7 @@ export const createOrder = async (
   const submission=options.forReview ? await newReview(userId,cartItems,shippingAddress,customerGst,options) : null;
   if (submission?.prior) return {...submission.prior,reused:true};
   // Free any expired holds first so their stock is visible to this order.
-  await releaseExpiredReservations().catch(() => {});
+  await sweepForCheckout().catch(() => {});
   const held = await heldForQuote(userId, options.shippingQuoteId);
   const builtItems = await buildOrderItems(cartItems, held);
   const totalPieces = builtItems.reduce((sum, i) => sum + i.pieces, 0);
@@ -1140,7 +1141,7 @@ export const createOrder = async (
   const orderId = new mongoose.Types.ObjectId();
   const data = {
       _id: orderId,
-      ...(submission?{review:{...submission.initial, estimate:ship.estimateUnavailable?null:ship.charge || 0}}:{}),
+      ...(submission?{activeIntent:submission.activeIntent,review:{...submission.initial, estimate:ship.estimateUnavailable?null:ship.charge || 0}}:{}),
       orderNumber,
       invoiceNumber,
       invoiceTermsVersion: 2,
@@ -1162,6 +1163,12 @@ export const createOrder = async (
       setStockReserved: holdsSets && !localHold,
       ...(holdsSets && !localHold ? newSetHold() : {}),
   };
+  const job=holdsSets && !localHold ? stockPlan(data,"fresh") : null;
+  if(job) {
+    data.setStockReserved=false;
+    data.stockRecoveryId=job.id;
+    data.stockWork=job;
+  }
   if (ship.quoteId) await markQuoteUsed(ship, userId, orderId);
   try {
     let order;
@@ -1171,26 +1178,19 @@ export const createOrder = async (
       order = await Order.findById(draft._id).select("+review");
       requireReturn(order?.setStockReserved === true);
     } else {
-      if (holdsSets) await holdSetLines(items, orderNumber);
+
       try {
         order = await Order.create(data);
       } catch (createError) {
         // An acknowledged insert with a lost response still owns its stock.
         const saved = await Order.findById(orderId).select("+review");
-        if (saved && saved.orderNumber === orderNumber && saved.userId.equals(userId)) {
-          if (submission) await submitted(saved);
-          return saved.toObject();
-        }
-        if (holdsSets && !saved) {
-          for (const h of items.filter(isSetLine)) {
-            await restoreSetLine(h, {
-              note: `Hold rolled back (${orderNumber})`,
-              actor: "system",
-              type: "order_release",
-            }).catch(() => {});
-          }
-        }
-        throw createError;
+        if (!saved || saved.orderNumber!==orderNumber || !saved.userId.equals(userId)) throw createError;
+        order=saved;
+      }
+      if(job) {
+        await completeHold(orderId,job.id,{setReservedUntil:data.setReservedUntil,setReservation:data.setReservation});
+        order=await Order.findById(orderId).select("+review");
+        checkRestore(order?.setStockReserved);
       }
     }
     if (submission) await submitted(order);
@@ -1198,6 +1198,10 @@ export const createOrder = async (
   } catch (error) {
     if (submission && error.code===11000) {
       if (ship.quoteId) await releaseUnusedQuote(ship.quoteId,userId,orderId);
+      const winner=await Order.findOne({userId,activeIntent:submission.activeIntent,status:"pending",paidAt:null,
+        "review.dueAt":{$gt:new Date()},stockRecoveryId:{$exists:false}}).select("+review +cancellation +stockRecoveryId").lean();
+      if(winner && (winner.review.checkoutId!==submission.initial.checkoutId ||
+          winner.review.signature===submission.initial.signature)) return {...winner,reused:true};
       throw stale();
     }
     if (ship.quoteId && (error.statusCode === 409 || error.name === "ValidationError"))
@@ -1419,162 +1423,34 @@ export const markOrderPaid = async (
   if (settledSale || (justPaid && !journalSale && order.stockDeducted)) await assignInvoice();
   if (settledSale) pushOrderToZoho(orderId).catch(() => {});
 
-  // Use the order that won the stock claim, including its actual hold state.
   if (!order.stockDeducted && order.status !== "cancelled") {
-    const stockClaim = await Order.findOneAndUpdate(
-      {
-        _id: orderId, paymentStatus: "paid", status: { $ne: "cancelled" },
-        stockDeducted: { $ne: true }, stockRestored: { $ne: true },
-        stockRecoveryId: { $exists: false },
-        ...noOpenFailure,
-      },
-      // The legacy claim precedes the debits. Omit the final shortage report
-      // while working so confirmation cannot race the claim.
-      { $set: { stockDeducted: true }, $unset: { stockShortLines: 1 } },
-      { new: false, writeConcern: { w: "majority", j: true } },
-    );
-    if (stockClaim) {
-      order = stockClaim;
-      // Start the invoice once, without delaying the inventory writes.
-      const invoice = assignInvoice();
-      const applied = []; // decrements done so far, for rollback on error
-      const alerts = [];
-      const shortLines = [];
-      try {
-        for (const [index, item] of order.items.entries()) {
-          if (!item.product) {
-            shortLines.push(shortPieceId(item, index));
-            alerts.push("missing product on line " + (index + 1));
-            continue;
-          }
-          if (item.setId && item.colour) {
-            // Set-based line already held for this order at checkout: nothing more to deduct.
-            if (order.setStockReserved) continue;
-            // The hold lapsed before payment arrived: take the sets now (atomic), else flag it.
-            const deducted = await deductSetLine(item, {
-              note: `Order ${order.orderNumber || orderId}`,
-              actor: "system",
-            });
-            if (deducted) {
-              applied.push(item);
-            } else {
-              const exists = await Product.exists({ _id: item.product });
-              alerts.push(
-                exists
-                  ? `insufficient stock for "${item.name}" (${item.colour}, set ${item.setId}) at payment time`
-                  : `product for "${item.name}" no longer exists`,
-              );
-              shortLines.push(shortLineId(item));
-            }
-            continue;
-          }
-          // Atomic conditional decrement: stock can never go below zero and
-          // null / missing (untracked) stock is never touched.
-          const result = await Product.findOneAndUpdate(
-            pieceFilter(item, false),
-            { $inc: { stock: -item.pieces, stockVersion: 1 } },
-            { new: true, projection: "name sku stock" },
-          );
-          if (result) {
-            applied.push(item);
-            await logMovement({
-              product: result,
-              type: "order_sale",
-              before: result.stock + item.pieces,
-              after: result.stock,
-              note: `Order ${order.orderNumber || orderId}`,
-              actor: "system",
-            });
-            continue;
-          }
-          // No match: untracked stock (fine), missing product, or insufficient stock.
-          // The customer already paid, so the order is kept and flagged for a human.
-          const prod = await Product.findById(item.product)
-            .select("stock")
-            .lean();
-          if (prod && prod.stock == null) continue; // untracked
-          shortLines.push(shortPieceId(item, index));
-          alerts.push(
-            prod
-              ? `insufficient stock for "${item.name}" at payment time`
-              : `product for "${item.name}" no longer exists`,
-          );
-        }
-      } catch (stockError) {
-        // Undo what we did and release the claim so a retry starts clean.
-        for (const item of applied) {
-          try {
-            if (item.setId && item.colour) {
-              await restoreSetLine(item, {
-                note: "Rollback after error",
-                actor: "system",
-              });
-              continue;
-            }
-            await Product.updateOne(
-              pieceFilter(item, true),
-              { $inc: { stock: item.pieces, stockVersion: 1 } },
-            );
-          } catch (_) {}
-        }
-        await invoice;
-        await Order.updateOne(
-          { _id: orderId },
-          { $set: { stockDeducted: false, stockShortLines: [] } },
-        );
-        throw stockError;
-      }
-      await invoice;
-      const closed = await Order.updateOne(
-        { _id: orderId, paymentStatus: "paid", stockDeducted: true, stockRestored: false,
-          stockShortLines: { $exists: false } },
-        { $set: { stockShortLines: shortLines } },
-        { writeConcern: { w: "majority", j: true } },
-      );
-      if (!closed.matchedCount) throw httpError("Check stock before confirming.", 503);
-      if (alerts.length) {
-        const note = `STOCK ALERT: ${alerts.join("; ")} — please review.`;
-        await Order.updateOne({ _id: orderId }, [
-          {
-            $set: {
-              adminNotes: {
-                $concat: [
-                  {
-                    $cond: [
-                      {
-                        $gt: [
-                          { $strLenCP: { $ifNull: ["$adminNotes", ""] } },
-                          0,
-                        ],
-                      },
-                      { $concat: ["$adminNotes", " | "] },
-                      "",
-                    ],
-                  },
-                  note,
-                ],
-              },
-            },
-          },
-        ]);
-      }
+    // Existing unpaid legacy rows may have no stockDeducted field. Only start
+    // an unclaimed sale. Never overwrite a restoration or a journal owner.
+    if (!justPaid && !localReturnScope()) {
+      await Order.updateOne({_id:orderId,paymentStatus:"paid",status:{$ne:"cancelled"},
+        stockDeducted:{$ne:true},stockRestored:{$ne:true},stockWork:{$exists:false},
+        stockRecoveryId:{$exists:false},...noOpenFailure},
+        {$set:{stockWork:stockPlan(order,"sale")}},durable);
     }
-    order = await Order.findById(orderId).read("primary");
-    if (
-      !order ||
-      order.paymentStatus !== "paid" ||
-      (!stockClaim && !order.stockDeducted && order.status !== "cancelled")
-    )
-      throw httpError("Stock confirmation needs a retry.", 503);
-
-    // Zoho Inventory: fire-and-forget, never throws; does nothing when push is off.
-    if (stockClaim) {
-      pushOrderToZoho(orderId).catch(() => {});
+    const result=await finishSale(orderId,(item,index)=>isSetLine(item)?shortLineId(item):shortPieceId(item,index));
+    order=await Order.findById(orderId).read("primary");
+    if (!order?.stockDeducted || order.paymentStatus!=="paid")
+      throw httpError("Stock confirmation needs a retry.",503);
+    if (result) {
+      settledSale=true;
+      await saleAlerts(result.moves);
+      pushOrderToZoho(orderId).catch(()=>{});
     }
-  } else {
-    order = await Order.findById(orderId);
+  }
+  if (order.status!=="cancelled" && order.stockDeducted && order.tax?.treatment && !order.taxInvoiceNumber) {
+    await assignInvoice();
+    order=await Order.findById(orderId).read("primary");
   }
 
+  if (!journalSale && order.stockDeducted && order.status!=="cancelled") {
+    if (order.tax?.treatment && !order.taxInvoiceNumber)
+      throw httpError("Invoice confirmation needs a retry.",503);
+  }
   // Approval alone never authorizes fulfillment. Only settled, clean sales advance.
   const advanced=await Order.findOneAndUpdate({_id:orderId,status:"pending",paymentStatus:"paid",
     "review.revision":{$gt:0}, "review.amount":order.totalAmount, confirmedAt:{$type:"date"},
@@ -1584,6 +1460,10 @@ export const markOrderPaid = async (
   if (advanced) {
     order=advanced;
     await reviewNotice(order,"paid","Payment received. Your order is confirmed.");
+  }
+  if (!journalSale && order.stockDeducted && (settledSale || !justPaid)) {
+    await Order.updateOne({_id:orderId,"stockWork.kind":"sale","stockWork.done":true,
+      paymentStatus:"paid",stockDeducted:true},{$unset:{stockWork:1}},durable);
   }
   // Repeat call for an already-processed payment: nothing more to do.
   if ((!settledSale && (!justPaid || journalSale)) || order.status === "cancelled") return order.toObject();
@@ -2386,7 +2266,7 @@ export function customerOrderError(error, fallback) {
 }
 
 export const getUserOrders = async (userId) => {
-  return Order.find({ userId }).select("-paymentSessionId -adminNotes +cancellation +review").sort({ createdAt: -1 }).lean();
+  return Order.find({ userId, "stockWork.kind":{$ne:"fresh"} }).select("-paymentSessionId -adminNotes +cancellation +review").sort({ createdAt: -1 }).lean();
 };
 
 export const getOrderById = async (id, viewer) => {
@@ -2396,7 +2276,7 @@ export const getOrderById = async (id, viewer) => {
     if (!viewer.id) throw httpError("Order not found", 404);
     filter.userId = viewer.id;
   }
-  const order = await Order.findOne(filter).select("+setReservation +cancellation +review").lean();
+  const order = await Order.findOne({...filter,"stockWork.kind":{$ne:"fresh"}}).select("+setReservation +cancellation +review").lean();
   if (order?.review && viewer?.role==="staff") order.review=publicReview(order);
   if (order?.review && viewer?.role==="admin") {
     const {history}=order.review;
@@ -2468,7 +2348,7 @@ export const getAllOrdersAdmin = async ({
   search,
   payment,
 }) => {
-  const query = {};
+  const query = {"stockWork.kind":{$ne:"fresh"}};
 
   if (status === "requests") query["cancellation.state"] = "requested";
   else if (status && status !== "all") query.status = status;
@@ -2519,69 +2399,145 @@ const STATUS_TRANSITIONS = {
   cancelled: [],
 };
 
-// Side effects of cancelling: put stock back (once) and flag refunds.
-const applyCancellationEffects = async (order) => {
-  const notes = [];
-  // An unpaid order that still holds sets gives them back.
-  await releaseReservation(order._id, "Order cancelled").catch(() => {});
-  if (order.stockDeducted) {
-    const claim = await Order.findOneAndUpdate(
-      { _id: order._id, stockRestored: { $ne: true } },
-      { $set: { stockRestored: true } },
-    );
-    if (claim) {
-      for (const [index, item] of order.items.entries()) {
-        if (!item.product || order.stockShortLines?.includes(shortPieceId(item, index))) continue;
-        if (item.setId && item.colour) {
-          // Never put back sets that were never taken (shortfall at payment time).
-          if ((order.stockShortLines || []).includes(shortLineId(item)))
-            continue;
-          await restoreSetLine(item, {
-            note: `Order ${order.orderNumber} cancelled`,
-            actor: "admin",
-          });
-          continue;
-        }
-        const updated = await Product.findOneAndUpdate(
-          pieceFilter(item, true),
-          { $inc: { stock: item.pieces, stockVersion: 1 } },
-          { new: true, projection: "name sku stock" },
-        );
-        if (updated) {
-          await logMovement({
-            product: updated,
-            type: "order_cancel",
-            before: updated.stock - item.pieces,
-            after: updated.stock,
-            note: `Order ${order.orderNumber} cancelled`,
-            actor: "admin",
-          });
-        }
-      }
-      notes.push("Stock restored.");
-    }
+// The ordinary worker reuses the stockReceipt and StockMovement protocol.
+const durable = { writeConcern: { w:"majority", j:true } };
+const oid = () => new mongoose.Types.ObjectId();
+function restorationPlan(order, type, actor, reason) {
+  const lines = [];
+  for (const [index,item] of order.items.entries()) {
+    if (type === "order_release" && !isSetLine(item)) continue;
+    if (type === "order_cancel" && order.stockShortLines?.includes(
+      isSetLine(item) ? shortLineId(item) : shortPieceId(item,index))) continue;
+    lines.push({ index, movementId:oid() });
   }
-  if (order.paymentStatus === "paid") {
-    notes.push(
-      "REFUND REQUIRED: order was cancelled after payment — refund in Cashfree dashboard.",
-    );
-    await Order.updateOne(
-      { _id: order._id },
-      { $set: { refundRequired: true } },
-    );
-  }
-  if (order.zohoPushed) {
-    notes.push(
-      "Zoho adjustment was already pushed — reverse it manually in Zoho.",
-    );
-  }
-  if (notes.length) {
-    await Order.updateOne(
-      { _id: order._id },
-      { $set: { paymentIssue: notes.join(" ").slice(0, 400) } },
-    );
-  }
+  return { id:oid(), type, actor, reason, lines, cursor:0, at:new Date() };
+}
+
+const checkRestore = value => {
+  if (!value) throw httpError("Inventory recovery pending.",503);
 };
+async function applyRestoreLine(row, job, line, session) {
+  const options = session ? {session} : durable;
+  const item = row.items[line.index], sets = isSetLine(item);
+  const amount = sets ? item.sets : item.pieces;
+  checkRestore(item.product && Number.isSafeInteger(amount) && amount > 0);
+  const unit = sets ? "sets" : "pieces";
+  // Read the product version BEFORE rechecking the intent. An old worker
+  // cannot cross a completed receipt and apply the same credit again.
+  const p = await Product.findById(item.product).select("name sku stock setConfigs +stockReceipt +stockVersion")
+    .session(session).read("primary").lean();
+  checkRestore(p);
+  const owns = {_id:row._id,"restoreJob.id":job.id,"restoreJob.cursor":job.cursor};
+  if (!await Order.exists(owns).session(session)) return;
+  const prior = await StockMovement.findById(line.movementId).session(session).lean();
+  let receipt = p.stockReceipt;
+  if (!prior && !receipt) {
+    const before = sets ? p.setConfigs?.find(s=>s.setId===item.setId)?.colours
+      ?.find(c=>c.colour===item.colour)?.availableSets : p.stock;
+    checkRestore(Number.isSafeInteger(before) && before>=0 && Number.isSafeInteger(before+amount));
+    const guard = {stockVersion:p.stockVersion ?? {$exists:false}};
+    receipt = {recoveryId:job.id,movementId:line.movementId,version:(p.stockVersion??0)+1,
+      type:job.type,unit,before,after:before+amount,appliedAt:new Date()};
+    const written = sets
+      ? await changeOrderSets(item,1,{guard,receipt,options})
+      : await Product.findOneAndUpdate({...pieceFilter(item,true),...guard,stock:before},
+          {$inc:{stock:amount,stockVersion:1},$set:{stockReceipt:receipt}},options);
+    checkRestore(written);
+  }
+  if (prior) checkRestore(String(prior.product)===String(item.product) && prior.unit===unit &&
+    prior.type===job.type && prior.change===amount);
+  if (!prior || String(receipt?.movementId)===String(line.movementId)) {
+    checkRestore(receipt && String(receipt.recoveryId)===String(job.id) &&
+      String(receipt.movementId)===String(line.movementId) && receipt.unit===unit &&
+      receipt.type===job.type && receipt.after-receipt.before===amount &&
+      (!p.stockReceipt || p.stockVersion===receipt.version));
+    await StockMovement.updateOne({_id:line.movementId},{$setOnInsert:{
+      product:p._id,sku:p.sku,productName:p.name,type:job.type,unit,actor:job.actor,
+      setId:item.setId||"",colour:item.colour||"",before:receipt.before,after:receipt.after,
+      change:amount,
+      // Combined Importer validates the precise movement reference on every line.
+      note:job.type==="order_release" ? `${job.reason} (${row.orderNumber})` : job.reason.slice(0,300),
+    }},{...options,upsert:true});
+    await Product.updateOne({_id:p._id,stockVersion:receipt.version,
+      "stockReceipt.movementId":line.movementId,"stockReceipt.recoveryId":job.id},
+      {$unset:{stockReceipt:1}},options);
+    checkRestore(!await Product.exists({_id:p._id,"stockReceipt.movementId":line.movementId}).session(session));
+  }
+  await Order.updateOne(owns,{$inc:{"restoreJob.cursor":1}},options);
+}
+
+export async function finishRestoration(id) {
+  const run = async session => {
+    while (true) {
+      const row = await Order.findById(id).select("+restoreJob").session(session).read("primary").lean();
+      const job = row?.restoreJob;
+      if (!job) return;
+      const cancel = job.type==="order_cancel";
+      checkRestore(cancel ? row.status==="cancelled" && row.stockDeducted && !row.stockRestored :
+        job.type==="order_release" && row.setStockReserved && !row.stockDeducted && row.paymentStatus!=="paid");
+      if (job.cursor === job.lines.length) {
+        await Order.updateOne({_id:id,"restoreJob.id":job.id,"restoreJob.cursor":job.cursor},
+          {$unset:{restoreJob:1,setReservedUntil:1},
+           // A paid sale retains its original debit type for movement reconciliation.
+           $set:cancel ? {stockRestored:true} : {setStockReserved:false}},session?{session}:durable);
+        return;
+      }
+      await applyRestoreLine(row,job,job.lines[job.cursor],session);
+    }
+  };
+  const topology = Order.db.getClient().topology?.description?.type;
+  if (["ReplicaSetWithPrimary","Sharded"].includes(topology))
+    return Order.db.transaction(run,{...durable,readPreference:"primary",readConcern:{level:"snapshot"}});
+  return run(null);
+}
+
+function cancellationChanges(order, actor, decision) {
+  const who = auditIdentity(actor) || "system";
+  const paid = order.paymentStatus==="paid";
+  const notes = [];
+  if (paid) notes.push("REFUND REQUIRED: order was cancelled after payment — refund in Cashfree dashboard.");
+  if (order.zohoPushed) notes.push("Zoho adjustment was already pushed — reverse it manually in Zoho.");
+  const prior = order.paymentIssue || "";
+  const restore = !localReturnScope() && (order.stockDeducted && !order.stockRestored
+    ? "order_cancel" : !paid && order.setStockReserved ? "order_release" : null);
+  return {
+    set:{...(restore ? {restoreJob:restorationPlan(order,restore,who,restore==="order_release" ? "Order cancelled" : "Order "+order.orderNumber+" cancelled")} : {}),
+      ...(notes.length ? {paymentIssue:[prior,...notes].filter(Boolean).join(" ").slice(0,400)} : {})},
+    history:{at:new Date(),actor:who,reason:decision?.decisionReason || "Order cancelled",prior,notes},
+  };
+}
+
+async function flushStatus(id) {
+  const row = await Order.findById(id).select("+statusOutbox").lean();
+  for (const event of row?.statusOutbox || []) {
+    try { await Notification.create(event); }
+    catch (err) {
+      if (err.code!==11000 || !await Notification.exists({_id:event._id,relatedOrderId:row._id})) throw err;
+    }
+    await Order.updateOne({_id:id},{$pull:{statusOutbox:{_id:event._id}}},durable);
+  }
+}
+export async function retryOrderEffects() {
+  const unfinished=await Order.find({"stockWork.until":{$lte:new Date()}})
+    .select("_id +stockWork").sort({updatedAt:1}).limit(100).lean();
+  for(const pending of unfinished) {
+    try {
+      const work=pending.stockWork;
+      if(work.kind==="sale") await markOrderPaid(pending._id);
+      else {
+        const draft=await unwindHold(pending._id,work.id,true);
+        if (draft?.stockWork.kind==="fresh" && draft.shipping?.quoteId)
+          await releaseUnusedQuote(draft.shipping.quoteId,draft.userId,draft._id);
+      }
+    } catch { console.error("[orders] stock operation deferred"); }
+  }
+  const rows = await Order.find({$or:[{restoreJob:{$exists:true}},{"statusOutbox.0":{$exists:true}}]})
+    .sort({updatedAt:1}).select("_id").limit(100).lean();
+  for (const row of rows) {
+    await finishRestoration(row._id).catch(()=>console.error("[orders] inventory recovery deferred"));
+    await flushStatus(row._id).catch(()=>console.error("[orders] notification retry deferred"));
+  }
+}
 
 // Local recovery only. Persist refund intent with cancellation. A pending
 // key belongs to this order, even if the worker that claimed it is gone.
@@ -2711,7 +2667,7 @@ const reviewGuard = decision => decision
 export async function reviewCancellation(id, actor, { action, reason, stage, requestTime } = {}) {
   if (!mongoose.isObjectIdOrHexString(id)) throw httpError("Order not found.", 404);
   const own = action === "request";
-  if (!actor?.id || actor.role !== (own ? "customer" : "admin"))
+  if (!auditIdentity(actor) || actor.role !== (own ? "customer" : "admin"))
     throw httpError("Access denied.", 403);
   if (!["request","support","approve","reject"].includes(action) ||
       typeof reason !== "string" || !reason.trim() || reason.length > 500 ||
@@ -2735,9 +2691,9 @@ export async function reviewCancellation(id, actor, { action, reason, stage, req
   const decision = asking ? {
     ...(repeat ? {history:[...history, last]} : {}),
     state:"requested", via:own ? "customer" : "support", stage:row.status,
-    requestedAt:new Date(Math.max(Date.now(), Number(last.requestedAt || 0) + 1)), requestedBy:String(actor.id), reason:reason.trim(),
+    requestedAt:new Date(Math.max(Date.now(), Number(last.requestedAt || 0) + 1)), requestedBy:auditIdentity(actor), reason:reason.trim(),
   } : { ...row.cancellation, state:action === "approve" ? "approved" : "rejected",
-    decidedAt:new Date(), decidedBy:String(actor.id), decisionReason:reason.trim() };
+    decidedAt:new Date(), decidedBy:auditIdentity(actor), decisionReason:reason.trim() };
   const dispatched = ["shipped","delivered"].includes(row.status);
   if (action === "approve" && !dispatched && row.status !== "cancelled") {
     await updateOrderStatus(id, {status:"cancelled"}, actor, { decision, row });
@@ -2810,8 +2766,17 @@ export const updateOrderStatus = async (
   if (status && status !== order.status && localReturnScope() &&
       order.paymentStatus === "paid" && !order.stockDeducted)
     throw httpError("Stock confirmation is pending. Please retry.", 503);
+  if (status==="cancelled" && order.status==="cancelled" && !localReturnScope())
+    await finishRestoration(order._id);
+  // A new payment exception or stock recovery can arrive after confirmation.
+  // Recheck inside the write, including tracking-only edits before dispatch.
+  const cleared = {
+    paymentStatus: "paid", stockDeducted: true,
+    stockRestored: { $ne: true }, "stockShortLines.0": { $exists: false },
+    refundRequired: { $ne: true }, paymentIssue: { $in: ["", null] },
+  };
   const confirming = status === "confirmed";
-  if (confirming && (actor?.role !== "admin" || !(actor.id || actor.email)))
+  if (confirming && (actor?.role !== "admin" || !auditIdentity(actor)))
     throw httpError("Only an administrator can confirm a paid order.", 403);
   if (confirming && order.status !== "pending")
     throw httpError("This order is no longer awaiting confirmation.", 409);
@@ -2838,6 +2803,14 @@ export const updateOrderStatus = async (
     // Conditional on the previous status so two admins can't both apply a move.
     const release = status === "cancelled" && order.paymentStatus !== "paid" &&
       order.setStockReserved && localReturnScope();
+    const changes = status==="cancelled" ? cancellationChanges(order,actor,decision) : null;
+    const push = {
+      ...(changes ? {issueHistory:changes.history} : {}),
+      ...(order.userId && !decision ? {statusOutbox:{_id:oid(),recipientId:order.userId,
+        type:"order_status",title:confirming?"Order confirmed":"Order Status Updated",
+        message:"Your order "+order.orderNumber+' is now "'+status+'".',relatedOrderId:order._id,
+        link:"/my-orders/"+order._id}} : {}),
+    };
     let moved;
     if (paidCancel) {
       if (await cancelPaidStock(order, false, decision)) moved = await Order.findById(order._id).read("primary");
@@ -2846,7 +2819,8 @@ export const updateOrderStatus = async (
         moved = await Order.findById(order._id).read("primary");
     } else {
       moved = await Order.findOneAndUpdate(
-        { _id: id, status: order.status, ...noOpenFailure, ...reviewGuard(decision),
+        { _id: id, status: order.status, updatedAt:order.updatedAt, stockWork:{$exists:false}, ...noOpenFailure, ...reviewGuard(decision),
+          ...(status !== "cancelled" ? cleared : {}),
           ...(confirming ? {
             paymentStatus: "paid", paidAt: { $type: "date" }, stockDeducted: true,
             stockRestored: false, stockShortLines: { $size: 0 }, refundRequired: { $ne: true },
@@ -2864,9 +2838,9 @@ export const updateOrderStatus = async (
             paymentStatus: order.paymentStatus, setStockReserved: order.setStockReserved,
             stockDeducted: order.stockDeducted, updatedAt: order.updatedAt,
           } : {}) },
-        { $set: confirming ? {
-          status, confirmedAt: new Date(), confirmedBy: String(actor.id || actor.email),
-        } : { status, ...(decision ? { cancellation:decision } : {}),
+        { ...(Object.keys(push).length ? {$push:push} : {}), $set: confirming ? {
+          status, confirmedAt: new Date(), confirmedBy: auditIdentity(actor),
+        } : { status, ...changes?.set, ...(decision ? { cancellation:decision } : {}),
           ...(status === "cancelled" && order.paymentStatus === "paid" ? {refundRequired:true} : {}) } },
         { new: true, writeConcern: { w: "majority", j: true } },
       );
@@ -2876,16 +2850,9 @@ export const updateOrderStatus = async (
         "Order was changed by someone else. Refresh and try again.",
         409,
       );
-    if (status === "cancelled" && !paidCancel) await applyCancellationEffects(moved);
+    if (changes?.set.restoreJob) await finishRestoration(id);
     if (moved.userId && !decision) {
-      await Notification.create({
-        recipientId: moved.userId,
-        type: "order_status",
-        title: confirming ? "Order confirmed" : "Order Status Updated",
-        message: `Your order ${moved.orderNumber} is now "${status}".`,
-        relatedOrderId: moved._id,
-        link: `/my-orders/${moved._id}`,
-      });
+      await flushStatus(id).catch(()=>console.error("[orders] notification queued for retry"));
       if (await Order.exists({_id:id,"review.checkoutId":{$exists:true}}))
         await sendOrderConfirmationEmail(moved,"customer",{key:"state-"+id+"-"+status,title:"Order "+status+"."}).catch(()=>{});
     }
@@ -2897,7 +2864,11 @@ export const updateOrderStatus = async (
   if (adminNotes !== undefined) set.adminNotes = adminNotes;
   if (Object.keys(set).length)
     {
-      const updated = await Order.updateOne({ _id:id, status:status || order.status, ...reviewGuard() }, { $set:set });
+      const tracking = awbNumber?.trim() || courierPartner?.trim();
+      const current = status || order.status;
+      const updated = await Order.updateOne({ _id:id, status:current, ...reviewGuard(),
+        ...(tracking && ["confirmed","processing","shipped"].includes(current)
+          ? { ...noOpenFailure, ...cleared } : {}) }, { $set:set });
       if (!updated.matchedCount) throw httpError("Order changed. Refresh before updating tracking.",409);
     }
 

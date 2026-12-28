@@ -573,7 +573,7 @@ export default function TermsPage() {
                   <p className="font-sans text-[13px] text-brand-mud leading-relaxed">
                     Please read these Terms and Conditions carefully. They
                     constitute a legally binding agreement between you (the
-                    "Buyer") and SANWARIYAS for any wholesale, export, or custom
+                    &quot;Buyer&quot;) and SANWARIYAS for any wholesale, export, or custom
                     manufacturing engagement.
                   </p>
                 </div>

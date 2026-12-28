@@ -892,7 +892,7 @@ for (const replica of [false, true]) {
       assert.deepEqual([(await f.product()).stock, (await f.product(f.b)).stock], [16, 7]);
       assert.match(o.paymentIssue, /Stock review/);
       await assert.rejects(orders.updateOrderStatus(o._id, { status: "confirmed" },
-        { role: "admin", email: "admin@example.test" }), { statusCode: 409 });
+        { role: "admin", id: String(id()), email: "admin@example.test" }), { statusCode: 409 });
       await cancelPaid(f);
       await cancelPaid(f);
       assert.equal((await f.read()).stockRestored, true);
@@ -1428,12 +1428,12 @@ for (const replica of [false, true]) {
 
     it("product editor - tracked changes are private, attributed and retry safe", async () => {
       const admin = await import("../controllers/productController.js");
-      const actor = "staff@example.invalid";
+      const actor = String(id());
       async function request(body, key) {
         const res = { code: 200, status(n) { this.code = n; return this; },
           json(value) { this.value = value; } };
         const run = key ? admin.updateProduct : admin.createProduct;
-        await run({ body, authUser: { email: actor }, params: { id: key } }, res);
+        await run({ body, authUser: { role:"admin", id:actor, email: "staff@example.invalid" }, params: { id: key } }, res);
         assert.equal(res.code, key ? 200 : 201, res.value.message);
         const p = res.value.product;
         assert.equal(Object.hasOwn(p, "stockVersion"), false);

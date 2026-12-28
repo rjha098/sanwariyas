@@ -1,4 +1,5 @@
 // FILE: server/services/auditService.js
+import { auditIdentity } from "../utils/authUtils.js";
 import AuditLog from "../models/AuditLog.js";
 
 const SENSITIVE =
@@ -32,7 +33,7 @@ export const sanitizeForAudit = (value, depth = 0) => {
 };
 
 export const actorFrom = (req) => ({
-  actor: String(req?.authUser?.email || req?.authUser?.id || "admin"),
+  actor: auditIdentity(req?.authUser) || "system",
   actorRole: String(req?.authUser?.role || "admin"),
 });
 

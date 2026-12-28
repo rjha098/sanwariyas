@@ -1,3 +1,4 @@
+import { retirePages, retirePreviews } from "../services/mediaStorage.js";
 // FILE: server/controllers/lookbookCatalogueController.js
 import { materializeLookbookSource } from "../services/lookbookPdfService.js";
 
@@ -22,7 +23,6 @@ import {
   inspectPdf,
   isCatalogueBusy,
   isObjectId,
-  removeCatalogueAssets,
 } from "../services/lookbookPdfService.js";
 import os from "node:os";
 import { removePrintedPrice } from "../utils/pageLabel.js";
@@ -640,8 +640,10 @@ export const retryCatalogue = async (req, res) => {
     if (isCatalogueBusy(id)) {
       return fail(res, 409, "This catalogue is already being processed.");
     }
+    if (await LookbookCatalogue.exists({_id:id,status:"failed",storageProvider:{$ne:"r2"}}))
+      return fail(res,409,"Migrate the legacy catalogue to private R2 before retrying.");
     const claimed = await LookbookCatalogue.findOneAndUpdate(
-      { _id: id, status: "failed" },
+      { _id: id, status: "failed", storageProvider:"r2" },
       {
         $set: { status: "processing", stage: "Queued", error: "" },
       },
@@ -786,12 +788,11 @@ export const deleteCatalogue = async (req, res) => {
       _id: c._id,
     });
 
-    const cleanupTasks = [
-      retryStorageCleanup(() => removeCatalogueAssets(c._id)),
-    ];
+    // Historical local directories may contain shared files. Inventory them offline.
+    const cleanupTasks = [];
 
     if (publicKeys.length) {
-      cleanupTasks.push(retryStorageCleanup(() => deleteR2Keys(publicKeys)));
+      cleanupTasks.push(retryStorageCleanup(() => retirePages(publicKeys)));
     }
 
     if (c.storageProvider === "r2" && c.pdfObjectKey) {
@@ -814,7 +815,7 @@ export const deleteCatalogue = async (req, res) => {
     if (privateKeys.length) {
       cleanupTasks.push(
         retryStorageCleanup(() =>
-          deleteR2Keys([...new Set(privateKeys)], { privateObject: true }),
+          retirePreviews(c._id,privateKeys),
         ),
       );
     }

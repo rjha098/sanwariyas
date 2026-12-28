@@ -236,15 +236,15 @@ export default function AboutInteractive() {
             className={`${cormorant.className} italic text-lg md:text-xl text-brand-mud max-w-3xl mx-auto leading-relaxed font-medium space-y-6 text-center`}
           >
             <p>
-              Retailers don't reorder because a brand asks nicely. They reorder
+              Retailers don&apos;t reorder because a brand asks nicely. They reorder
               because the last shipment matched the first one, and the one
-              before that. That's the quiet discipline Sanwariyas was built on.
-              Fair pricing that didn't shift with demand, and deliveries that
+              before that. That&apos;s the quiet discipline Sanwariyas was built on.
+              Fair pricing that didn&apos;t shift with demand, and deliveries that
               came when promised, not when convenient.
             </p>
             <p>
               It means having accountability—a willingness to actually listen
-              when a wholesaler said a design wasn't moving, or a fit needed
+              when a wholesaler said a design wasn&apos;t moving, or a fit needed
               adjusting, and to act on it, not just note it down.
             </p>
 
@@ -260,9 +260,9 @@ export default function AboutInteractive() {
                   ✦
                 </span>
                 <p className="font-sans text-[15px] md:text-[17px] font-bold text-brand-rust leading-relaxed text-center">
-                  "None of this makes headlines. But it's the reason a small
+                  &quot;None of this makes headlines. But it&apos;s the reason a small
                   workshop kept getting called back, long after the first order
-                  was filled, building a foundation of long-term trust."
+                  was filled, building a foundation of long-term trust.&quot;
                 </p>
               </div>
             </div>

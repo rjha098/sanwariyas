@@ -40,9 +40,9 @@ export const syncStockFromZoho = async ({
     throw error;
   }
   syncRunning = true;
-  const run = await ZohoSyncRun.create({ trigger, actor });
-
+  let run;
   try {
+    run = await ZohoSyncRun.create({ trigger, actor });
     const cfg = zohoConfig();
 
     // Step 0 — pehle wo orders dobara Zoho me bhejo jo pichhli baar fail hue the,
@@ -54,6 +54,27 @@ export const syncStockFromZoho = async ({
       sku: { $exists: true, $nin: [null, ""] },
     }).select("sku name stock zohoItemId +stockVersion +stockReceipt").lean();
 
+    // Keep both snapshots: a push can finish while Zoho prepares a stale listing.
+    const pendingPushProducts = new Set();
+    const since = new Date(Date.now() - 15 * 60 * 1000);
+    async function collectPending() {
+      if (!cfg.stockMaster) return;
+      const conditions = [
+        { zohoNeedsReview: true },
+        { zohoPushLockedAt: { $ne: null } },
+        { zohoPushError: { $nin: ["", null] } },
+      ];
+      if (cfg.pushOrders) conditions.push({ paidAt: { $gt: since } });
+      const pending = Order.find({
+        paymentStatus: "paid", status: { $ne: "cancelled" },
+        zohoPushed: { $ne: true }, $or: conditions,
+      }).select("items.product").read("primary").lean().cursor();
+      for await (const order of pending)
+        for (const line of order.items || [])
+          if (line.product) pendingPushProducts.add(String(line.product));
+    }
+    await collectPending();
+
     // Step 1 — Zoho ke saare items (SKU -> item).
     const zohoItems = await listAllItems();
     const bySku = new Map();
@@ -61,34 +82,15 @@ export const syncStockFromZoho = async ({
       const sku = String(item.sku || "")
         .trim()
         .toUpperCase();
-      if (sku && !bySku.has(sku)) bySku.set(sku, item);
+      if (sku && bySku.has(sku)) throw new Error("Duplicate SKU in Zoho. Resolve it before syncing.");
+      if (sku) bySku.set(sku, item);
     }
 
     // Step 2 — website ke products jinke paas SKU hai.
     const totalProducts = await Product.estimatedDocumentCount();
 
-    // Products with paid orders still waiting to be pushed to Zoho: do not
-    // overwrite their stock from Zoho yet (Zoho has not seen the sale).
-    const pendingPushProducts = new Set();
+    await collectPending();
     let skippedPendingPush = 0;
-    if (cfg.stockMaster && cfg.pushOrders) {
-      const since = new Date(Date.now() - 15 * 60 * 1000);
-      const pending = await Order.find({
-        paymentStatus: "paid",
-        status: { $ne: "cancelled" },
-        zohoPushed: { $ne: true },
-        zohoNeedsReview: { $ne: true },
-        $or: [
-          { zohoPushError: { $nin: ["", null] } },
-          { paidAt: { $gt: since } },
-        ],
-      })
-        .select("items.product")
-        .lean();
-      for (const o of pending)
-        for (const it of o.items || [])
-          if (it.product) pendingPushProducts.add(String(it.product));
-    }
 
     const bulkOps = [];
     const movements = [];
@@ -180,6 +182,7 @@ export const syncStockFromZoho = async ({
     await run.save();
     return { runId: run._id, ...summary };
   } catch (error) {
+    if (!run) throw error;
     run.status = "failed";
     run.error = error.message;
     run.finishedAt = new Date();
@@ -191,94 +194,99 @@ export const syncStockFromZoho = async ({
 };
 
 // ── Website -> Zoho ─────────────────────────────────────────────────────────
-// Called (fire-and-forget) right after a PAID order deducted website stock.
-// Never throws: a Zoho problem must never break a customer's order.
+// Never replay a stale claim automatically. The adjustment might have arrived
+// even when no response or database acknowledgement survived.
+const durable = { writeConcern: { w: "majority", j: true } };
+const eligible = {
+  paymentStatus: "paid", stockDeducted: true, stockRestored: { $ne: true },
+  status: { $ne: "cancelled" }, zohoPushed: { $ne: true }, zohoNeedsReview: { $ne: true },
+};
+async function quarantineStale(filter = {}) {
+  await Order.updateMany({
+    ...filter, zohoPushed: { $ne: true },
+    zohoPushLockedAt: { $type: "date", $lt: new Date(Date.now() - PUSH_LOCK_MS) },
+  }, { $set: {
+    zohoNeedsReview: true, zohoPushLockedAt: null,
+    zohoPushError: "NEEDS REVIEW: interrupted Zoho push. Check the order reference before retrying.",
+  } }, durable);
+}
+
 export const pushOrderToZoho = async (orderId) => {
   try {
     const cfg = zohoConfig();
     if (!isZohoActive() || !cfg.pushOrders) return { skipped: true };
-
-    // Lock: sirf ek caller order ko push kare (webhook + verify dono aa sakte hain).
+    const lockedAt = new Date();
     const order = await Order.findOneAndUpdate(
-      {
-        _id: orderId,
-        zohoPushed: { $ne: true },
-        zohoNeedsReview: { $ne: true },
-        status: { $ne: "cancelled" },
-        $or: [
-          { zohoPushLockedAt: null },
-          { zohoPushLockedAt: { $lt: new Date(Date.now() - PUSH_LOCK_MS) } },
-        ],
-      },
-      { $set: { zohoPushLockedAt: new Date() } },
-      { new: true },
+      { _id: orderId, ...eligible, zohoPushLockedAt: null },
+      { $set: { zohoPushLockedAt: lockedAt } },
+      { returnDocument: "after", ...durable },
     );
-    if (!order) return { skipped: true };
-
+    if (!order) {
+      await quarantineStale({ _id: orderId });
+      return { skipped: true };
+    }
+    const claim = { _id: order._id, zohoPushLockedAt: lockedAt, zohoPushed: { $ne: true } };
+    let adjustmentId = "";
     try {
       const lines = [];
       for (const item of order.items || []) {
-        if (!item.product) continue;
+        if (!item.product) throw new Error("Missing order product. Check the Zoho link.");
         const product = await Product.findById(item.product).select(
           "sku stock zohoItemId",
         );
         // Untracked (stock = null) ya SKU-less product Zoho me nahi jata.
-        if (!product || !product.sku || typeof product.stock !== "number")
-          continue;
+        if (!product || (item.sku && item.sku !== product.sku))
+          throw new Error("Order product or SKU changed. Check the Zoho link.");
+        if (!product.sku || typeof product.stock !== "number") continue;
+        if (!Number.isSafeInteger(item.pieces) || item.pieces <= 0)
+          throw new Error("Invalid Zoho adjustment quantity.");
 
         let itemId = product.zohoItemId;
         if (!itemId) {
           itemId = await findItemIdBySku(product.sku);
-          if (itemId)
-            await Product.updateOne(
-              { _id: product._id },
-              { $set: { zohoItemId: itemId } },
-            );
+          if (!itemId) throw new Error("Missing Zoho SKU. Link it before retrying the order.");
+          const link = await Product.updateOne(
+            { _id: product._id, sku: product.sku, zohoItemId: { $in: [null, "", itemId] } },
+            { $set: { zohoItemId: itemId } },
+          );
+          if (link.matchedCount !== 1) throw new Error("Zoho product link changed. Retry the order.");
         }
-        if (!itemId) continue; // SKU Zoho me nahi mila -> skip (sync report me dikhega)
         lines.push({ itemId, quantity: -Math.abs(item.pieces) });
       }
 
-      let adjustmentId = "";
-      if (lines.length) {
-        adjustmentId = await createStockAdjustment({
-          lines,
-          reference: order.orderNumber || String(order._id),
-          reason: "Sales - Website order",
-          description: `SANWARIYAS website order ${order.orderNumber || order._id}`,
-        });
+      if (!lines.length) {
+        await Order.updateOne(claim, { $set: { zohoPushLockedAt:null, zohoPushError:"" } }, durable);
+        return { skipped:true };
       }
-      await Order.updateOne(
-        { _id: order._id },
-        {
-          $set: {
-            zohoPushed: true,
-            zohoAdjustmentId: adjustmentId,
-            zohoPushError: "",
-            zohoPushLockedAt: null,
-          },
-        },
+      if (Date.now() - lockedAt >= PUSH_LOCK_MS ||
+          !await Order.exists({ ...eligible, ...claim }).read("primary"))
+        throw new Error("Zoho sale claim changed before submission.");
+      adjustmentId = await createStockAdjustment({
+        lines,
+        reference: order.orderNumber || String(order._id),
+        reason: "Sales - Website order",
+        description: `SANWARIYAS website order ${order.orderNumber || order._id}`,
+      });
+      const saved = await Order.updateOne(
+        { ...eligible, ...claim },
+        { $set: {
+          zohoPushed: true, zohoAdjustmentId: adjustmentId,
+          zohoPushError: "", zohoPushLockedAt: null,
+        } }, durable,
       );
+      if (saved.matchedCount !== 1) throw new Error("Zoho sale changed before acknowledgement.");
       return { pushed: true, lines: lines.length, adjustmentId };
     } catch (error) {
-      // Error order par save hota hai -> retryFailedOrderPushes() agle sync me dobara try karega.
-
-      // Ambiguous failure (timeout/5xx): Zoho may already have applied it -> do NOT auto-retry.
-      await Order.updateOne(
-        { _id: order._id },
-        {
-          $set: {
-            zohoPushError: String(
-              error.ambiguous
-                ? `NEEDS REVIEW (Zoho may have applied it): ${error.message}`
-                : error.message,
-            ).slice(0, 300),
-            zohoPushLockedAt: null,
-            ...(error.ambiguous ? { zohoNeedsReview: true } : {}),
-          },
-        },
-      );
-
+      const review = Boolean(adjustmentId) || error.ambiguous;
+      // A lost local reply can follow an already committed success. Never undo it.
+      await Order.updateOne(claim, { $set: {
+        zohoPushError: String(review
+          ? "NEEDS REVIEW: check the Zoho adjustment before retrying."
+          : error.message).slice(0, 300),
+        zohoPushLockedAt: null,
+        ...(review ? { zohoNeedsReview: true } : {}),
+        ...(adjustmentId ? { zohoAdjustmentId: adjustmentId } : {}),
+      } }, durable);
       console.error(
         `Zoho push failed for order ${order.orderNumber || order._id}:`,
         error.message,
@@ -294,12 +302,10 @@ export const pushOrderToZoho = async (orderId) => {
 // Sirf wahi orders jinka push pehle FAIL hua tha (zohoPushError bhara hai).
 // Is wajah se Zoho enable hone se pehle ke purane orders kabhi push nahi hote.
 export const retryFailedOrderPushes = async () => {
+  if (!isZohoActive() || !zohoConfig().pushOrders) return 0;
+  await quarantineStale();
   const failed = await Order.find({
-    paymentStatus: "paid",
-    stockDeducted: true,
-    zohoPushed: { $ne: true },
-    zohoNeedsReview: { $ne: true },
-    status: { $ne: "cancelled" },
+    ...eligible, zohoPushLockedAt: null,
     zohoPushError: { $nin: ["", null] },
   })
     .select("_id")
@@ -324,6 +330,7 @@ export const getZohoStatus = async () => {
     paymentStatus: "paid",
     zohoPushed: { $ne: true },
     zohoPushError: { $nin: ["", null] },
+    stockDeducted: true, stockRestored: { $ne:true }, status: { $ne:"cancelled" },
     zohoNeedsReview: { $ne: true },
   });
   const needsReviewOrders = await Order.countDocuments({

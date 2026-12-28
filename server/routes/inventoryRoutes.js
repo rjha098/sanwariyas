@@ -37,7 +37,7 @@ router.get("/export", requireAdmin, downloadInventoryExport);
 router.get("/sets/imports", requireAdmin, listSetImports);
 router.post("/sets/import/preview", requireAdmin, (req, res, next) =>
   xlsxUpload(req, res, (error) =>
-    error ? res.status(400).json({ success: false, message: error.message }) : next(),
+    error ? res.status(400).json({ success: false, message: error.code==="LIMIT_FILE_SIZE"?"Excel workbook must be at most 5 MB.":error.message }) : next(),
   ),
   previewSetImport,
 );
@@ -54,7 +54,7 @@ router.get("/", requireAdmin, listInventory);
 router.get("/template", requireAdmin, stockTemplate);
 router.post("/bulk", requireAdmin, (req, res, next) =>
   stockCsvUpload(req, res, (error) =>
-    error ? res.status(400).json({ success: false, message: error.message }) : next(),
+    error ? res.status(400).json({ success: false, message: error.code==="LIMIT_FILE_SIZE"?"CSV must be at most 5 MB.":error.message }) : next(),
   ),
   bulkStockUpdate,
 );

@@ -94,19 +94,18 @@ export function ProductVariantProvider({ product: initial, children }) {
 export const useProductVariant = () => useContext(VariantContext);
 
 export function useQuantityCheck(token,product,toast) {
-  const [checking,setChecking]=useState(false);
+  const [inFlight, setInFlight] = useState(null);
   const pending=useRef(null);
   const selected=useProductVariant();
   const id=product?._id;
-  useEffect(()=>{
-    setChecking(false);
-    return ()=>{pending.current=null};
-  },[token,id,selected?.setId,selected?.colour]);
+  const checkScope = useMemo(() => ({ token, id, set: selected?.setId, colour: selected?.colour }),
+    [token, id, selected?.setId, selected?.colour]);
+  useEffect(() => () => { pending.current = null; }, [checkScope]);
   const check=async line=>{
     if(!token || !id || pending.current)return false;
     const key=Symbol();
     pending.current=key;
-    setChecking(true);
+    setInFlight(checkScope);
     try {
       const report=await syncCartLines(token,[{
         productId:id,price:product.price,bulkDiscountTiers:product.bulkDiscountTiers,...line
@@ -120,10 +119,10 @@ export function useQuantityCheck(token,product,toast) {
     } finally {
       if(pending.current===key){
         pending.current=null;
-        setChecking(false);
+        setInFlight(null);
       }
     }
     return false;
   };
-  return {checking,check};
+  return { checking: inFlight === checkScope, check };
 }

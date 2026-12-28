@@ -84,6 +84,9 @@ for (const replica of [false, true]) describe(replica ? "replica" : "standalone"
     await Promise.all([User, Otp, Order, Audit, Push, Wishlist, Inquiry, Quote, Notice, Link].map(m => m.createIndexes()));
     const app = express();
     app.use(express.json(), cookieParser());
+    app.use((await import("../middlewares/hide500Details.js")).hide500Details);
+    app.use("/inquiry",(await import("../routes/inquiryRoutes.js")).default);
+    app.get("/error/:orderId",(req,res)=>res.status(500).json({message:"private",error:"private"}));
     app.use(auth);
     app.post("/order-check", requireAuth, (_req, res) => res.json({ ok: true }));
     server = await new Promise(resolve => {
@@ -98,6 +101,60 @@ for (const replica of [false, true]) describe(replica ? "replica" : "standalone"
       if (server) await new Promise(resolve => server.close(resolve));
       if (db && mongoose.connection.db === db) await mongoose.disconnect();
     } finally { await mongo?.stop(); vi.unstubAllEnvs(); vi.restoreAllMocks(); }
+  });
+
+  it("M5 verifies email once, M6 accepts complete numbers and denies ambiguous or suffix matches",async()=>{
+    const service=await import("../services/authService.js");
+    const email=id()+"@example.test",password="Synthetic-test!24",number=phone();
+    await service.signupCustomer({name:"Test Buyer",email,password,phone:number});
+    const row=await User.findOne({email});
+    const link=mock.mail.mock.calls.at(-1)[0].html.match(/#verify=([a-f0-9]{64})/)[1];
+    expect(row.isVerified).toBe(false);
+    expect(row.verifyToken).not.toBe(link);
+    expect((await call("/login",null,{identifier:email,password})).data.token).toBeUndefined();
+    expect((await call("/verify-email",null,{token:link})).status).toBe(200);
+    expect((await call("/verify-email",null,{token:link})).status).toBe(400);
+    expect((await service.loginUser("+91 "+number.slice(2),password)).id).toBe(row.id);
+    await expect(service.loginUser(number.slice(-6),password)).rejects.toMatchObject({statusCode:401});
+    await seed("customer",{phone:number.slice(2)});
+    await expect(service.loginUser(number,password)).rejects.toMatchObject({statusCode:401});
+  });
+  it("M7 persists opaque admin codes and consumes them only once under contention",async()=>{
+    const {initiateAdminLogin,verifyAdminOtp}=await import("../services/authService.js");
+    const email=process.env.ADMIN_EMAIL,key=guardKey("admin-login",email);
+    await initiateAdminLogin(email);
+    const code=mail.get(email);
+    const row=await Otp.findOne({key});
+    expect(row.codeHash).toHaveLength(64);
+    expect(row.codeHash).not.toBe(code);
+    await expect(initiateAdminLogin(email)).rejects.toMatchObject({statusCode:429});
+    const results=await Promise.allSettled([verifyAdminOtp(email,code),verifyAdminOtp(email,code)]);
+    expect(results.filter(x=>x.status==="fulfilled")).toHaveLength(1);
+    expect((await Otp.findOne({key})).codeHash).toBeNull();
+    await expect(verifyAdminOtp(email,code)).rejects.toMatchObject({statusCode:400});
+    await Otp.updateOne({key},{$set:{lastSentAt:new Date(0)}});
+    await initiateAdminLogin(email);
+    await Otp.updateOne({key},{$set:{codeExpiry:new Date(0)}});
+    await expect(verifyAdminOtp(email,mail.get(email))).rejects.toMatchObject({statusCode:400});
+    await Otp.updateOne({key},{$set:{attempts:4}});
+    await expect(verifyAdminOtp(email,"000000")).rejects.toMatchObject({statusCode:429});
+  });
+  it("M8 limits multipart parsing and M9 excludes URLs, credentials and raw errors",async()=>{
+    const log=vi.spyOn(console,"error").mockImplementation(()=>{});
+    try{
+      const privateId=String(id());
+      const res=await call("/error/"+privateId+"?token=private");
+      expect(JSON.stringify(res.data)).not.toContain("private");
+      const report=log.mock.calls.at(-1)[0];
+      expect(report).not.toContain(privateId);
+      expect(report).not.toContain("private");
+      expect(JSON.parse(report)).toMatchObject({method:"GET",route:"/error/:orderId",operation:"response"});
+      for(let i=1;i<=9;i++){
+        const form=new FormData();form.append("invalid","test");
+        const reply=await fetch(base+"/inquiry",{method:"POST",body:form});
+        expect(reply.status).toBe(i===9?429:400);
+      }
+    } finally {log.mockRestore();}
   });
 
   it("rejects malformed, expired, unverified and unavailable Google credentials without leaking details", async () => {
@@ -118,6 +175,7 @@ for (const replica of [false, true]) describe(replica ? "replica" : "standalone"
     const a = await call("/google", null, credential);
     expect(a.data.user.id).toBe(u.id);
     expect(a.cookie).toMatch(/HttpOnly/i);
+    expect(a.cookie).toMatch(/Max-Age=604800(?:;|$)/i);
     const cookie = a.cookie.split(";")[0].split("=")[1];
     expect((await call("/session", { cookie })).data.user.id).toBe(u.id);
     const b = await call("/google", null, credential);

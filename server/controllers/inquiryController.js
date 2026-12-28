@@ -2,16 +2,11 @@
 import mongoose from "mongoose";
 import * as inquiryService from "../services/inquiryService.js";
 import User from "../models/User.js";
-import Inquiry from "../models/Inquiry.js";
 import { verifyLiveAccess } from "../utils/authUtils.js";
 import {
   requestInquiryClaim,
   confirmInquiryClaim,
 } from "../services/inquiryClaimService.js";
-import {
-  removeUploadedFiles,
-  toPublicPath,
-} from "../middlewares/inquiryUpload.js";
 import { sendInquiryWorkbook } from "../services/inquiryExportService.js";
 
 const isObjectId = (id) => typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
@@ -19,11 +14,16 @@ const rejectBadId = (res) =>
   res.status(400).json({ success: false, message: "Invalid inquiry id." });
 const MAX_REPLY_LENGTH = 5000;
 
-export const submitInquiry = async (req, res) => {
-  // Built ONLY from req.files (Multer) — req.body.sampleImages is never trusted.
-  const uploadedFiles = Array.isArray(req.files) ? req.files : [];
-  const sampleImages = uploadedFiles.map((file) => toPublicPath(file.filename));
+// Keep storage keys (including old public local paths) out of JSON.
+function present(row) {
+  const value = row?.toJSON ? row.toJSON() : row;
+  if (!Array.isArray(value?.sampleImages)) return value;
+  return { ...value, sampleImages: value.sampleImages.map((_,i) =>
+    `/api/inquiry/${value._id}/samples/${i}`) };
+}
 
+export const submitInquiry = async (req, res) => {
+  const uploadedFiles = Array.isArray(req.files) ? req.files : [];
   try {
     let userId = null;
 
@@ -49,26 +49,10 @@ export const submitInquiry = async (req, res) => {
     const inquiry = await inquiryService.createInquiry(
       req.body,
       userId,
-      sampleImages,
+      uploadedFiles,
     );
-    res.status(201).json({ success: true, inquiry });
+    res.status(201).json({ success: true, inquiry: present(inquiry) });
   } catch (error) {
-    // Inquiry was not saved -> don't leave the uploaded files orphaned on disk.
-    // createInquiry also sends a notification/email AFTER saving, so first make
-    // sure the inquiry really doesn't exist; if the check itself fails, keep the
-    // files (an orphan file is better than an inquiry pointing at a deleted one).
-    if (uploadedFiles.length > 0) {
-      let inquirySaved = true;
-      try {
-        inquirySaved = !!(await Inquiry.exists({
-          sampleImages: { $in: sampleImages },
-        }));
-      } catch (checkError) {
-        // keep files
-      }
-      if (!inquirySaved) await removeUploadedFiles(uploadedFiles);
-    }
-
     res
       .status(Number.isInteger(error.status) ? error.status : 500)
       .json({ success: false, message: error.message });
@@ -86,7 +70,7 @@ export const getInquiries = async (req, res) => {
       page,
       limit,
     });
-    res.json({ success: true, ...data });
+    res.json({ success: true, ...data, inquiries:data.inquiries.map(present) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -109,7 +93,7 @@ export const getMyInquiries = async (req, res) => {
       userId,
       { page: req.query?.page, limit: req.query?.limit },
     );
-    return res.json({ success: true, inquiries, pagination });
+    return res.json({ success: true, inquiries: inquiries.map(present), pagination });
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -125,7 +109,7 @@ export const updateStatus = async (req, res) => {
       req.params.id,
       req.body,
     );
-    res.json({ success: true, inquiry });
+    res.json({ success: true, inquiry: present(inquiry) });
   } catch (error) {
     res
       .status(error.statusCode || 500)
@@ -182,9 +166,9 @@ export const replyToInquiry = async (req, res) => {
       delete safe.contactLogs;
       delete safe.lastContactedAt;
       delete safe.nextFollowUpAt;
-      return res.json({ success: true, inquiry: safe });
+      return res.json({ success: true, inquiry: present(safe) });
     }
-    res.json({ success: true, inquiry });
+    res.json({ success: true, inquiry: present(inquiry) });
   } catch (error) {
     console.error("Reply Error:", error);
     res
@@ -220,7 +204,7 @@ export const markViewed = async (req, res) => {
 
     res.json({
       success: true,
-      inquiry,
+      inquiry: present(inquiry),
     });
   } catch (error) {
     res.status(error.statusCode || 500).json({
@@ -234,7 +218,7 @@ export const getSingleInquiry = async (req, res) => {
   if (!isObjectId(req.params.id)) return rejectBadId(res);
   try {
     const inquiry = await inquiryService.getInquiryById(req.params.id);
-    res.json({ success: true, inquiry });
+    res.json({ success: true, inquiry: present(inquiry) });
   } catch (error) {
     res
       .status(error.statusCode || 500)
@@ -279,7 +263,7 @@ export const addContactLog = async (req, res) => {
       req.body || {},
       author,
     );
-    res.status(201).json({ success: true, inquiry: result });
+    res.status(201).json({ success: true, inquiry: present(result) });
   } catch (error) {
     res
       .status(error.statusCode || 500)
@@ -295,7 +279,7 @@ export const deleteContactLog = async (req, res) => {
       req.params.id,
       req.params.logId,
     );
-    res.json({ success: true, inquiry: result });
+    res.json({ success: true, inquiry: present(result) });
   } catch (error) {
     res
       .status(error.statusCode || 500)

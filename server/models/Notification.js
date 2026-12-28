@@ -47,9 +47,8 @@ notificationSchema.index({ isGlobalAdmin: 1, isRead: 1, createdAt: -1 });
 notificationSchema.index({ relatedInquiryId: 1 });
 
 // Every NEW notification is also pushed to the phone / browser (Web Push).
-notificationSchema.pre("save", function (next) {
+notificationSchema.pre("save", function () {
   this.$locals.wasNew = this.isNew;
-  next();
 });
 notificationSchema.post("save", function (doc) {
   if (!doc.$locals?.wasNew) return;

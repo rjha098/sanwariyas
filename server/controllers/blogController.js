@@ -1,7 +1,13 @@
+import { keyFromPublicUrl, flagStorageReview } from "../services/r2Service.js";
 // FILE: server/controllers/blogController.js
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+import { storePhotos, retirePhotos } from "../services/mediaStorage.js";
+
+async function blogPhotos(req) {
+  const fields = [["image","featuredImage"],["bannerImage","bannerImage"]]
+    .filter(([name]) => req.files?.[name]?.length);
+  const urls = await storePhotos("blogs", fields.map(([name]) => req.files[name][0]));
+  return Object.fromEntries(fields.map(([,field],i) => [field,urls[i]]));
+}
 import Blog from "../models/Blog.js";
 import Category from "../models/Category.js";
 
@@ -45,8 +51,14 @@ const sanitizeBlogContent = (html = "") =>
     },
   });
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// Published, preview, editor and metadata-only update responses may contain
+// pre-sanitizer records. Do not write back during reads or add omitted bodies.
+function blogResponse(blog) {
+  if (!blog) return blog;
+  const data = blog.toObject ? blog.toObject() : blog;
+  if (!Object.hasOwn(data, "content")) return data;
+  return { ...data, content: sanitizeBlogContent(typeof data.content === "string" ? data.content : "") };
+}
 
 const generateBulletproofSlug = (text) => {
   return text
@@ -121,7 +133,7 @@ export const getBlogBySlug = async (req, res) => {
       });
     }
 
-    res.json({ success: true, data: blog });
+    res.json({ success: true, data: blogResponse(blog) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -166,7 +178,7 @@ export const getAdminBlogs = async (req, res) => {
       dbQuery = dbQuery.select("-content");
     }
 
-    const blogs = await dbQuery;
+    const blogs = (await dbQuery).map(blogResponse);
 
     res.json({
       success: true,
@@ -184,6 +196,7 @@ export const getAdminBlogs = async (req, res) => {
 };
 
 export const createBlog = async (req, res) => {
+  let fresh = {};
   try {
     const {
       title,
@@ -218,16 +231,6 @@ export const createBlog = async (req, res) => {
       finalSlug = `${finalSlug}-${Date.now().toString().slice(-5)}`;
     }
 
-    const featuredImage =
-      req.files && req.files["image"]
-        ? `/uploads/blogs/${req.files["image"][0].filename}`
-        : "";
-
-    const bannerImage =
-      req.files && req.files["bannerImage"]
-        ? `/uploads/blogs/${req.files["bannerImage"][0].filename}`
-        : "";
-
     const validStatuses = ["published", "draft"];
     const finalStatus = validStatuses.includes(status) ? status : "draft";
 
@@ -242,13 +245,15 @@ export const createBlog = async (req, res) => {
     }
 
 
+    const cleanContent = sanitizeBlogContent(content);
+    fresh = await blogPhotos(req);
     const blog = await Blog.create({
       title,
       slug: finalSlug,
-      content: sanitizeBlogContent(content),
+      content: cleanContent,
       category: category || null,
-      featuredImage,
-      bannerImage,
+      featuredImage: fresh.featuredImage || "",
+      bannerImage: fresh.bannerImage || "",
       excerpt: excerpt || "",
       metaTitle: metaTitle || title,
       metaDescription: metaDescription || "",
@@ -258,6 +263,11 @@ export const createBlog = async (req, res) => {
 
     return res.status(201).json({ success: true, data: blog });
   } catch (err) {
+    if (err.name === "ValidationError" || err.name === "CastError" || err.code === 11000)
+      await retirePhotos("blogs",Object.values(fresh));
+    else if (Object.keys(fresh).length)
+      for (const url of Object.values(fresh)) await flagStorageReview(keyFromPublicUrl(url),"uncertain blog write");
+    if (err.status === 503) return res.status(503).json({success:false,message:err.message});
     if (err.code === 11000) {
       return res.status(409).json({
         success: false,
@@ -269,6 +279,7 @@ export const createBlog = async (req, res) => {
 };
 
 export const updateBlog = async (req, res) => {
+  let fresh = {};
   try {
     const {
       title,
@@ -314,33 +325,25 @@ export const updateBlog = async (req, res) => {
         .json({ success: false, message: "Blog not found." });
     }
 
-    if (req.files) {
-      if (req.files["image"]) {
-        update.featuredImage = `/uploads/blogs/${req.files["image"][0].filename}`;
-        if (oldBlog.featuredImage) {
-          const cleanImageName = oldBlog.featuredImage.replace(/^\//, "");
-          const oldImagePath = path.join(__dirname, "..", cleanImageName);
-          if (fs.existsSync(oldImagePath)) fs.unlinkSync(oldImagePath);
-        }
-      }
-
-      if (req.files["bannerImage"]) {
-        update.bannerImage = `/uploads/blogs/${req.files["bannerImage"][0].filename}`;
-        if (oldBlog.bannerImage) {
-          const cleanBannerName = oldBlog.bannerImage.replace(/^\//, "");
-          const oldBannerPath = path.join(__dirname, "..", cleanBannerName);
-          if (fs.existsSync(oldBannerPath)) fs.unlinkSync(oldBannerPath);
-        }
-      }
-    }
-
-    const blog = await Blog.findByIdAndUpdate(req.params.id, update, {
-      new: true,
-      runValidators: true,
+    fresh = await blogPhotos(req);
+    Object.assign(update,fresh);
+    const filter = { _id: oldBlog._id };
+    for (const field of Object.keys(fresh)) filter[field] = oldBlog[field] || { $in:["",null] };
+    const blog = await Blog.findOneAndUpdate(filter, update, {
+      new: true, runValidators: true,
     });
-
-    res.json({ success: true, data: blog });
+    if (!blog) {
+      await retirePhotos("blogs",Object.values(fresh));
+      return res.status(409).json({success:false,message:"Blog changed. Reload and retry."});
+    }
+    await retirePhotos("blogs",Object.keys(fresh).map(field => oldBlog[field]));
+    res.json({ success: true, data: blogResponse(blog) });
  } catch (err) {
+    if (err.name === "ValidationError" || err.name === "CastError" || err.code === 11000)
+      await retirePhotos("blogs",Object.values(fresh));
+    else if (Object.keys(fresh).length)
+      for (const url of Object.values(fresh)) await flagStorageReview(keyFromPublicUrl(url),"uncertain blog write");
+    if (err.status === 503) return res.status(503).json({success:false,message:err.message});
     if (err.code === 11000) {  
       return res.status(409).json({
         success: false,
@@ -353,29 +356,17 @@ export const updateBlog = async (req, res) => {
 
 export const deleteBlog = async (req, res) => {
   try {
-    const blog = await Blog.findById(req.params.id);
+    const blog = await Blog.findByIdAndDelete(req.params.id);
     if (!blog) {
       return res
         .status(404)
         .json({ success: false, message: "Blog not found." });
     }
 
-    if (blog.featuredImage) {
-      const cleanImageName = blog.featuredImage.replace(/^\//, "");
-      const imagePath = path.join(__dirname, "..", cleanImageName);
-      if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
-    }
-
-    if (blog.bannerImage) {
-      const cleanBannerName = blog.bannerImage.replace(/^\//, "");
-      const bannerPath = path.join(__dirname, "..", cleanBannerName);
-      if (fs.existsSync(bannerPath)) fs.unlinkSync(bannerPath);
-    }
-
-    await Blog.findByIdAndDelete(req.params.id);
+    await retirePhotos("blogs",[blog.featuredImage,blog.bannerImage]);
     res.json({
       success: true,
-      message: "Blog and its associated image deleted successfully.",
+      message: "Blog deleted successfully.",
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

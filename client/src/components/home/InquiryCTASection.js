@@ -382,7 +382,7 @@ export default function InquiryCTASection() {
                 Reach us directly
               </p>
               <h3 className="cta-rise cta-d5 font-display text-2xl md:text-3xl font-bold text-brand-rust mb-4">
-                We're Always Here
+                We&apos;re Always Here
               </h3>
 
               <ul

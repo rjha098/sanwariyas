@@ -122,7 +122,7 @@ async function settle(o) {
   await pay(o);
   await confirm(o);
 }
-const cancel = (o) => updateOrderStatus(o._id, { status: "cancelled" });
+const cancel = (o) => updateOrderStatus(o._id, { status: "cancelled" }, admin);
 const saved = () => store.products.findOne({ _id: product._id });
 const order = (o) => store.orders.findOne({ _id: o._id });
 
@@ -360,13 +360,11 @@ it.each(["paid return", "unpaid release"])(
         return original.apply(this, args);
       });
     try {
-      if (kind === "paid return") {
-        await expect(cancel(o)).rejects.toThrow("Stopped during return");
-        expect((await order(o)).stockRestored).toBe(true);
-      } else {
-        await cancel(o);
-        expect((await order(o)).setStockReserved).toBe(false);
-      }
+      await expect(cancel(o)).rejects.toThrow("Stopped during return");
+      const interrupted = await order(o);
+      expect(interrupted.stockRestored).toBe(false);
+      expect(interrupted.setStockReserved).toBe(true);
+      expect(interrupted.restoreJob.cursor).toBe(1);
     } finally {
       guard.mockRestore();
     }
@@ -383,6 +381,14 @@ it.each(["paid return", "unpaid release"])(
       /No eligible/,
     );
     expect(await saved()).toEqual(before);
+    // The unfinished line must be recoverable without crediting the first line twice.
+    await cancel(o);
+    await cancel(o);
+    const recovered = await order(o);
+    expect(recovered.restoreJob).toBeUndefined();
+    expect(recovered.stockRestored).toBe(kind === "paid return");
+    expect((await saved()).setConfigs[0].colours.map(c=>c.availableSets)).toEqual([20,10]);
+    await check(false);
   },
 );
 

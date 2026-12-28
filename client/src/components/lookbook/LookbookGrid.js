@@ -132,7 +132,9 @@ export function LookbookCardInfo({ item }) {
 const CHUNK = 24;
 
 const fallback = (e) => {
-  e.currentTarget.onerror = null;
+  if (e.currentTarget.dataset.fallback) return;
+  e.currentTarget.dataset.fallback = "1";
+  e.currentTarget.parentElement.querySelector("source")?.removeAttribute("srcset");
   e.currentTarget.src = "/images/placeholder.png";
 };
 
@@ -175,6 +177,7 @@ li.lbx-card.is-selected{border-color:#B89B65;
 .lbx-thumb.is-loading::before{content:"";position:absolute;inset:0;z-index:0;
   background:linear-gradient(100deg,rgba(184,155,101,.08) 20%,rgba(184,155,101,.28) 40%,rgba(184,155,101,.08) 60%);
   background-size:200% 100%;animation:lbx-shimmer 1.3s linear infinite}
+.lbx-thumb picture{display:block;width:100%;height:100%}
 .lbx-thumb img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;
   opacity:0;transition:opacity .45s ease,transform .55s ease}
 .lbx-thumb img.is-loaded{opacity:1}
@@ -251,24 +254,26 @@ const GridCard = memo(function GridCard({
         onClick={() => onOpen(item._id)}
         aria-label={`View ${code} full screen`}
       >
-        <img
-          ref={imgRef}
-          className={loaded ? "is-loaded" : ""}
-          src={thumb}
-          srcSet={
-            thumb !== display ? `${thumb} 560w, ${display} 1400w` : undefined
-          }
-          sizes="(max-width: 640px) 50vw, 240px"
-          alt={item.title || code}
-          loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : undefined}
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={(e) => {
-            fallback(e);
-            setLoaded(true);
-          }}
-        />
+        <picture>
+          {thumb !== display && (
+            <source srcSet={`${thumb} 560w, ${display} 1400w`}
+              sizes="(max-width: 640px) 50vw, 240px" />
+          )}
+          <img
+            ref={imgRef}
+            className={loaded ? "is-loaded" : ""}
+            src={thumb}
+            alt={item.title || code}
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
+            decoding="async"
+            onLoad={() => setLoaded(true)}
+            onError={(e) => {
+              fallback(e);
+              setLoaded(true);
+            }}
+          />
+        </picture>
         <span className="lbx-zoom" aria-hidden="true">
           ⤢ View
         </span>

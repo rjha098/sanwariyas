@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, Suspense } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
-import { isBuyNowOrder } from "@/lib/buyNow";
+import { mayClearCart } from "@/lib/buyNow";
 import {
   fetchOrderById,
   verifyPayment,
@@ -67,7 +67,7 @@ function MyOrderDetailPageInner() {
 }
 
 function OrderDetail() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { loadItems, clearCart, items: currentCart } = useCart();
   const toast = useToast();
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
@@ -98,7 +98,7 @@ function OrderDetail() {
       try {
         const data = await verifyPayment(token, params.id);
         if (cancelled) return;
-        if (!data.success || data.order?._id !== params.id)
+        if (!data.success || data.order?._id !== params.id || data.order.paymentStatus!==data.paymentStatus)
           throw Error("Unconfirmed payment");
         setOrder((last) =>
           data.order.cancellation || !last?.cancellation
@@ -124,34 +124,37 @@ function OrderDetail() {
       if (!cancelled) setVerifyingPayment(false);
     };
 
-    setError("");
-    setSyncError("");
-    // Read the saved order first. A slow initial read cannot overwrite a later payment.
-    setVerifyingPayment(true);
-    fetchOrderById(token, params.id)
-      .then(({ order: saved }) => {
-        if (cancelled) return;
-        if (saved?._id !== params.id) throw Error("Wrong order");
-        setOrder(saved);
-        setLoading(false);
-        if (
-          saved.paymentStatus !== "paid" &&
-          (returningFromPayment || refresh || saved.needsPaymentCheck)
-        ) {
-          void poll();
-        } else {
-          setUncertain(false);
-          setVerifyingPayment(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setOrder(null);
-          setError("Order unavailable. Check your account or try again.");
-          setVerifyingPayment(false);
+    // Cancel the first read if Strict Mode remounts or the identity changes.
+    timer = setTimeout(() => {
+      setError("");
+      setSyncError("");
+      // Read the saved order first. A slow initial read cannot overwrite a later payment.
+      setVerifyingPayment(true);
+      fetchOrderById(token, params.id)
+        .then(({ order: saved }) => {
+          if (cancelled) return;
+          if (saved?._id !== params.id) throw Error("Wrong order");
+          setOrder(saved);
           setLoading(false);
-        }
-      });
+          if (
+            saved.paymentStatus !== "paid" &&
+            (returningFromPayment || refresh || saved.needsPaymentCheck)
+          ) {
+            void poll();
+          } else {
+            setUncertain(false);
+            setVerifyingPayment(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setOrder(null);
+            setError("Order unavailable. Check your account or try again.");
+            setVerifyingPayment(false);
+            setLoading(false);
+          }
+        });
+    },0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -231,7 +234,6 @@ function OrderDetail() {
   useEffect(() => {
     if (!paidReturn || handledReturn.current) return;
     handledReturn.current = true;
-    // Keep the existing tab marker across reloads until the next Buy Now or sign-out.
     // A delayed payment must never erase a different cart.
     const lines = (items) =>
       JSON.stringify(
@@ -247,18 +249,19 @@ function OrderDetail() {
           .sort(),
       );
     if (
-      !isBuyNowOrder(params.id) &&
-      (!order.review || lines(currentCart) === lines(order.items))
+      mayClearCart(params.id, user?.id || user?._id) &&
+      lines(currentCart) === lines(order.items)
     )
       clearCart();
-  }, [paidReturn, params.id, clearCart, currentCart, order]);
+  }, [paidReturn, params.id, clearCart, currentCart, order, user]);
 
+  const [payError,setPayError]=useState("");
   const [pay, setPay] = useState(null);
 
   const handleRetryPayment = async () => {
     if (
       !order ||
-      (order.review && !order.review.canPay) ||
+      (!order.review?.approved || !order.review.canPay) ||
       retryingPayment ||
       syncError ||
       uncertain ||
@@ -268,21 +271,15 @@ function OrderDetail() {
     )
       return;
     setRetryingPayment(true);
+    setPayError("");
+    let started=false;
     try {
-      // const { paymentSessionId } = await createPaymentSession(token, order._id,order.review);
-      // setPay({ status: "opening" });
-      // const final = await runPaymentFlow({
-      //   token,
-      //   orderId: order._id,
-      //   paymentSessionId,
-      //   onUpdate: setPay,
-      // });
-
       const { paymentSessionId, requiresRedirect } = await createPaymentSession(
         token,
         order._id,
         order.review,
       );
+      started=true;
       setPay({ status: "opening" });
       const final = await runPaymentFlow({
         token,
@@ -299,7 +296,11 @@ function OrderDetail() {
       } else if (final === "pending") setUncertain(true);
     } catch (err) {
       setPay(null);
-      setUncertain(true);
+      const code=err.response?.status;
+      if(!started && code>=400 && code<500 && code!==408) {
+        setPayError(err.response.data?.message || "Payment could not start. Review your latest order total.");
+        if(code===409) setReadVersion(n=>n+1);
+      } else setUncertain(true);
       if (err.response?.data?.paymentStatus === "paid")
         setRefresh((n) => n + 1);
     } finally {
@@ -602,6 +603,7 @@ function OrderDetail() {
             </div>
           )}
 
+          {payError && order.paymentStatus!=="paid" && <p className="sw-card p-4" role="alert">{payError}</p>}
           {!verifyingPayment &&
             uncertain &&
             order.status !== "cancelled" &&
@@ -623,7 +625,7 @@ function OrderDetail() {
             )}
           {!verifyingPayment &&
             !uncertain &&
-            (!order.review || order.review.canPay) &&
+            (order.review?.approved && order.review.canPay) &&
             order.cancellation?.state !== "requested" &&
             order.status !== "cancelled" &&
             (order.paymentStatus === "pending" ||

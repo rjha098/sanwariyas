@@ -54,3 +54,13 @@ export const phoneMatchCandidates = (identifier) => {
 
   return Array.from(candidates);
 };
+
+// Login and the failure counter must resolve the same complete identifier.
+export function loginLookup(identifier) {
+  const value=normalizeEmail(identifier);
+  if(value.includes("@")) return {email:value};
+  if(!/^\+?[\d .()-]+$/.test(value) || !/^\d{7,15}$/.test(normalizePhone(value))) return null;
+  const digits=normalizePhone(value);
+  return {phone:{$in:value.startsWith("+") && !/^91\d{10}$/.test(digits)
+    ? [digits] : phoneMatchCandidates(value)}};
+}

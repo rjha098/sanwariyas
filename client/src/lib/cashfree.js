@@ -12,15 +12,26 @@ const loadScript = () =>
     const script = document.createElement("script");
     script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
     script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () =>
+    const fail = () => {
+      clearTimeout(timer);
+      script.onload=script.onerror=null;
+      script.remove?.();
       reject(new Error("Could not load payment SDK. Check your connection."));
-    document.body.appendChild(script);
+    };
+    const timer=setTimeout(fail,15000);
+    script.onload=()=>{
+      if(typeof window.Cashfree!=="function") return fail();
+      clearTimeout(timer);
+      script.onload=script.onerror=null;
+      resolve();
+    };
+    script.onerror=fail;
+    try {document.body.appendChild(script);} catch {fail();}
   });
 
 // The SERVER decides the Cashfree mode and tells us, so the browser SDK can never
 // disagree with the backend that created the payment session.
-// NEXT_PUBLIC_CASHFREE_MODE is only a fallback if the call fails.
+// Never guess the gateway mode when configuration is unavailable.
 let modePromise = null;
 const getPaymentMode = () => {
   if (!modePromise) {
@@ -29,16 +40,14 @@ const getPaymentMode = () => {
     ).replace(/\/+$/, "");
     const api = rawApi.endsWith("/api") ? rawApi : `${rawApi}/api`;
 
-    modePromise = fetch(`${api}/payments/config`, { cache: "no-store" })
+    modePromise = fetch(`${api}/payments/config`, { cache: "no-store",signal:AbortSignal.timeout(10000) })
       .then((r) =>
         r.ok ? r.json() : Promise.reject(new Error("config unavailable")),
       )
       .then((d) => (d.mode === "production" ? "production" : "sandbox"))
       .catch(() => {
         modePromise = null; // try again next time
-        return process.env.NEXT_PUBLIC_CASHFREE_MODE === "production"
-          ? "production"
-          : "sandbox";
+        throw new Error("Could not verify checkout mode.");
       });
   }
   return modePromise;
@@ -49,7 +58,7 @@ export const getCashfree = async () => {
     throw new Error("Cashfree checkout can only run in the browser.");
   }
   if (!sdkLoadPromise) {
-    sdkLoadPromise = loadScript();
+    sdkLoadPromise = loadScript().catch(error=>{sdkLoadPromise=null;throw error;});
   }
   await sdkLoadPromise;
 

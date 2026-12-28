@@ -47,7 +47,7 @@ vi.mock("cashfree-pg", () => ({
 
 const { default: Order } = await import("../models/Order.js");
 const { default: Product } = await import("../models/Product.js");
-const { createOrder } = await import("../services/orderService.js");
+const { createOrder,decideAmount } = await import("../services/orderService.js");
 const paymentService = await import("../services/paymentService.js");
 const { createSession } = await import("../controllers/paymentController.js");
 
@@ -97,8 +97,10 @@ const gstOrder = async (state = "Rajasthan") => {
       state,
       pincode: "302001",
       country: "India",
-    },
+    }, {forReview:true,checkoutId:crypto.randomUUID()},
   );
+  await decideAmount(o._id,{id:String(new mongoose.Types.ObjectId()),role:"admin"},
+    {revision:0,action:"confirm",charge:0,actualKg:2,note:"GST fixture",totalAmount:o.totalAmount});
   return { o, userId };
 };
 const call = async (order, userId, handle = createSession, event = {}) => {
@@ -116,6 +118,7 @@ const call = async (order, userId, handle = createSession, event = {}) => {
   };
   await handle(
     {
+      body:{revision:1,amount:order.totalAmount},
       ...event,
       params: { orderId: String(order._id) },
       authUser: { id: String(userId), role: "customer" },
@@ -126,6 +129,12 @@ const call = async (order, userId, handle = createSession, event = {}) => {
 };
 
 describe("Cashfree + GST", () => {
+  it("requires approval evidence even for a legacy GST order",async()=>{
+    const {o,userId}=await gstOrder();
+    await Order.updateOne({_id:o._id},{$unset:{review:1}});
+    expect((await call(o,userId)).code).toBe(409);
+    expect(cf.created).toHaveLength(0);
+  });
   it("7D lost create binds the buyer and reuses its reserved ID under contention", async () => {
     const { o, userId } = await gstOrder();
     expect((await call(o, new mongoose.Types.ObjectId())).code).toBe(403);

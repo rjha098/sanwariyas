@@ -1,7 +1,7 @@
 // FILE: client/src/components/auth/SignupForm.js
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import PhoneInput from "@/components/ui/PhoneInput";
 import CountrySelect from "@/components/ui/CountrySelect";
 import {
@@ -186,6 +186,7 @@ export default function SignupForm({ onSignup, signingUp }) {
     const visited = touched.phone || parts.local.length > 0;
     if (visited) setTouched((t) => (t.phone ? t : { ...t, phone: true }));
     refreshField("phone", form, parts, visited);
+    if (parts.dial !== phoneParts.dial && form.country) refreshField("country", form, parts, true);
   };
 
   const handleCountryPick = (name) => {
@@ -230,34 +231,12 @@ export default function SignupForm({ onSignup, signingUp }) {
     // the live check below shows the mismatch.
   };
 
-  // Live country <-> phone-code check (also reacts when the phone code
-  // changes after Country was already chosen).
-  useEffect(() => {
-    const visited = touched.country || phoneParts.local.length > 0;
-    if (!visited) return;
-    let msg = "";
-    if (form.country) {
-      msg = validateCountryMatchesDial(form.country, phoneParts.dial);
-    } else if (ambiguousDial && ambiguousDial.dial === phoneParts.dial) {
-      msg = `+${ambiguousDial.dial} is used by ${ambiguousDial.countries.join(" and ")}. Please select your country.`;
-    }
-    setErrors((prev) => {
-      if (msg) return prev.country === msg ? prev : { ...prev, country: msg };
-      if (!prev.country) return prev;
-      // Only clear a country error that this check owns; keep "required".
-      if (form.country) {
-        const { country, ...rest } = prev;
-        return rest;
-      }
-      return prev;
-    });
-  }, [
-    form.country,
-    phoneParts.dial,
-    phoneParts.local,
-    ambiguousDial,
-    touched.country,
-  ]);
+  const visitedCountry = touched.country || phoneParts.local.length > 0;
+  const countryError = visitedCountry && form.country
+    ? validateField("country") || errors.country
+    : visitedCountry && ambiguousDial?.dial === phoneParts.dial
+      ? `+${ambiguousDial.dial} is used by ${ambiguousDial.countries.join(" and ")}. Please select your country.`
+      : errors.country;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -411,11 +390,11 @@ export default function SignupForm({ onSignup, signingUp }) {
             id="signup-country"
             value={form.country}
             onChange={handleCountryPick}
-            error={!!errors.country}
+            error={!!countryError}
             className={inp}
             placeholder="Select country"
           />
-          <FieldError id="signup-country-err" message={errors.country} />
+          <FieldError id="signup-country-err" message={countryError} />
         </div>
       </div>
 

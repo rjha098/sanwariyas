@@ -2,6 +2,9 @@
 
 "use client";
 
+import NextImage from "next/image";
+import { canResizePublicImage } from "@/lib/imageUrl";
+
 import { useState, useEffect, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
@@ -131,10 +134,13 @@ function TagInput({ tags, setTags }) {
 }
 
 export default function EditBlogPage() {
+  const id = useParams()?.id;
+  return <BlogEditor key={id} id={id} />;
+}
+
+function BlogEditor({ id }) {
   const { token, isAdmin, authChecking } = useAuth();
   const router = useRouter();
-  const params = useParams();
-  const id = params?.id;
 
   const [blog, setBlog] = useState(null);
   const [categories, setCategories] = useState([]);
@@ -163,12 +169,12 @@ export default function EditBlogPage() {
   const showToast = (message, type = "success") =>
     setToast({ isVisible: true, message, type });
 
-  useEffect(() => {
-    return () => {
-      if (imagePreview) URL.revokeObjectURL(imagePreview);
-      if (bannerPreview) URL.revokeObjectURL(bannerPreview);
-    };
-  }, [imagePreview, bannerPreview]);
+  useEffect(() => () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
+  useEffect(() => () => {
+    if (bannerPreview) URL.revokeObjectURL(bannerPreview);
+  }, [bannerPreview]);
 
   useEffect(() => {
     if (!authChecking && !isAdmin) router.replace("/login");
@@ -176,17 +182,19 @@ export default function EditBlogPage() {
 
   useEffect(() => {
     if (!token || !id) return;
-    setFetching(true);
+    const controller = new AbortController();
+    const { signal } = controller;
 
     Promise.all([
       api.get(`/blogs/admin/list?id=${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
+        signal, headers: { Authorization: `Bearer ${token}` },
       }),
       api.get("/blogs/categories", {
-        headers: { Authorization: `Bearer ${token}` },
+        signal, headers: { Authorization: `Bearer ${token}` },
       }),
     ])
       .then(([blogRes, catRes]) => {
+        if (signal.aborted) return;
         const fetchedBlogs = blogRes.data.data || [];
         const foundBlog = fetchedBlogs[0];
 
@@ -203,8 +211,9 @@ export default function EditBlogPage() {
         }
         setCategories(catRes.data.data || []);
       })
-      .catch(() => showToast("Failed to load blog.", "error"))
-      .finally(() => setFetching(false));
+      .catch(() => { if (!signal.aborted) showToast("Failed to load blog.", "error"); })
+      .finally(() => { if (!signal.aborted) setFetching(false); });
+    return () => controller.abort();
   }, [token, id]);
 
   const handleCreateCategory = async () => {
@@ -425,7 +434,7 @@ export default function EditBlogPage() {
                 <label className={lbl}>Featured Image</label>
                 {imagePreview ? (
                   <div className="relative mb-2">
-                    <img
+                    <NextImage unoptimized width={800} height={400}
                       src={imagePreview}
                       alt="Preview"
                       className="w-full h-40 object-cover rounded-lg"
@@ -448,13 +457,16 @@ export default function EditBlogPage() {
                     className="cursor-pointer block relative mb-2 group"
                     title="Click to change image"
                   >
-                    <img
+                    <NextImage width={800} height={400} sizes="(max-width: 768px) 100vw, 400px"
+                      unoptimized={!canResizePublicImage(getImageUrl(blog.featuredImage))}
                       src={getImageUrl(blog.featuredImage)}
                       alt="Current Image"
                       className="w-full h-40 object-cover rounded-lg group-hover:opacity-60 transition-opacity"
                       onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src =
+                        if (e.currentTarget.dataset.fallback) return;
+                        e.currentTarget.dataset.fallback = "1";
+                        e.currentTarget.removeAttribute("srcset");
+                        e.currentTarget.src =
                           "https://placehold.co/600x400/FAF3E8/a07f61?text=Image+Missing";
                       }}
                     />
@@ -492,7 +504,7 @@ export default function EditBlogPage() {
                 <label className={lbl}>Banner Image</label>
                 {bannerPreview ? (
                   <div className="relative mb-2">
-                    <img
+                    <NextImage unoptimized width={800} height={400}
                       src={bannerPreview}
                       alt="Banner Preview"
                       className="w-full h-40 object-cover rounded-lg"
@@ -516,13 +528,16 @@ export default function EditBlogPage() {
                     className="cursor-pointer block relative mb-2 group"
                     title="Click to change banner"
                   >
-                    <img
+                    <NextImage width={800} height={400} sizes="(max-width: 768px) 100vw, 400px"
+                      unoptimized={!canResizePublicImage(getImageUrl(blog.bannerImage))}
                       src={getImageUrl(blog.bannerImage)}
                       alt="Current Banner"
                       className="w-full h-40 object-cover rounded-lg group-hover:opacity-60 transition-opacity"
                       onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src =
+                        if (e.currentTarget.dataset.fallback) return;
+                        e.currentTarget.dataset.fallback = "1";
+                        e.currentTarget.removeAttribute("srcset");
+                        e.currentTarget.src =
                           "https://placehold.co/800x400/FAF3E8/a07f61?text=Banner+Missing";
                       }}
                     />

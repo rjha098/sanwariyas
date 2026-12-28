@@ -525,7 +525,7 @@ export default function PrivacyPage() {
                   </svg>
                   <p className="font-sans text-[13px] text-brand-mud leading-relaxed">
                     SANWARIYAS is a B2B manufacturer and wholesale supplier of
-                    women's ethnic wear.
+                    women&apos;s ethnic wear.
                   </p>
                 </div>
 

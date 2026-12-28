@@ -153,10 +153,12 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
       const saved = JSON.parse(
         sessionStorage.getItem(RESET_FLOW_KEY) || "null",
       );
-      if (saved?.email && saved.step === 2) {
-        setIdentifier(saved.email);
-        setStep(2);
-        timer = setTimeout(() => refreshStatus(saved.email), 0);
+      if (typeof saved?.email === "string" && saved.email && saved.step === 2) {
+        timer = setTimeout(() => {
+          setIdentifier(saved.email);
+          setStep(2);
+          refreshStatus(saved.email);
+        }, 0);
       }
     } catch {
       // ignore malformed storage
@@ -169,21 +171,10 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
     const t = setTimeout(() => {
       setResendSeconds((s) => (s > 0 ? s - 1 : 0));
       setLockSeconds((s) => (s > 0 ? s - 1 : 0));
+      if (lockSeconds === 1 && email) refreshStatus(email);
     }, 1000);
     return () => clearTimeout(t);
-  }, [lockSeconds, resendSeconds]);
-
-  const wasLocked = useRef(false);
-  useEffect(() => {
-    if (lockSeconds > 0) {
-      wasLocked.current = true;
-      return;
-    }
-    if (wasLocked.current) {
-      wasLocked.current = false;
-      if (email) refreshStatus(email);
-    }
-  }, [lockSeconds, email]);
+  }, [lockSeconds, resendSeconds, email]);
 
   const handleApiError = (err, fallback) => {
     const d = err.response?.data || {};
@@ -506,11 +497,25 @@ function ForgotPasswordScreen({ onBack, onResetSuccess, onSwitchToSignup }) {
 function SignInForm({ onLogin, loggingIn, onForgot, onSwitchToSignup }) {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [retry, setRetry] = useState(null);
+  const waiting = retry?.account === identifier.trim().toLowerCase() ? retry.seconds : 0;
+  useEffect(() => {
+    if (!retry) return;
+    const timer = setTimeout(() => {
+      const seconds = Math.ceil((retry.until - Date.now())/1000);
+      setRetry(seconds > 0 ? {...retry,seconds} : null);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [retry]);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onLogin(identifier.trim(), password);
+        if (loggingIn || waiting) return;
+        onLogin(identifier.trim(), password).then(result => {
+          const seconds = result?.retryAfterSeconds;
+          if (seconds) setRetry({account:identifier.trim().toLowerCase(), seconds, until:Date.now()+seconds*1000});
+        });
       }}
       className="space-y-5"
       noValidate
@@ -553,11 +558,11 @@ function SignInForm({ onLogin, loggingIn, onForgot, onSwitchToSignup }) {
       </div>
       <button
         type="submit"
-        disabled={loggingIn || !identifier.trim() || !password.trim()}
+        disabled={loggingIn || !!waiting || !identifier.trim() || !password.trim()}
         className={btn}
         title="Sign In to Wholesale Dashboard"
       >
-        {loggingIn ? "Please wait..." : "Sign In"}
+        {loggingIn ? "Please wait..." : waiting ? `Try again in ${waiting}s` : "Sign In"}
       </button>
 
       <p className="text-center font-sans text-[11px] text-brand-mud">
@@ -584,8 +589,33 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
+  const [verification,setVerification]=useState("");
+  const [confirming,setConfirming]=useState(false);
+  useEffect(()=>{
+    const token=new URLSearchParams(window.location.hash.slice(1)).get("verify");
+    if(!/^[a-f0-9]{64}$/.test(token||"")) return;
+    const timer=setTimeout(()=>{
+      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+      setVerification(token);
+    },0);
+    return ()=>clearTimeout(timer);
+  },[]);
+  async function confirmEmail(){
+    if(confirming || !verification) return;
+    setConfirming(true);
+    try{
+      await api.post("/auth/verify-email",{token:verification});
+      setVerification("");
+      showToast("Email verified. You can sign in.");
+    } catch {showToast("Could not verify. Sign in to request another link.","error");}
+    finally {setConfirming(false);}
+  }
   const router = useRouter();
-  const [mode, setMode] = useState("signin");
+  const params = useSearchParams();
+  const [mode, setMode] = useState(() => {
+    const initial = params.get("mode");
+    return ["signup", "forgot"].includes(initial) ? initial : "signin";
+  });
   const [toast, setToast] = useState({
     isVisible: false,
     message: "",
@@ -596,7 +626,6 @@ function LoginForm() {
   const [redirecting, setRedirecting] = useState(false);
   const [googleSignup, setGoogleSignup] = useState(null);
   const [googleLink, setGoogleLink] = useState(null);
-  const params = useSearchParams();
   const returnTo = params.getAll("redirect").length === 1 ? params.get("redirect") : "";
   const redirectTimeoutRef = useRef(null);
 
@@ -620,7 +649,6 @@ function LoginForm() {
     signupError,
     setSignupError,
     signingUp,
-    signupDone,
     googleLogin,
     googleComplete,
     googleLinkExisting,
@@ -638,7 +666,10 @@ function LoginForm() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    // Consume one-shot browser messages once, even under a Strict Mode remount.
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
       const urlParams = new URLSearchParams(window.location.search);
 
       try {
@@ -646,15 +677,6 @@ function LoginForm() {
         localStorage.setItem(probe, "1");
         localStorage.removeItem(probe);
       } catch { setStorageBlocked(true); }
-
-      const queryMode = urlParams.get("mode");
-      if (
-        queryMode === "signup" ||
-        queryMode === "signin" ||
-        queryMode === "forgot"
-      ) {
-        setMode(queryMode);
-      }
 
       try {
         const pending = sessionStorage.getItem("pending_toast");
@@ -681,7 +703,8 @@ function LoginForm() {
         const newUrl = "/login?" + urlParams.toString();
         window.history.replaceState({}, document.title, newUrl);
       }
-    }
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -702,15 +725,14 @@ function LoginForm() {
     }
   }, [signupError, setSignupError]);
 
-  useEffect(() => {
-    if (signupDone) {
-      showToast(
-        "Account created! Sign in to access your dashboard.",
-        "success",
-      );
+  const handleSignup = async (fields) => {
+    const result = await signup(fields);
+    if (result?.success) {
+      showToast("Check your inbox to verify your email before signing in.", "success");
       setMode("signin");
     }
-  }, [signupDone]);
+    return result;
+  };
 
   useEffect(() => {
     if (!authChecking && isAuthenticated && !redirecting) {
@@ -752,6 +774,7 @@ function LoginForm() {
     }
 
     const result = await login(identifier, password);
+    if (result?.retryAfterSeconds) return result;
     setOfferRecovery(result?.success === false);
 
     if (result?.requires2FA) {
@@ -873,6 +896,8 @@ function LoginForm() {
             <p className="font-sans text-[10px] tracking-[0.15em] uppercase text-brand-mud mt-0.5">
               A True Story of Elegance
             </p>
+            {verification && <button type="button" className="sw-btn sw-btn--primary" disabled={confirming}
+              onClick={confirmEmail}>{confirming?"Checking…":"Confirm my email"}</button>}
             {!otpPending && !googleSignup && !googleLink && (
               <>
                 <h1 className="font-display text-2xl text-brand-african mt-3">
@@ -955,7 +980,7 @@ function LoginForm() {
               </div>
             ) : mode === "signup" ? (
               <div className="space-y-5">
-                <SignupForm onSignup={signup} signingUp={signingUp} />
+                <SignupForm onSignup={handleSignup} signingUp={signingUp} />
                 <GoogleSignInButton
                   onCredential={handleGoogleCredential}
                   disabled={googleBusy || signingUp}

@@ -1,6 +1,6 @@
 // FILE: client/src/app/blog/page.js
 import NextImage from "next/image";
-import { canResizePublicImage } from "@/lib/imageUrl";
+import { canResizePublicImage, getImageUrl } from "@/lib/imageUrl";
 import Link from "next/link";
 
 const BACKEND_URL = (
@@ -9,9 +9,6 @@ const BACKEND_URL = (
   "http://127.0.0.1:5000/api"
 ).replace(/\/api\/?$/, "");
 
-const IMAGE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/api\/?$/, "");
 
 export const metadata = {
   title: "Wholesale Ethnic Wear Journal & Blog | SANWARIYAS",
@@ -124,7 +121,7 @@ export default async function BlogListingPage({ searchParams }) {
                 },
               ],
             },
-          ]),
+          ]).replace(/</g,"\\u003c"),
         }}
       />
 
@@ -166,8 +163,8 @@ export default async function BlogListingPage({ searchParams }) {
                 >
                   <div className="aspect-[3/4] overflow-hidden bg-brand-linen">
                     {blog.featuredImage ? (
-                      <NextImage width={480} height={640} sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px" unoptimized={!canResizePublicImage(IMAGE_URL + blog.featuredImage)}
-                        src={`${IMAGE_URL}${blog.featuredImage}`}
+                      <NextImage width={480} height={640} sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px" unoptimized={!canResizePublicImage(getImageUrl(blog.featuredImage))}
+                        src={getImageUrl(blog.featuredImage)}
                         alt={`${blog.title} - Wholesale Ethnic Wear Insights`}
                         loading="lazy"
                         decoding="async"

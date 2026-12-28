@@ -1,6 +1,6 @@
 "use client";
 import NextImage from "next/image";
-import { canResizePublicImage } from "@/lib/imageUrl";
+import { canResizePublicImage, getImageUrl } from "@/lib/imageUrl";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -47,7 +47,6 @@ export function DraftPreview({ slug, imageBase }) {
 export function BlogArticle({
   blog,
   slug,
-  imageBase: IMAGE_URL,
   isPreview = false,
 }) {
   const plainText = (blog.content || "").replace(/<[^>]*>/g, " ");
@@ -71,7 +70,7 @@ export function BlogArticle({
                 "@id": `https://sanwariyas.com/blog/${slug}`,
               },
               headline: blog.title,
-              image: displayImage ? [`${IMAGE_URL}${displayImage}`] : [],
+              image: displayImage ? [getImageUrl(displayImage)] : [],
               datePublished: blog.createdAt,
               dateModified: blog.updatedAt || blog.createdAt,
               author: {
@@ -176,8 +175,8 @@ export function BlogArticle({
           <div className="relative rounded-[28px] p-3 md:p-5 bg-gradient-to-br from-white via-[#FBF4E7] to-[#F3E4C8] ring-1 ring-brand-sand/70 shadow-[0_25px_70px_-20px_rgba(87,67,37,0.35)]">
             <span aria-hidden="true" className="sw-corner sw-corner-tl" />
             <span aria-hidden="true" className="sw-corner sw-corner-br" />
-            <NextImage width={1280} height={720} fetchPriority="high" sizes="(max-width: 1024px) 100vw, 1100px" unoptimized={isPreview || !canResizePublicImage(IMAGE_URL + displayImage)}
-              src={`${IMAGE_URL}${displayImage}`}
+            <NextImage width={1280} height={720} fetchPriority="high" sizes="(max-width: 1024px) 100vw, 1100px" unoptimized={isPreview || !canResizePublicImage(getImageUrl(displayImage))}
+              src={getImageUrl(displayImage)}
               alt={`${blog.title} - SANWARIYAS Ethnic Wear Manufacturer Journal`}
               loading="eager"
               decoding="async"

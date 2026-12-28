@@ -1,7 +1,7 @@
 // FILE: client/src/components/festival/DiwaliArt.js
 "use client";
 
-import { useFunctional } from "@/components/layout/CookieSettings";
+import { OptionalFonts } from "@/components/layout/CookieSettings";
 import { useId } from "react";
 
 const sid = (raw) => raw.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -10,13 +10,7 @@ const sid = (raw) => raw.replace(/[^a-zA-Z0-9_-]/g, "");
    blocked (ad-blocker, offline) it fails silently and the CSS falls back to
    the serif stack — nothing breaks. */
 export function DiwaliFonts() {
-  if (!useFunctional()) return null;
-  return (
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Tiro+Devanagari+Hindi:ital@0;1&display=swap"
-    />
-  );
+  return <OptionalFonts href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Tiro+Devanagari+Hindi:ital@0;1&display=swap" />;
 }
 
 /* ───────────────────────── DIYA (clay lamp) ───────────────────────── */

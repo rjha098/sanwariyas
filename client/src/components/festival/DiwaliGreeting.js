@@ -262,31 +262,21 @@ export default function DiwaliGreeting() {
     const preview =
       new URLSearchParams(window.location.search).get("diwali") === "preview";
 
-    if (preview) {
+    if (!preview && (!isDiwaliLive() || !g.showOnPaths.includes(pathname) || shownRef.current)) return;
+    const frame = requestAnimationFrame(() => {
+      if (!preview) {
+        try {
+          if (g.oncePerSession !== false && sessionStorage.getItem(g.storageKey)) {
+            setOpen(false);
+            return;
+          }
+          sessionStorage.setItem(g.storageKey, "1");
+        } catch { /* Session storage may be disabled. */ }
+      }
       shownRef.current = true;
       setOpen(true);
-      return;
-    }
-
-    if (!isDiwaliLive() || !g.showOnPaths.includes(pathname)) return;
-    if (shownRef.current) return; // already shown by this component instance
-
-    let seen = false;
-    try {
-      seen =
-        g.oncePerSession !== false && !!sessionStorage.getItem(g.storageKey);
-    } catch {}
-
-    if (seen) {
-      setOpen(false);
-      return;
-    }
-
-    shownRef.current = true;
-    try {
-      sessionStorage.setItem(g.storageKey, "1");
-    } catch {}
-    setOpen(true);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [pathname]);
 
   /* scroll lock, Esc to close, auto-close, initial focus */

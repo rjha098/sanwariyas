@@ -426,7 +426,8 @@ function CatalogueEditor({ token, id, onClose, onChanged, toast }) {
   }, [token, id]);
 
   useEffect(() => {
-    load();
+    const timer=setTimeout(()=>load(),0);
+    return ()=>clearTimeout(timer);
   }, [load]);
 
   const byId = useMemo(
@@ -1061,7 +1062,8 @@ export default function LookbookCatalogueManager({ token, showToast }) {
   }, [token]);
 
   useEffect(() => {
-    load();
+    const timer=setTimeout(()=>load(),0);
+    return ()=>clearTimeout(timer);
   }, [load]);
 
   // poll only while something is processing

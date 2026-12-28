@@ -68,6 +68,14 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
     await mongoose.disconnect();
     await db?.stop();
   });
+  it("production seed is unavailable before processing authorization",async()=>{
+    const old=process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV="production";
+      const response=await fetch(base+"/products/seed",{method:"POST"});
+      expect(response.status).toBe(404);
+    } finally {process.env.NODE_ENV=old;}
+  });
   it("catalogue ranks SKU and name, normalises attributes and hides stock across all public reads", async () => {
     const common = {price:9173, description:"Printed", image:"/front.jpg",
       category:"Kurtis",fabric:"Cotton",stock:5,isFeatured:true};

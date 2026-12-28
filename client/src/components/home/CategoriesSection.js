@@ -137,7 +137,7 @@ export default function CategoriesSection() {
               <div className="h-[2px] w-16 md:w-20 bg-gradient-to-l from-transparent to-brand-terracotta" />
             </div>
             <p className="font-serif italic text-brand-tan mt-6 text-sm md:text-lg max-w-xl mx-auto font-medium">
-              Handpicked styles from Jaipur's finest looms — sourced directly
+              Handpicked styles from Jaipur&apos;s finest looms — sourced directly
               for your store.
             </p>
           </div>

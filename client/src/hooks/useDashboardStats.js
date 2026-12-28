@@ -69,8 +69,9 @@ export function useDashboardStats(token) {
 
   // Initial load, and again when the token changes.
   useEffect(() => {
-    loadStats();
+    const timer=setTimeout(()=>loadStats(),0);
     return () => {
+      clearTimeout(timer);
       requestId.current += 1; // invalidate in-flight requests on unmount
     };
   }, [loadStats]);

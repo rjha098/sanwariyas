@@ -2,6 +2,7 @@
 "use client";
 
 import { createContext, useState, useEffect, useCallback, useRef } from "react";
+import { useAuth } from "@/hooks/useAuth";
 import { withoutPrices } from "@/lib/buyNow";
 import { useProductPrices } from "@/hooks/useProductPrices";
 import { getImageUrl } from "@/lib/imageUrl";
@@ -44,41 +45,67 @@ export function computeMoq(pieces) {
 export function getItemError(item) {return item.setId ? getSetLineError(item) : getQuantityError(item.pieces);}
 
 export function CartProvider({ children }) {
-  const [items, setItems] = useState([]);
+  const {user,authChecking}=useAuth();
+  const owner=user ? String(user.id || user._id || user.role) : "";
+  const [snapshot,setSnapshot]=useState(null);
   const [revision, setRevision] = useState(0);
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated=!authChecking && snapshot?.owner===owner;
+  const items=hydrated ? snapshot.items : [];
+  const itemsRef=useRef([]);
+  const current=useRef(null);
+  const install=useCallback((next,raw)=>{
+    itemsRef.current=next;
+    current.current={owner,raw};
+    setSnapshot({owner,items:next});
+  },[owner]);
 
-  // Always holds the latest cart so back-to-back actions (rapid clicks) merge
-  // correctly even before React has re-rendered.
-  const itemsRef = useRef([]);
-  const commit = useCallback((next) => {
-    itemsRef.current = next;
-    setItems(next);
-  }, []);
-
-  useEffect(() => {
+  const sync=useCallback(()=>{
+    let raw=null, next=[];
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          commit(parsed.map((i) => ({ ...withoutPrices(i), lineKey: lineKeyOf(i) })));
+      raw=localStorage.getItem(STORAGE_KEY);
+      if(current.current?.owner===owner && current.current.raw===raw) return;
+      const saved=JSON.parse(raw);
+      // Old carts were arrays. A guest cart follows sign-in once.
+      const guest=Array.isArray(saved) || saved?.owner==="";
+      const rows=Array.isArray(saved)?saved:saved?.items;
+      if(Array.isArray(rows) && (guest || saved.owner===owner)){
+        next=rows.filter(i=>i && typeof i.productId==="string")
+          .map(i=>({...withoutPrices(i),lineKey:lineKeyOf(i)}));
+        if((guest || !saved.revision) && owner && localStorage.getItem(STORAGE_KEY)===raw){
+          raw=JSON.stringify({owner,revision:crypto.randomUUID(),items:next.map(withoutPrices)});
+          localStorage.setItem(STORAGE_KEY,raw);
         }
       }
-    } catch {
-      // ignore corrupt storage
-    }
-    setHydrated(true);
-  }, [commit]);
-
-  useEffect(() => {
-    if (!hydrated) return;
+    } catch { /* Use an in-memory cart if storage is unavailable. */ }
+    install(next,raw);
+  },[install,owner]);
+  const commit=useCallback(next=>{
+    if(current.current?.owner!==owner) return;
+    let raw=null;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items.map(withoutPrices)));
-    } catch {
-      // storage full
-    }
-  }, [items, hydrated]);
+      // If another tab committed first, read its current state rather than
+      // overwriting it with an edit calculated from an obsolete cart.
+      if(localStorage.getItem(STORAGE_KEY)!==current.current.raw) return sync();
+      raw=JSON.stringify({owner,revision:crypto.randomUUID(),items:next.map(withoutPrices)});
+      if(current.current.raw!==raw) localStorage.setItem(STORAGE_KEY,raw);
+    } catch {raw=current.current.raw;}
+    install(next,raw);
+  },[owner,sync,install]);
+  useEffect(()=>{
+    if(authChecking) return;
+    const timer=setTimeout(sync,0);
+    const onStorage=event=>{
+      if(event.key===null || event.key===STORAGE_KEY) sync();
+    };
+    const clear=()=>{current.current=null;itemsRef.current=[];setSnapshot(null);};
+    window.addEventListener("storage",onStorage);
+    window.addEventListener("sanwariyas:cart-clear",clear);
+    return ()=>{
+      clearTimeout(timer);
+      window.removeEventListener("storage",onStorage);
+      window.removeEventListener("sanwariyas:cart-clear",clear);
+    };
+  },[authChecking,sync]);
 
   // Adds `pieces` more of a product. Merges into the existing line (no duplicate rows).
   // Returns { ok, message, total } — the caller decides how to show the message.
@@ -279,12 +306,6 @@ export function CartProvider({ children }) {
   );
 
   const clearCart = useCallback(() => commit([]), [commit]);
-
-  useEffect(() => {
-    const onClear = () => commit([]);
-    window.addEventListener("sanwariyas:cart-clear", onClear);
-    return () => window.removeEventListener("sanwariyas:cart-clear", onClear);
-  }, [commit]);
 
   const loadItems = useCallback((newItems) => commit(newItems), [commit]);
 

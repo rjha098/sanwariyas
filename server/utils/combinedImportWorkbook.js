@@ -7,7 +7,7 @@ import {
   isMainThread,
 } from "node:worker_threads";
 import { crc32 } from "node:zlib";
-import { canonicalHeader } from "./bulkImportRules.js";
+import { canonicalHeader, CSV_HEADERS, MAX_ROWS as MAX_PRODUCTS } from "./bulkImportRules.js";
 import { cleanText, MAX_ROWS } from "./combinedImportRules.js";
 
 const required = {
@@ -65,6 +65,7 @@ const aliases = new Map([
 const numeric = new Set([
   "sku",
   "sets",
+  "stock",
   "price",
   "originalPrice",
   "lowStockThreshold",
@@ -253,9 +254,168 @@ const invalid =
   "Cannot read this Excel workbook. Save it again as .xlsx and retry.";
 const task = "sanwariyas-combined-workbook";
 
+const MAX_IMPORT_ROWS = MAX_ROWS;
+const SHEET_COMPOSITION = "Set Composition";
+const SHEET_STOCK = "Colour Stock";
+
+const cellText = (cell) => {
+  const v = cell?.value;
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") {
+    if (v instanceof Date) return v.toISOString();
+    if (Array.isArray(v.richText))
+      return v.richText
+        .map((t) => t.text)
+        .join("")
+        .trim();
+    if (v.result !== undefined && v.result !== null)
+      return String(v.result).trim();
+    if (v.text !== undefined) return String(v.text).trim();
+    return "";
+  }
+  return String(v).trim();
+};
+
+const headerKey = (text) =>
+  String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+const sheetKey = (text) => headerKey(text).replace("color", "colour");
+
+const COMPOSITION_HEADERS = {
+  sku: ["sku"],
+  setId: ["setid", "set"],
+  size: ["size"],
+  pieces: ["piecesperset", "pieces", "qty"],
+};
+const STOCK_HEADERS = {
+  sku: ["sku"],
+  setId: ["setid", "set"],
+  colour: ["colour", "color"],
+  available: ["availablesets", "available", "sets"],
+  images: [
+    "colourimagereferences",
+    "colorimagereferences",
+    "imagereferences",
+    "images",
+  ],
+};
+
+const mapColumns = (sheet, spec, sheetName, required) => {
+  const header = sheet.getRow(1);
+  const columns = {};
+  header.eachCell((cell, col) => {
+    const key = headerKey(cellText(cell));
+    for (const [name, aliases] of Object.entries(spec)) {
+      if (!aliases.includes(key)) continue;
+      if (columns[name] !== undefined) fail(`Duplicate column "${name}" on ${sheetName}.`);
+      columns[name] = col;
+    }
+  });
+  const missing = required.filter((name) => columns[name] === undefined);
+  if (missing.length) {
+    fail(
+      `Sheet "${sheetName}" is missing column(s): ${missing.join(", ")}. Download the template for the exact headings.`,
+    );
+  }
+  return columns;
+};
+
+const readSheetRows = (sheet, columns) => {
+  const rows = [];
+  sheet.eachRow((row, r) => {
+    if (r === 1) return;
+    const values = {};
+    let any = false;
+    for (const [name, col] of Object.entries(columns)) {
+      values[name] = cellText(row.getCell(col));
+      if (values[name]) any = true;
+    }
+    if (any) rows.push({ row: r, ...values });
+    if (rows.length > MAX_IMPORT_ROWS)
+      fail(`A sheet has more than ${MAX_IMPORT_ROWS} rows.`);
+  });
+  return rows;
+};
+
+function readSetSheets(wb) {
+  const find = (name) => {
+    const matches = wb.worksheets.filter(w => sheetKey(w.name) === sheetKey(name));
+    if (matches.length > 1) fail(`Duplicate sheet "${name}".`);
+    return matches[0];
+  };
+  const compSheet = find(SHEET_COMPOSITION);
+  const stockSheet = find(SHEET_STOCK);
+  if (!compSheet) fail(`Sheet "${SHEET_COMPOSITION}" was not found.`);
+  if (!stockSheet) fail(`Sheet "${SHEET_STOCK}" was not found.`);
+  const compCols = mapColumns(
+    compSheet,
+    COMPOSITION_HEADERS,
+    SHEET_COMPOSITION,
+    ["sku", "setId", "size", "pieces"],
+  );
+  const stockCols = mapColumns(stockSheet, STOCK_HEADERS, SHEET_STOCK, [
+    "sku",
+    "setId",
+    "colour",
+    "available",
+  ]);
+  return {
+    composition: readSheetRows(compSheet, compCols),
+    stock: readSheetRows(stockSheet, stockCols),
+  };
+}
+
+// The product-only importer accepts the CSV template saved as one Excel sheet.
+// Use its own aliases and row rules, never the combined set/colour interpretation.
+function readProductSheet(book) {
+  const [sheet] = book.worksheets;
+  if (book.worksheets.length !== 1 || (sheet.state && sheet.state !== "visible"))
+    fail("Use one visible worksheet for the product template.");
+  if (sheet.rowCount > MAX_PRODUCTS + 1) fail(`Use at most ${MAX_PRODUCTS} product rows.`);
+  const columns = new Map();
+  const rows = [];
+  const valueOf = (cell, field) => {
+    const warnings = [];
+    let value;
+    try { value = readCell(cell, field, warnings); }
+    catch (error) { fail(`${cell.address}: ${error.message}`); }
+    if (warnings.length) fail(`Replace the formula in ${cell.address} with its verified value.`);
+    return value;
+  };
+  sheet.getRow(1).eachCell((cell, col) => {
+    const label = valueOf(cell, "header");
+    if (["sets","colour","color","setpattern","setcomposition","availablesets"].includes(key(label)))
+      fail("Use the combined importer for set and colour workbooks.");
+    const field = canonicalHeader(label);
+    if (!CSV_HEADERS.includes(field)) return;
+    if (columns.has(field)) fail(`Duplicate column "${field}" at ${cell.address}.`);
+    columns.set(field, col);
+  });
+  sheet.eachRow((row, index) => {
+    if (index === 1) return;
+    const fields = {};
+    for (const [field, col] of columns) fields[field] = valueOf(row.getCell(col), field);
+    if (Object.values(fields).some(Boolean)) rows.push({fields, index});
+  });
+  return rows;
+}
+
+export function parseSetWorkbook(buffer) {
+  return parseWorkbook(buffer, { maxBytes: 5 * 1024 ** 2 }, "sets");
+}
+
+export function parseProductWorkbook(buffer) {
+  return parseWorkbook(buffer, { maxBytes: 5 * 1024 ** 2, maxRows: MAX_PRODUCTS }, "product");
+}
+
+export function parseCombinedWorkbook(buffer, options = {}) {
+  return parseWorkbook(buffer, options, "combined");
+}
+
 // Confine untrusted XML and ExcelJS parsing to a bounded, short-lived worker.
 // Call once per staged workbook. No database, credential or image ZIP access.
-export async function parseCombinedWorkbook(buffer, options = {}) {
+async function parseWorkbook(buffer, options, format) {
   const config = { ...limits, ...options };
   for (const [name, value] of Object.entries(config)) {
     if (
@@ -278,7 +438,7 @@ export async function parseCombinedWorkbook(buffer, options = {}) {
     fail("Workbook exceeds the configured file size.");
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { task, config, buffer },
+      workerData: { task, config, buffer, format },
       execArgv: [],
       env: { SHARP_CONCURRENCY: process.env.SHARP_CONCURRENCY || "2" },
       resourceLimits: {
@@ -313,7 +473,9 @@ if (!isMainThread && workerData?.task === task) {
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(buffer);
     parentPort.postMessage({
-      result: readImportSheet(book, workerData.config.maxRows),
+      result: workerData.format === "sets" ? readSetSheets(book)
+        : workerData.format === "product" ? readProductSheet(book)
+        : readImportSheet(book, workerData.config.maxRows),
     });
   } catch (error) {
     parentPort.postMessage({

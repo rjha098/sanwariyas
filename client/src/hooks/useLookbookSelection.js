@@ -35,14 +35,19 @@ const readStored = (key) => {
 export default function useLookbookSelection(items, itemsComplete, scope = "") {
   const storageKey = scope ? `${KEY}:${scope}` : KEY;
   const [ids, setIds] = useState([]);
-  const [hydrated, setHydrated] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
+  const hydrated = loadedKey === storageKey;
   const [notice, setNotice] = useState("");
   const noticeTimer = useRef(null);
 
   useEffect(() => {
-    setHydrated(false);
-    setIds(Array.from(new Set(readStored(storageKey))).slice(0, MAX_SELECTION));
-    setHydrated(true);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setIds(Array.from(new Set(readStored(storageKey))).slice(0, MAX_SELECTION));
+      setLoadedKey(storageKey);
+    });
+    return () => { active = false; };
   }, [storageKey]);
 
   useEffect(() => {
@@ -69,13 +74,9 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
   );
   // Drop selections whose design was deleted/unpublished – but only once the
   // complete list has loaded, so a slow network never wipes a valid selection.
-  useEffect(() => {
-    if (!hydrated || !itemsComplete) return;
-    setIds((prev) => {
-      const next = prev.filter((id) => byId.has(id));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [hydrated, itemsComplete, byId]);
+  if (hydrated && itemsComplete && ids.some(id => !byId.has(id))) {
+    setIds(ids.filter(id => byId.has(id)));
+  }
 
   const flash = useCallback((text) => {
     setNotice(text);
@@ -84,7 +85,7 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
   }, []);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
-  const selectedSet = useMemo(() => new Set(ids), [ids]);
+  const selectedSet = useMemo(() => new Set(hydrated ? ids : []), [ids, hydrated]);
 
   const toggle = useCallback(
     (id) => {
@@ -108,14 +109,14 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
   const clear = useCallback(() => setIds([]), []);
 
   // Used for shared links (?items=a,b,c)
-  const addMany = useCallback((list) => {
+  const addMany = useCallback((list, available) => {
     setIds((prev) => {
-      const merged = prev.filter((id) => byId.has(id));
+      const merged = prev.filter((id) => available.has(id));
 
       for (const id of list) {
         if (
           ID_RE.test(id) &&
-          byId.has(id) &&
+          available.has(id) &&
           !merged.includes(id)
         ) {
           merged.push(id);
@@ -124,11 +125,11 @@ export default function useLookbookSelection(items, itemsComplete, scope = "") {
 
       return merged.slice(0, MAX_SELECTION);
     });
-  }, [byId]);
+  }, []);
 
   const selectedItems = useMemo(
-    () => ids.map((id) => byId.get(id)).filter(Boolean),
-    [ids, byId],
+    () => hydrated ? ids.map((id) => byId.get(id)).filter(Boolean) : [],
+    [ids, byId, hydrated],
   );
 
   return {

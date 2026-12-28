@@ -134,3 +134,24 @@ test("selected colour and alternate photo order survive the renderer change",()=
   assert.deepEqual(productPhotos(p,"red"),["/a.jpg","/b.jpg"]);
   assert.deepEqual(productPhotos(p,"Gold"),["/c.jpg"]);
 });
+
+test("S2 never queues or replays credential, OTP or payment writes",async()=>{
+  for(const path of ["/auth/login","/auth/verify-otp","/payments/session/x"]){
+    let attempts=0;
+    api.defaults.adapter=config=>{
+      attempts++;
+      return Promise.reject({config,response:{status:429,data:{},headers:{"retry-after":"9999"}}});
+    };
+    await assert.rejects(api.post(path,{}),e=>e.retryAfterSeconds===900);
+    assert.equal(attempts,1);
+  }
+});
+
+test("M4 return paths are role- and parameter-specific",async()=>{
+ const {orderSignIn}=await import("../src/lib/tokenStorage.js");
+ for (const p of ["/dashboard","/my-inquiries","/checkout?replace="+id,"/my-orders/"+id+"?payment=return"])
+   assert.equal(loginTarget(p,"customer"),p);
+ for(const p of ["//invalid.com","/dashboard?next=https://invalid.com","/checkout?replace=..","/my-orders/"+id+"?payment=return%26x"])
+   assert.equal(loginTarget(p,"customer"),"/");
+ assert.equal(orderSignIn("/my-orders/"+id,"?payment=return"),"/login?mode=signin&redirect="+encodeURIComponent("/my-orders/"+id+"?payment=return"));
+});

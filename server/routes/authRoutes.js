@@ -49,7 +49,8 @@ import { validateSignup } from "../middlewares/validateSignup.js";
 const router = express.Router();
 
 router.post("/customer/signup", validateSignup, customerSignup);
-router.get("/verify-email", verifyEmail);
+router.get("/verify-email", (_req,res)=>res.status(400).json({success:false,message:"Sign in to request a new verification link."}));
+router.post("/verify-email", verifyEmail);
 router.post("/login", login);
 router.post("/verify-otp", verifyOtp);
 router.get("/session", session);

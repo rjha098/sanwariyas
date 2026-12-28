@@ -77,8 +77,7 @@ const VERIFY_DELAY_MS = 2000;
 
 // onUpdate({ status, message? }) with status:
 //   opening | redirecting | verifying | paid | failed | pending | cancelled
-// Returns the final status. "redirecting" means the browser is leaving for the bank/UPI/Apple Pay page
-// and the order page will verify the payment when the customer returns.
+// An actual navigation unmounts the page. If it stays open, verify on the server.
 export const runPaymentFlow = async ({
   token,
   orderId,
@@ -86,29 +85,24 @@ export const runPaymentFlow = async ({
   requiresRedirect = false,
   onUpdate,
 }) => {
-  if (requiresRedirect) {
-    onUpdate({ status: "redirecting" });
-    await redirectToCashfreeCheckout(paymentSessionId);
-    return "redirecting";
+  let outcome={kind:"unavailable"};
+  if (!requiresRedirect) {
+    onUpdate({status:"opening"});
+    try { outcome=await openCashfreeModal(paymentSessionId); }
+    catch { /* Failed to load. A fresh SDK load may recover. */ }
   }
-
-  onUpdate({ status: "opening" });
-
-  let outcome;
-  try {
-    outcome = await openCashfreeModal(paymentSessionId);
-  } catch {
-    outcome = { kind: "unavailable" };
-  }
-
-  if (outcome.kind === "redirect") {
-    onUpdate({ status: "redirecting" });
-    return "redirecting";
-  }
-  if (outcome.kind === "unavailable") {
-    onUpdate({ status: "redirecting" });
-    await redirectToCashfreeCheckout(paymentSessionId);
-    return "redirecting";
+  if (outcome.kind==="unavailable" || outcome.kind==="redirect") {
+    onUpdate({status:"redirecting"});
+    let timer;
+    try {
+      const response=outcome.kind==="redirect" ? {} : await Promise.race([
+        redirectToCashfreeCheckout(paymentSessionId),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve({error:true}),30000);})
+      ]);
+      if (!response?.error) await wait(1500);
+    } catch { /* A rejected redirect cannot establish payment failure. */ }
+    finally { clearTimeout(timer); }
+    outcome={kind:"error"};
   }
 
   onUpdate({ status: "verifying" });

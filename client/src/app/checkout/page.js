@@ -15,7 +15,7 @@ import {
   totalSetsOf,
 } from "@/lib/setRules";
 import { useProductPrices } from "@/hooks/useProductPrices";
-import { loadBuyNow, clearBuyNow, markBuyNowOrder } from "@/lib/buyNow";
+import { loadBuyNow, clearBuyNow, markBuyNowOrder, cartRevision, markCartOrder } from "@/lib/buyNow";
 
 import {
   placeOrder,
@@ -46,6 +46,11 @@ function CheckoutRoute() {
 }
 
 const keyFor = (address, lines) => JSON.stringify([address, toOrderItems(lines)]);
+
+async function intentSlot(identity) {
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(identity));
+  return "sw.checkout."+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+}
 
 function Checkout({ mode, resumeId, replaces }) {
   const router = useRouter();
@@ -145,13 +150,31 @@ function Checkout({ mode, resumeId, replaces }) {
   // A notification deliberately restores one specific checkout.
   const cartKey = keyFor(selectedAddressId, items);
   const checkoutId = binding?.key === cartKey ? binding.id : "";
+  const identity=JSON.stringify([user?.id || user?._id || user?.email,mode,replaces,cartKey]);
   useEffect(() => {
-    if (checkoutId) return;
-    const timer = setTimeout(() => {
-      setBinding(selectedAddressId ? { key: cartKey, id: crypto.randomUUID() } : null);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [cartKey, checkoutId, selectedAddressId]);
+    if (!selectedAddressId || !isAuthenticated) return;
+    let cancelled=false;
+    (async()=>{
+      let slot;
+      try {
+        slot=await intentSlot(identity);
+        if(cancelled) return;
+        if(checkoutId) {
+          sessionStorage.setItem(slot,JSON.stringify({id:checkoutId,until:Date.now()+24*3600000,
+            newPurchase:binding?.newPurchase===true}));
+          return;
+        }
+        const saved=JSON.parse(sessionStorage.getItem(slot));
+        if(saved?.until>Date.now() && saved.until<=Date.now()+24*3600000 &&
+          /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(saved.id)){
+          setBinding({key:cartKey,id:saved.id,newPurchase:saved.newPurchase===true});
+          return;
+        }
+      } catch { /* Storage may be disabled. Server uniqueness still applies. */ }
+      if(!cancelled && !checkoutId) setBinding({key:cartKey,id:crypto.randomUUID()});
+    })();
+    return ()=>{cancelled=true;};
+  },[identity,isAuthenticated,cartKey,checkoutId,selectedAddressId,binding?.newPurchase]);
   const quoteKey = JSON.stringify([cartKey, checkoutId]);
   const restart = () => {
     setBinding({ key: cartKey, id: crypto.randomUUID() });
@@ -282,7 +305,9 @@ function Checkout({ mode, resumeId, replaces }) {
           : { gstin: "" },
       };
 
-      const res = await placeOrder(token, payload);
+      const revision = mode === "cart" ? cartRevision(user?.id || user?._id) : "";
+      const res = await placeOrder(token, {...payload,newPurchase:binding?.newPurchase===true});
+      try {sessionStorage.removeItem(await intentSlot(identity));} catch { /* optional storage */ }
       // Cart is NOT cleared here. It is cleared only once payment is confirmed
       // (my-orders/[id]). Pressing "Place Order" again reuses the same unpaid order.
       const createdOrderId = res.order._id;
@@ -292,6 +317,8 @@ function Checkout({ mode, resumeId, replaces }) {
         // so the payment-return page does NOT empty the customer's normal cart.
         clearBuyNow();
         markBuyNowOrder(createdOrderId);
+      } else if (revision) {
+        markCartOrder(createdOrderId, revision);
       }
 
       router.replace("/my-orders/"+createdOrderId);
@@ -474,6 +501,13 @@ function Checkout({ mode, resumeId, replaces }) {
                 </button>
               </p>
             )}
+            {mode!=="resume" && !resumeId && checkoutId && !binding?.newPurchase &&
+              <button type="button" className="sw-btn sw-btn--outline" onClick={()=>{
+                if(window.confirm("Start a separate purchase even if you have an unpaid order for these items?")){
+                  setBinding({key:cartKey,id:crypto.randomUUID(),newPurchase:true});
+                  setApproval(null);
+                }
+              }}>Start a separate purchase</button>}
             <div className="co-summary__total">
               <span>{quote ? (quote.shipping?.estimateUnavailable ? "Subtotal before shipping adjustment" : "Estimated total") : "Total (excl. GST)"}</span>
               <strong>

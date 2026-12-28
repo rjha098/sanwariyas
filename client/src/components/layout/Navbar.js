@@ -95,10 +95,12 @@ export default function Navbar() {
   // Cart count for the header icon (the cart works for guests too).
   const { itemCount: cartItemCount } = useCart();
 
-  useEffect(() => {
+  const [menuPath, setMenuPath] = useState(pathname);
+  if (menuPath !== pathname) {
+    setMenuPath(pathname);
     setMenuOpen(false);
     setMobMegaOpen(false);
-  }, [pathname]);
+  }
 
   // "View Catalogue" hint: ek hi baar timer chalta hai (page change par reset nahi hota).
   useEffect(() => {
@@ -187,7 +189,7 @@ export default function Navbar() {
           font-weight: 600;
           letter-spacing: 0.14em;
           text-transform: uppercase;
-          color: #C07F4A;
+          color: #874620;
           text-decoration: none;
           transition: color 0.3s ease;
           display: flex;

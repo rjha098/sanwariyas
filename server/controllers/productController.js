@@ -91,7 +91,10 @@ const getAdminProductById = async (req, res) => {
 };
 
 
-const fileUrl = (f) => f.publicUrl || `/uploads/products/${f.filename}`;
+const fileUrl = (f) => {
+  if (!f.publicUrl) throw new Error("Image upload was not confirmed.");
+  return f.publicUrl;
+};
 const uploadedUrls = (req) =>
   Object.values(req.files || {}).flat().map((f) => f.publicUrl).filter(Boolean);
 

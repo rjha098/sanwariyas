@@ -169,6 +169,7 @@ export const checkDeliverable = (countryInput) => {
   const international = country.key !== "india";
   if (international && !isInternationalEnabled()) {
     return {
+      code:"INTERNATIONAL_DISABLED",
       error:
         "International orders are not available online yet. Please contact us to place an export order.",
     };

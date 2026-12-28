@@ -78,7 +78,9 @@ export default function MyInquiryDetailPage() {
   }, [authChecking, isAuthenticated, router]);
 
   useEffect(() => {
-    if (token && params.id) fetchInquiry(false);
+    if (!(token && params.id)) return;
+    const timer=setTimeout(()=>fetchInquiry(false),0);
+    return ()=>clearTimeout(timer);
   }, [token, params.id, fetchInquiry]);
 
   useEffect(() => {

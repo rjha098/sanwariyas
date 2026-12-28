@@ -605,18 +605,20 @@ vi.mock("cashfree-pg", () => ({
   CFEnvironment: { SANDBOX: "SANDBOX", PRODUCTION: "PRODUCTION" },
   Cashfree: class {
     PGCreateOrder = async (req) => {
-      cf.created.push(req);
+      cf.created.push(req); if(cf.lost) throw Error("mock lost response");
       return {
         data: {
           payment_session_id: `sess-${cf.created.length}`,
-          ...req,
+          ...req, ...(cf.bad?{order_meta:{payment_methods:"upi"}}:{}),
           order_status: "ACTIVE",
           order_id: req.order_id,
         },
       };
     };
+    PGOrderFetchPayments=async()=>({data:[]});
     PGFetchOrder = async (id) => ({
-      data: { order_id: id, order_status: "ACTIVE" },
+      data: {...cf.created.at(-1), order_id:id, order_status:"ACTIVE",payment_session_id:"sess-1",
+        ...(cf.conflict?{order_meta:{}}:{})},
     });
   },
 }));
@@ -644,6 +646,7 @@ const ENV_KEYS = [
   "CASHFREE_SANDBOX_PAYPAL_APPROVED",
   "CASHFREE_SANDBOX_APPLE_PAY_APPROVED",
   "CASHFREE_SANDBOX_APPLE_PAY_DOMAIN_VERIFIED",
+  "CASHFREE_PROD_INTERNATIONAL_VERIFIED","CASHFREE_PROD_INTERNATIONAL_COUNTRIES",
   "CASHFREE_PROD_INTL_CARDS_APPROVED",
   "CASHFREE_PROD_PAYPAL_APPROVED",
   "CASHFREE_PROD_APPLE_PAY_APPROVED",
@@ -672,6 +675,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   cf.created.length = 0;
+  cf.bad=cf.lost=cf.conflict=false;
   ENV_KEYS.forEach((k) => delete process.env[k]);
   Object.assign(process.env, {
     CASHFREE_APP_ID: "test_app_id",
@@ -832,7 +836,7 @@ describe("R49/R50: payment method eligibility & country enforcement", () => {
 
     // Domain verified -> applepay included
     process.env.CASHFREE_APPLE_PAY_DOMAIN_VERIFIED = "true";
-    r = policy.resolvePaymentMethods({ country: "United States" });
+    r = policy.resolvePaymentMethods({ country: "United States",clientHints:{applePaySupported:true} });
     expect(r.paymentMethodsParam).toBe("cc,dc,paypal,applepay");
     expect(r.requiresRedirectForApplePay).toBe(true);
 
@@ -1308,4 +1312,71 @@ describe("webhook: signature, currency, idempotency, stock", () => {
     expect(r.code).toBe(200);
     expect(await Order.countDocuments()).toBe(before);
   });
+});
+
+const orders=await import("../services/orderService.js");
+const admin={id:String(new mongoose.Types.ObjectId()),role:"admin"};
+const confirm={revision:0,actualKg:4,charge:40,note:"Quoted parcel",action:"confirm",totalAmount:7530};
+const prep=async()=>{
+ Object.assign(process.env,{CASHFREE_INTERNATIONAL_ENABLED:"true",CASHFREE_INTL_CARDS_APPROVED:"true"});
+ const p=await makeProduct(),u=await makeUser("us",US_ADDR);
+ const placed=await place(u,p,await approvedExport(u,p));expect(placed.code,placed.body.message).toBe(201);
+ const orderId=placed.body.order._id;
+ const pay=async(body={revision:1,amount:7530})=>{
+  const r=res();await createSession({body,params:{orderId},authUser:{id:u.userId,role:"customer"}},r);return r;
+ };
+ return {orderId,u,p,pay};
+};
+it("R49 no shared approval or partial activation in production",()=>{
+ Object.assign(process.env,{CASHFREE_ENV:"PRODUCTION",CASHFREE_INTERNATIONAL_ENABLED:"true",
+   CASHFREE_INTL_CARDS_APPROVED:"true",CASHFREE_PROD_INTERNATIONAL_COUNTRIES:"canada"});
+ const check=()=>policy.resolvePaymentMethods({country:"Canada"});
+ expect(check().ok).toBe(false);
+ process.env.CASHFREE_PROD_INTERNATIONAL_VERIFIED="true";
+ expect(check().ok).toBe(false);
+ process.env.CASHFREE_PROD_INTL_CARDS_APPROVED="true";
+ expect(check().methods).toEqual(["cc","dc"]);
+ expect(policy.resolvePaymentMethods({country:"United States"}).ok).toBe(false);
+ process.env.CASHFREE_INTERNATIONAL_ENABLED="false";
+ expect(check().code).toBe("INTERNATIONAL_DISABLED");
+ expect(policy.getPublicPaymentCapabilities().methods.internationalCards).toBe(false);
+});
+it("R50 reuse checks old sessions, changed approvals, current restrictions and revocation",async()=>{
+ const {orderId,u,pay}=await prep();await orders.decideAmount(orderId,admin,confirm);
+ const verify=async()=>{const r=res();await (await import("../controllers/paymentController.js")).verifyPayment(
+ {params:{orderId},authUser:{id:u.userId,role:"customer"}},r);return r.body.canResume;};
+ expect((await pay({})).code).toBe(409);
+ expect((await pay()).code).toBe(200);
+ expect((await pay()).body.resumed).toBe(true);
+ expect(await verify()).toBe(true);
+ process.env.CASHFREE_INTL_CARDS_APPROVED="false";
+ expect((await pay()).code).toBe(400);
+ process.env.CASHFREE_PAYPAL_APPROVED="true";
+ expect((await pay()).code).toBe(409);
+ expect(await verify()).toBe(false);
+ process.env.CASHFREE_INTL_CARDS_APPROVED="true";process.env.CASHFREE_PAYPAL_APPROVED="false";
+ await Order.updateOne({_id:orderId},{$unset:{paymentPolicy:1}});
+ expect((await pay()).code).toBe(409);
+ expect(cf.created).toHaveLength(1);
+});
+it.each(["bad","lost","recover"])("R50 %s create reply checks exact ID without another charge",async(kind)=>{
+ const {orderId,pay}=await prep();await orders.decideAmount(orderId,admin,confirm);
+ cf.bad=kind==="bad";cf.lost=!cf.bad;cf.conflict=kind==="lost";
+ const r=await pay();
+ if(kind==="recover") expect(r.body.resumed).toBe(true);
+ else {expect(r.code).toBe(409);expect(r.body.paymentSessionId).toBeUndefined();}
+ expect(cf.created).toHaveLength(1);
+});
+it("L7 wallet-only checkout requires a positive device hint",async()=>{
+ Object.assign(process.env,{CASHFREE_INTERNATIONAL_ENABLED:"true",CASHFREE_APPLE_PAY_APPROVED:"true",CASHFREE_APPLE_PAY_DOMAIN_VERIFIED:"true"});
+ const p=await makeProduct(),u=await makeUser("us",US_ADDR),q=await approvedExport(u,p);
+ expect((await place(u,p,{...q,applePaySupported:false})).code).toBe(400);
+ expect((await place(u,p,{...q,applePaySupported:true})).code).toBe(201);
+});
+it("M1 one pending review across fresh checkout IDs, explicit separate purchase",async()=>{
+ const p=await makeProduct(),u=await makeUser("in",IN_ADDR);
+ const one=await place(u,p),two=await place(u,p);
+ expect(one.code).toBe(201);expect(two.code).toBe(200);
+ expect(one.body.order._id).toEqual(two.body.order._id);
+ expect((await place(u,p,{newPurchase:true})).code).toBe(201);
 });

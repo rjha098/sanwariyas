@@ -20,13 +20,16 @@
 //     → copy your organisation id into .env as ZOHO_ORGANIZATION_ID.
 //  5. node scripts/zohoSetup.js test   → should print "Connected".
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import {
   zohoConfig,
   zohoRequest,
   testConnection,
 } from "../services/zohoService.js";
 
-const [command, arg] = process.argv.slice(2);
+const [command, input] = process.argv.slice(2);
+const arg = command === "token" && input === "-" && !process.stdin.isTTY
+  ? readFileSync(0, "utf8").trim() : input;
 const cfg = zohoConfig();
 
 const exitWith = (message) => {
@@ -35,7 +38,8 @@ const exitWith = (message) => {
 };
 
 if (command === "token") {
-  if (!arg) exitWith("Usage: node scripts/zohoSetup.js token <GRANT_CODE>");
+  if (!process.stdout.isTTY) exitWith("Token output requires a private interactive terminal.");
+  if (!arg || arg === "-") exitWith("Supply a grant code through private stdin using token -.");
   if (!cfg.clientId || !cfg.clientSecret)
     exitWith("Set ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET in .env first.");
   const body = new URLSearchParams({
@@ -45,14 +49,14 @@ if (command === "token") {
     code: arg,
   });
   const response = await fetch(`${cfg.domains.accounts}/oauth/v2/token`, {
-    method: "POST",
+    method: "POST", redirect:"error", signal:AbortSignal.timeout(15000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
-  });
-  const json = await response.json();
-  if (!json.refresh_token)
+  }).catch(() => exitWith("Token endpoint unavailable."));
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || typeof json?.refresh_token !== "string" || !/^[A-Za-z0-9._~-]+$/.test(json.refresh_token))
     exitWith(
-      `Failed: ${JSON.stringify(json)}\n(The code is valid for 10 minutes only — generate a new one. Also check ZOHO_DC.)`,
+      `Token exchange failed.\n(The code is valid for 10 minutes only — generate a new one. Also check ZOHO_DC.)`,
     );
   console.log("\nAdd this to server/.env:\n");
   console.log(`ZOHO_REFRESH_TOKEN=${json.refresh_token}\n`);

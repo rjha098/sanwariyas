@@ -1,5 +1,6 @@
 // FILE: client/src/app/blog/[slug]/page.js
 
+import { getImageUrl } from "@/lib/imageUrl";
 import { BlogArticle, DraftPreview } from "./BlogArticle";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
@@ -45,7 +46,7 @@ export async function generateMetadata({ params, searchParams }) {
   }
 
   // Use bannerImage for SEO OG graph if available, else fallback to featuredImage
-  const seoImage = blog.bannerImage ? `${IMAGE_URL}${blog.bannerImage}` : (blog.featuredImage ? `${IMAGE_URL}${blog.featuredImage}` : "/images/og-blog.png");
+  const seoImage = blog.bannerImage ? getImageUrl(blog.bannerImage) : (blog.featuredImage ? getImageUrl(blog.featuredImage) : "/images/og-blog.png");
 
   return {
     title: `${blog.title} | SANWARIYAS Wholesale Ethnic Wear Journal`,

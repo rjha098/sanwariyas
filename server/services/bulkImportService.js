@@ -14,6 +14,7 @@ import Order from "../models/Order.js";
 import { optimizeImage } from "./imageService.js";
 import {
   uploadBuffer,
+  publicUrlForKey,
   deleteByUrls,
   isR2Configured,
   getMissingR2Env,
@@ -28,7 +29,8 @@ import {
   validateRow,
   normalizeImageName,
 } from "../utils/bulkImportRules.js";
-import ExcelJS from "exceljs";
+import { crc32 } from "node:zlib";
+import { parseProductWorkbook } from "../utils/combinedImportWorkbook.js";
 const MAX_ZIP_ENTRIES = MAX_ROWS * 5 + 100; // 1 main + 4 extra images per row
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024; // one source photo
 
@@ -94,10 +96,18 @@ const readEntry = async (entry) => {
     throw new Error(
       `"${entry.path}" is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
     );
-  const buffer = await entry.buffer();
-  if (buffer.length > MAX_IMAGE_BYTES)
-    throw new Error(`"${entry.path}" is too large.`);
-  return buffer;
+  const chunks = [];
+  let length = 0, checksum = 0;
+  for await (const chunk of entry.stream()) {
+    length += chunk.length;
+    if (length > MAX_IMAGE_BYTES || length > entry.uncompressedSize)
+      throw new Error("Image exceeds its ZIP entry size or upload limit.");
+    checksum = crc32(chunk, checksum);
+    chunks.push(chunk);
+  }
+  if (length !== entry.uncompressedSize || checksum !== entry.crc32)
+    throw new Error("Corrupt image in ZIP. Recreate the ZIP and retry.");
+  return Buffer.concat(chunks, length);
 };
 
 const REQUIRED_COLUMNS = ["sku", "name", "description", "price", "category", "image"];
@@ -111,27 +121,40 @@ const detectDelimiter = (text) => {
   return counts[0][1] > 0 ? counts[0][0] : ",";
 };
 
-const parseCsv = async (csvPath) => {
+const parseProducts = async (csvPath) => {
+  const raw = await fs.readFile(csvPath);
   let rows;
-  try {
-    const raw = await fs.readFile(csvPath);
-    rows = parse(raw, {
-      columns: (header) =>
-        header.map((h) => canonicalHeader(h) || `__ignored_${String(h).trim()}`),
-      delimiter: detectDelimiter(raw.toString("utf8")),
-      skip_empty_lines: true,
-      trim: true,
-      bom: true,
-      relax_column_count: true,
-    });
-  } catch (error) {
-    throw new Error(`CSV could not be read: ${error.message}`);
+  if (/\.xlsx$/i.test(csvPath)) {
+    rows = await parseProductWorkbook(raw);
+  } else {
+    try {
+      rows = parse(raw, {
+        columns: (header) => {
+          const seen = new Set();
+          return header.map((label) => {
+            const field = canonicalHeader(label);
+            if (typeof field !== "string") return false;
+            if (seen.has(field)) throw new Error(`Duplicate column "${field}".`);
+            seen.add(field);
+            return field;
+          });
+        },
+        delimiter: detectDelimiter(raw.toString("utf8")),
+        skip_empty_lines: true,
+        trim: true,
+        bom: true,
+        relax_column_count: true,
+        to: MAX_ROWS + 1,
+      }).map((fields, i) => ({ fields, index: i + 2 }));
+    } catch (error) {
+      throw new Error(`CSV could not be read: ${error.message}`);
+    }
   }
-  if (!rows.length) throw new Error("CSV has no data rows.");
+  if (!rows.length) throw new Error("Product sheet has no data rows.");
   if (rows.length > MAX_ROWS)
-    throw new Error(`CSV has more than ${MAX_ROWS} rows — split it into smaller files.`);
+    throw new Error(`Product sheet has more than ${MAX_ROWS} rows — split it into smaller files.`);
   for (const required of REQUIRED_COLUMNS) {
-    if (!(required in rows[0]))
+    if (!Object.hasOwn(rows[0].fields, required))
       throw new Error(`The "${required}" column is missing. Download the template to see all columns.`);
   }
   return rows;
@@ -160,7 +183,11 @@ const processRow = async ({ data, existing, zipIndex, mode, actor, guard }) => {
   try {
     const fields = { ...data };
     delete fields.imageNames;
-    if (isStockMasterZoho()) delete fields.stock;
+    if (isStockMasterZoho()) {
+      // null is untracked stock. A new linked SKU must wait for the first confirmed pull.
+      if (existing) delete fields.stock;
+      else fields.stock = 0;
+    }
 
     const conflict = bulkStockConflict(existing, fields.stock);
     if (conflict) throw new Error(conflict);
@@ -169,7 +196,8 @@ const processRow = async ({ data, existing, zipIndex, mode, actor, guard }) => {
       const buffer = await readEntry(zipIndex.index.get(name));
       const result = await optimizeImage(buffer);
       const key = `products/${data.slug}/${result.hash}.webp`;
-      urls.push(await uploadBuffer(key, result.buffer, "image/webp"));
+      urls.push(publicUrlForKey(key));
+      await uploadBuffer(key, result.buffer, "image/webp", { verifySize:true });
       stats.before += result.originalBytes;
       stats.after += result.bytes;
       if (result.overTarget) stats.overTarget += 1;
@@ -242,15 +270,14 @@ const processRow = async ({ data, existing, zipIndex, mode, actor, guard }) => {
 const runJob = async (job, { csvPath, zipPath, mode, lease }) => {
   try {
     job.status = "running";
-    const rows = await parseCsv(csvPath);
+    const rows = await parseProducts(csvPath);
     const zipIndex = await indexZip(zipPath);
 
     // 1. validate every row (no uploads yet)
     const seenSku = new Map();
     const seenSlug = new Map();
     const plan = [];
-    rows.forEach((raw, i) => {
-      const rowNumber = i + 2;
+    rows.forEach(({ fields: raw, index: rowNumber }) => {
       const { errors, data } = validateRow(raw);
 
       if (data.sku) {
@@ -332,7 +359,6 @@ const runJob = async (job, { csvPath, zipPath, mode, lease }) => {
         willCreate: job.rows.filter((r) => r.status === "will-create").length,
         willUpdate: job.rows.filter((r) => r.status === "will-update").length,
       };
-      job.status = "done";
       return;
     }
 
@@ -382,7 +408,6 @@ const runJob = async (job, { csvPath, zipPath, mode, lease }) => {
       await new Promise((r) => setImmediate(r)); // keep the API responsive 
          }
     job.summary = { total: plan.length, ...totals };
-    job.status = "done";
 
     // New products: pull their stock + link zohoItemId right away (best effort).
     if (isStockMasterZoho() && totals.created + totals.updated > 0) {
@@ -393,14 +418,14 @@ const runJob = async (job, { csvPath, zipPath, mode, lease }) => {
       }
     }
   } catch (error) {
-    job.status = "failed";
-    job.error = error.message;
+    job.error = error.message || "Product import failed.";
   } finally {
     await lease?.release();
-    job.finishedAt = Date.now();
-    runningJobId = null;
     await safeRemove(csvPath);
     await safeRemove(zipPath);
+    runningJobId = null;
+    job.finishedAt = Date.now();
+    job.status = job.error ? "failed" : "done";
   }
 };
 

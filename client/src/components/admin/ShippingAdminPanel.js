@@ -540,7 +540,8 @@ function QuotesTab({ token, notify }) {
     }
   }, [token, status, notify]);
   useEffect(() => {
-    load();
+    const timer=setTimeout(()=>load(),0);
+    return ()=>clearTimeout(timer);
   }, [load]);
   return (
     <div>

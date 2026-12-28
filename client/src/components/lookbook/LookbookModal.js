@@ -3,6 +3,8 @@
 
 "use client";
 
+import NextImage from "next/image";
+
 import { useEffect, useRef, useState } from "react";
 import { getImageUrl } from "@/lib/imageUrl";
 import {
@@ -12,7 +14,8 @@ import {
 } from "@/components/lookbook/LookbookGrid";
 
 const fallback = (e) => {
-  e.currentTarget.onerror = null;
+  if (e.currentTarget.dataset.fallback) return;
+  e.currentTarget.dataset.fallback = "1";
   e.currentTarget.src = "/images/placeholder.png";
 };
 
@@ -55,8 +58,16 @@ export default function LookbookModal({
   const prev = () => onIndex((index - 1 + count) % count);
   const next = () => onIndex((index + 1) % count);
 
-  useEffect(() => setZoom(false), [index]);
-  useEffect(() => setLoaded(false), [index, zoom]);
+  const [shownIndex, setShownIndex] = useState(index);
+  if (shownIndex !== index) {
+    setShownIndex(index);
+    setZoom(false);
+    setLoaded(false);
+  }
+  const changeZoom = (value) => {
+    setLoaded(false);
+    setZoom(value);
+  };
 
   // focus management + scroll lock
   useEffect(() => {
@@ -145,7 +156,7 @@ export default function LookbookModal({
           <button
             type="button"
             className="lb-btn lb-btn--sm"
-            onClick={() => setZoom((z) => !z)}
+            onClick={() => changeZoom(!zoom)}
             aria-pressed={zoom}
           >
             {zoom ? "Fit to screen" : "Zoom in"}
@@ -166,7 +177,7 @@ export default function LookbookModal({
         className={`lb-stage${zoom ? " is-zoomed" : ""}`}
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
-        onClick={() => zoom && setZoom(false)}
+        onClick={() => zoom && changeZoom(false)}
       >
         {!loaded && <span className="lbx-spinner" aria-hidden="true" />}
         {count > 1 && !zoom && (
@@ -195,14 +206,14 @@ export default function LookbookModal({
             </button>
           </>
         )}
-        <img
+        <NextImage unoptimized width={1200} height={1600} loading="eager"
           key={`${item._id}-${zoom}`}
           ref={(el) => {
             if (el && el.complete && el.naturalWidth > 0 && !loaded) {
               setLoaded(true);
             }
           }}
-          className={`lbx-modal-img${loaded ? " is-loaded" : ""}`}
+          className={`w-auto h-auto lbx-modal-img${loaded ? " is-loaded" : ""}`}
           src={getImageUrl(
             zoom ? item.full || item.image : item.display || item.image,
           )}

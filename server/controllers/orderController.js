@@ -136,7 +136,7 @@
 
 //     const delivery = checkDeliverable(shippingAddress.country);
 //     if (delivery.error) {
-//       return res.status(400).json({ success: false, message: delivery.error });
+//       return res.status(400).json({ success: false, code:delivery.code, message: delivery.error });
 //     }
 //     if (delivery.international && !toCashfreePhone(buyer.phone)) {
 //       return res.status(400).json({
@@ -495,12 +495,13 @@ export const createOrder = async (req, res) => {
 
     const delivery = checkDeliverable(shippingAddress.country);
     if (delivery.error) {
-      return res.status(400).json({ success: false, message: delivery.error });
+      return res.status(400).json({ success: false, code:delivery.code, message: delivery.error });
     }
 
     // R49/R50: Block international orders before creation/stock-hold if no approved payment methods exist.
     const paymentPolicy = resolvePaymentMethods({
       country: shippingAddress.country,
+      clientHints:{applePaySupported:req.body?.applePaySupported===true},
       currency: "INR",
     });
     if (!paymentPolicy.ok) {
@@ -541,6 +542,7 @@ export const createOrder = async (req, res) => {
       shippingAddress,
       {
         forReview: true,
+        newPurchase:req.body.newPurchase===true,
         replaces: req.body.replaces,
         shippingQuoteId,
         shippingAddressId,

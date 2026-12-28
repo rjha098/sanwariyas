@@ -2,6 +2,8 @@
 
 "use client";
 
+import NextImage from "next/image";
+
 import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { useToast } from "@/hooks/useToast";
 
@@ -280,27 +282,28 @@ export default function LookbookCropEditor({
 
   // A toast provider update must not restart an authenticated image download.
   const reportPreviewFailure = useEffectEvent(() => setError("Could not load private image preview."));
-  useEffect(() => {
-    clearResult();
-    cancelAutoCrop();
-
-    textRequest.current?.abort();
-    textRequest.current = null;
+  const [previewFor, setPreviewFor] = useState(null);
+  if (!previewFor || previewFor.item !== itemId ||
+      previewFor.catalogue !== catalogueId || previewFor.token !== token) {
+    setPreviewFor({ item: itemId, catalogue: catalogueId, token });
+    setResultUrl("");
+    setPreviewing(false);
+    setAutoDetecting(false);
     setExtractingText(false);
     setSelectionMode("garment");
     setSourceUrl("");
     setErrorState("");
     setNoticeState("");
-    setLoading(false);
+    setLoading(Boolean(itemId && token));
+  }
 
+  useEffect(() => {
     if (!itemId || !token) return;
 
     const controller = new AbortController();
 
     let active = true;
     let objectUrl = "";
-
-    setLoading(true);
 
     const start = setTimeout(() => {
       fetchCatalogueItemPreview(token, catalogueId, itemId, controller.signal)
@@ -1539,7 +1542,7 @@ export default function LookbookCropEditor({
                 onPointerUp={finishCrop}
                 onPointerCancel={finishCrop}
               >
-                <img
+                <NextImage unoptimized width={1200} height={1600} loading="eager"
                   ref={imageRef}
                   src={sourceUrl}
                   alt="Original catalogue page"
@@ -1605,10 +1608,10 @@ export default function LookbookCropEditor({
           </h4>
 
           {resultUrl || approvedImage ? (
-            <img
+            <NextImage unoptimized width={1200} height={1600} loading="eager"
               src={resultUrl || approvedImage}
               alt="Cropped garment preview"
-              className="mx-auto max-h-[620px] max-w-full object-contain"
+              className="mx-auto w-auto h-auto max-h-[620px] max-w-full object-contain"
             />
           ) : (
             <div className="flex min-h-[240px] items-center justify-center text-center text-sm text-[#96795F]">
@@ -1985,11 +1988,11 @@ export default function LookbookCropEditor({
                     </select>
                   </label>
                   {row.preview && (
-                    <img
+                    <NextImage unoptimized width={1200} height={1600}
                       src={row.preview}
                       loading="lazy"
                       alt={`Cropped page ${row.pageNumber}`}
-                      className="mx-auto max-h-72 w-full object-contain"
+                      className="mx-auto max-h-72 w-full h-auto object-contain"
                     />
                   )}
                   <label className="my-2 flex gap-2 text-sm">

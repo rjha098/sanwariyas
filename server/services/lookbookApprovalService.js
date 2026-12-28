@@ -1,3 +1,4 @@
+import { retirePages, detachApprovedPreviews } from "./mediaStorage.js";
 //File: server/services/lookbookApprovalServices.js 
 
 import { materializeLookbookSource } from "./lookbookPdfService.js";
@@ -102,46 +103,6 @@ const cleanupWorkDir = async (workDir) => {
   }
 };
 
-const cleanupApprovedPreviews = async (item, catalogueId) => {
-  const prefix = `lookbooks/previews/${catalogueId}/`;
-  const keys = [
-    ...new Set(
-      Object.values(item.sourceAssets || {}).filter(
-        (key) => typeof key === "string" && key.startsWith(prefix),
-      ),
-    ),
-  ];
-  if (!keys.length) return;
-  try {
-    for (const key of keys) {
-      if (
-        !(await Lookbook.exists({
-          _id: { $ne: item._id },
-          $or: ["full", "display", "thumb"].map((f) => ({
-            [`sourceAssets.${f}`]: key,
-          })),
-        }))
-      ) {
-        await deleteR2Keys([key], { privateObject: true });
-      }
-    }
-    await Lookbook.updateOne(
-      {
-        _id: item._id,
-        catalogueId,
-        cropStatus: "approved",
-        "sourceAssets.full": item.sourceAssets.full,
-      },
-      { $set: { sourceAssets: { full: "", display: "", thumb: "" } } },
-    );
-  } catch (error) {
-    console.error(
-      "[lookbook-approval] Preview cleanup pending:",
-      error.message,
-    );
-  }
-};
-
 const formatApprovedItem = (item) => ({
   _id: item._id,
 
@@ -227,7 +188,7 @@ export const approveLookbookCrop = async ({
         if (
           !(await Lookbook.exists({ $or: fields.map((f) => ({ [f]: url })) }))
         ) {
-          await deleteR2Keys([key]);
+          await retirePages([key]);
         }
       } catch (error) {
         console.error("[lookbook] Old image cleanup pending:", error.message);
@@ -383,7 +344,7 @@ export const approveLookbookCrop = async ({
 
     saved = true;
 
-    await cleanupApprovedPreviews(item, catalogueId);
+    await detachApprovedPreviews(item).catch(() => console.warn("[storage] Preview cleanup deferred"));
     await cleanupOld();
     return formatApprovedItem(updated);
   } catch (error) {
@@ -419,7 +380,7 @@ export const approveLookbookCrop = async ({
       ) {
         saved = true;
 
-        await cleanupApprovedPreviews(item, catalogueId);
+        await detachApprovedPreviews(item).catch(() => console.warn("[storage] Preview cleanup deferred"));
         await cleanupOld();
         return formatApprovedItem(persistedItem);
       }

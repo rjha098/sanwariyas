@@ -5,11 +5,11 @@ import rateLimit from "express-rate-limit";
 import {
   createSession,
   verifyPayment,
-  refundStatus,
+  refundStatus, resolveRefund,
   handleWebhook,
   getPaymentConfig,
 } from "../controllers/paymentController.js";
-import { requireAuth } from "../utils/authUtils.js";
+import { auditIdentity, requireAdmin, requireAuth } from "../utils/authUtils.js";
 
 const router = express.Router();
 router.use((_req, res, next) => {
@@ -25,9 +25,13 @@ router.get("/config", getPaymentConfig);
 router.post("/session/:orderId", requireAuth, createSession);
 router.get("/verify/:orderId", requireAuth, verifyPayment);
 
+router.post("/refunds/:orderId/resolve", requireAdmin, rateLimit({
+  windowMs:60000, max:8, keyGenerator:req=>auditIdentity(req.authUser),
+}), resolveRefund);
+
 router.get("/refunds/:orderId", requireAuth, rateLimit({
   windowMs:60_000, max:12, standardHeaders:true, legacyHeaders:false,
-  keyGenerator:req=>String(req.authUser.id),
+  keyGenerator:req=>auditIdentity(req.authUser),
 }), refundStatus);
 
 // Called by Cashfree's servers — NOT behind requireAuth; authenticity is the

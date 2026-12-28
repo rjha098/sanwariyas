@@ -39,6 +39,13 @@ export const getMissingR2Env = () => {
       "R2_PUBLIC_URL (must be the bucket's public https://pub-xxxx.r2.dev or custom-domain URL, not the cloudflarestorage.com API endpoint)",
     );
   }
+  if (process.env.R2_PUBLIC_URL) {
+    try {
+      const url = new URL(process.env.R2_PUBLIC_URL);
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+        missing.push("Invalid R2 public origin");
+    } catch { missing.push("Invalid R2 public origin"); }
+  }
   return missing;
 };
 
@@ -47,13 +54,13 @@ export const isR2Configured = () => getMissingR2Env().length === 0;
 const publicBase = () => (process.env.R2_PUBLIC_URL || "").replace(/\/+$/, "");
 
 const getClient = () => {
-  if (client) return client;
   const missing = getMissingR2Env();
   if (missing.length) {
     throw new Error(
       `Cloudflare R2 is not configured. Missing: ${missing.join(", ")}`,
     );
   }
+  if (client) return client;
   client = new S3Client({
     region: "auto",
     endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -83,7 +90,8 @@ const resolveBucket = (privateObject = false) => {
     );
   }
 
-  if (privateObject && bucket === process.env.R2_BUCKET) {
+  if (bucket !== bucket.trim() || /[\\/]/.test(bucket)) throw new Error("Invalid R2 bucket.");
+  if (privateObject && bucket.toLowerCase() === process.env.R2_BUCKET?.trim().toLowerCase()) {
     throw new Error("Private and public R2 buckets must be different.");
   }
 
@@ -107,7 +115,8 @@ export const uploadVerifiedFile = async (
 ) => {
   const bucket = resolveBucket(privateObject);
 
-  const stats = await fsp.stat(filePath);
+  const buffered = Buffer.isBuffer(filePath);
+  const stats = buffered ? { size: filePath.length, isFile: () => true } : await fsp.stat(filePath);
 
   if (!stats.isFile() || stats.size <= 0) {
     throw new Error("Invalid or empty upload file.");
@@ -119,7 +128,7 @@ export const uploadVerifiedFile = async (
     new PutObjectCommand({
       Bucket: bucket,
       Key: key,
-      Body: fs.createReadStream(filePath),
+      Body: buffered ? filePath : fs.createReadStream(filePath),
       ContentLength: stats.size,
       ContentType: contentType,
       CacheControl:
@@ -185,6 +194,27 @@ export const r2ObjectExists = async (key, { privateObject = false } = {}) => {
   }
 };
 
+// Private, bounded downloads only. Never generate a public URL or redirect.
+export async function readPrivateSample(key, limit) {
+  const bucket = resolveBucket(true);
+  const { Body, ContentLength } = await getClient().send(
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+  );
+  const chunks = [];
+  let size = 0;
+  try {
+    if (!Number.isSafeInteger(ContentLength) || ContentLength < 1 || ContentLength > limit)
+      throw new Error("Invalid attachment length.");
+    for await (const chunk of Body) {
+      size += chunk.length;
+      if (size > ContentLength) throw new Error("Oversized attachment.");
+      chunks.push(chunk);
+    }
+    if (size !== ContentLength) throw new Error("Truncated attachment.");
+    return Buffer.concat(chunks);
+  } finally { Body?.destroy?.(); }
+}
+
 export const downloadR2File = async (
   key,
   destination,
@@ -205,18 +235,21 @@ export const downloadR2File = async (
     throw new Error("R2 object is empty.");
   }
 
+  let created = false;
   try {
+    const out = fs.createWriteStream(destination,{ flags:"wx", mode:0o600 });
+    out.once("open", () => { created = true; });
     await pipeline(
       result.Body,
-      fs.createWriteStream(destination, {
-        flags: "wx",
-      }),
+      out,
     );
-
+    const size = (await fsp.stat(destination)).size;
+    if (!size || (result.ContentLength != null && size !== Number(result.ContentLength)))
+      throw new Error("R2 download length mismatch.");
     return destination;
   } catch (error) {
     // Do not remove an existing destination file.
-    if (error.code !== "EEXIST") {
+    if (created) {
       await fsp
         .rm(destination, {
           force: true,
@@ -228,7 +261,7 @@ export const downloadR2File = async (
   }
 };
 
-export const uploadBuffer = async (key, body, contentType = "image/webp") => {
+export const uploadBuffer = async (key, body, contentType = "image/webp", { verifySize = false } = {}) => {
   await getClient().send(
     new PutObjectCommand({
       Bucket: process.env.R2_BUCKET,
@@ -239,8 +272,26 @@ export const uploadBuffer = async (key, body, contentType = "image/webp") => {
       CacheControl: "public, max-age=31536000, immutable",
     }),
   );
+  if (verifySize) {
+    const result = await getClient().send(new HeadObjectCommand({Bucket:resolveBucket(false),Key:key}));
+    if (!body.length || result.ContentLength !== body.length) throw new Error("R2 file size verification failed.");
+  }
   return publicUrlForKey(key);
 };
+
+// Inventory reconciliation can match this digest without exposing a customer's key.
+export async function flagStorageReview(key,reason) {
+  if (!key) return;
+  const { createHash } = await import("node:crypto");
+  const digest = createHash("sha256").update(key).digest("hex");
+  console.warn("[storage] Review required",reason,digest);
+  try {
+    const { default:mongoose } = await import("mongoose");
+    if (mongoose.connection.readyState !== 1) return;
+    const { logAudit } = await import("./auditService.js");
+    await logAudit({action:"storage.review",entityType:"media",entityId:digest,entityLabel:reason});
+  } catch { /* keep the application log when the audit store is unavailable */ }
+}
 
 // Best-effort delete of R2 objects given their public urls. Never throws.
 export const deleteByUrls = async (urls = []) => {
@@ -249,12 +300,15 @@ export const deleteByUrls = async (urls = []) => {
     const keys = [];
     for (const url of new Set(urls)) {
       const key = keyFromPublicUrl(url);
-      if (!key || await retainImportImage(url)) continue;
+      if (!/^products\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:webp|jpe?g|png|gif)$/i.test(key) ||
+          await retainImportImage(url)) continue;
       keys.push(key);
     }
     // Reuse the per-object error check even when R2 responds with HTTP 200.
-    return await deleteR2Keys(keys);
+    try { return await deleteR2Keys(keys); }
+    catch { return await deleteR2Keys(keys); }
   } catch {
+    for (const url of new Set(urls)) await flagStorageReview(keyFromPublicUrl(url),"product cleanup");
     console.error("R2 delete failed. Cleanup is unconfirmed.");
     return 0;
   }

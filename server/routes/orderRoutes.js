@@ -13,7 +13,7 @@ import {
   cancellation, confirmAmount,
 } from "../controllers/orderController.js";
 import rateLimit from "express-rate-limit";
-import { requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
+import { auditIdentity, requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
 
 const router = express.Router();
 
@@ -47,7 +47,7 @@ router.get("/my-orders", requireAuth, getMyOrders);
 
 router.post("/:id/cancellation", requireAuth, rateLimit({
   windowMs: 15 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false,
-  keyGenerator: req => String(req.authUser.id),
+  keyGenerator: req => auditIdentity(req.authUser),
   message: { success:false, message:"Too many requests. Try again later." },
 }), cancellation);
 

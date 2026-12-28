@@ -34,8 +34,17 @@ const exportLimiter = rateLimit({
 });
 
 // Customer/Guest routes
-router.post("/", handleInquiryUpload, submitInquiry);
+import {MongoRateLimitStore} from "../utils/mongoRateLimitStore.js";
+const uploadLimiter=rateLimit({
+  windowMs:15*60*1000,limit:8,standardHeaders:true,legacyHeaders:false,
+  store:new MongoRateLimitStore({prefix:"inquiry-upload"}),
+  skip:req=>!req.is("multipart/form-data"),
+  message:{success:false,message:"Too many uploads. Please try again later."},
+});
+router.post("/", uploadLimiter, handleInquiryUpload, submitInquiry);
 router.get("/my-inquiries", requireAuth, getMyInquiries);
+import { sampleHandler } from "../services/attachmentAccess.js";
+router.get("/:id/samples/:index", requireAuth, sampleHandler());
 
 // Attach earlier guest inquiries to this account (email-code verified).
 router.post("/claim/request", requireAuth, claimRequest);

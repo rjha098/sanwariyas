@@ -1,5 +1,6 @@
 //File : server/scripts/seedInstagramToken.js 
 
+import { readFileSync } from "node:fs";
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 import InstagramConfig from "../models/InstagramConfig.js";
@@ -10,10 +11,12 @@ dotenv.config();
 const ASSUMED_DAYS_VALID = 45;
 
 const run = async () => {
-  const token = (process.argv[2] || "").trim();
-  if (!token) {
+  // Use "-" with private stdin to keep the token out of shell history.
+  const token = (process.argv[2] === "-" && !process.stdin.isTTY
+    ? readFileSync(0, "utf8") : process.argv[2] || "").trim();
+  if (!token || token === "-") {
     console.error(
-      'Usage: node scripts/seedInstagramToken.js "PASTE_THE_TOKEN_HERE"',
+      'Usage: node scripts/seedInstagramToken.js - (supply the token through private stdin)',
     );
     // Forceful exit ki jagah graceful return
     process.exitCode = 1;
@@ -23,14 +26,12 @@ const run = async () => {
   // 1. Make sure Instagram accepts the token before saving anything.
   const meRes = await fetch(
     `https://graph.instagram.com/me?fields=user_id,username&access_token=${encodeURIComponent(token)}`,
+    { signal:AbortSignal.timeout(15000), redirect:"error" },
   );
   const me = await meRes.json();
 
   if (!meRes.ok || !me.username) {
-    console.error(
-      "Instagram rejected this token:",
-      me?.error?.message || JSON.stringify(me),
-    );
+    console.error("Instagram rejected the token.");
     console.error(
       "Generate a fresh token in the Meta App Dashboard and try again.",
     );
@@ -38,7 +39,7 @@ const run = async () => {
     process.exitCode = 1;
     return;
   }
-  console.log(`Token is valid. Connected account: @${me.username}`);
+  console.log("Token is valid.");
 
   // 2. Save it.
   if (!process.env.MONGODB_URI) {
@@ -62,7 +63,7 @@ const run = async () => {
   try {
     const result = await syncInstagramReels();
     console.log(
-      `First sync complete: found ${result.fetched} video(s) on @${me.username}.`,
+      `First sync complete: found ${result.fetched} video(s).`,
     );
     if (result.fetched === 0) {
       console.log(
@@ -70,15 +71,16 @@ const run = async () => {
       );
     }
   } catch (err) {
-    console.error("Token was saved, but the first sync failed:", err.message);
+    console.error("Token was saved, but the first sync failed.");
     process.exitCode = 1;
   }
 
   await mongoose.disconnect();
 };
 
-run().catch((err) => {
-  console.error("Failed:", err);
+run().catch(async () => {
+  console.error("Instagram setup failed.");
+  await mongoose.disconnect().catch(() => {});
   // Yahan se bhi process.exit(1) hata kar graceful banaya
   process.exitCode = 1;
 });

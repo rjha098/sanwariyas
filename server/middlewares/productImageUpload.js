@@ -4,18 +4,18 @@ import fs from "fs";
 import path from "path";
 import multer from "multer";
 import { optimizeImage } from "../services/imageService.js";
-import { uploadBuffer, isR2Configured, getMissingR2Env } from "../services/r2Service.js";
+import { randomUUID } from "node:crypto";
+import { uploadVerifiedFile, deleteByUrls, publicUrlForKey, isR2Configured, getMissingR2Env } from "../services/r2Service.js";
 
 const TMP_DIR = path.join(process.cwd(), "storage", "product-tmp");
 const MAX_MB = Number(process.env.PRODUCT_IMAGE_MAX_MB) || 15;
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    fs.mkdirSync(TMP_DIR, { recursive: true });
-    cb(null, TMP_DIR);
+    fs.mkdir(TMP_DIR, { recursive: true, mode:0o700 }, err => cb(err, TMP_DIR));
   },
   filename: (req, file, cb) =>
-    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}.tmp`),
+    cb(null, `${randomUUID()}.tmp`),
 });
 
 const fileFilter = (req, file, cb) => {
@@ -54,6 +54,7 @@ const removeFile = (p) => {
 export const processProductImages = async (req, res, next) => {
   const files = req.files ? Object.values(req.files).flat() : [];
   if (!files.length) return next();
+  const uploaded = [];
   try {
     if (!isR2Configured()) {
       throw new Error(`Image storage (Cloudflare R2) is not configured: ${getMissingR2Env().join(", ")}`);
@@ -61,12 +62,22 @@ export const processProductImages = async (req, res, next) => {
     for (const f of files) {
       const buffer = await fs.promises.readFile(f.path);
       const out = await optimizeImage(buffer); // rejects fake / non-image files
-      f.publicUrl = await uploadBuffer(`products/manual/${out.hash}.webp`, out.buffer, "image/webp");
+      const key = `products/manual/${randomUUID()}/${out.hash}.webp`;
+      const url = publicUrlForKey(key);
+      try {
+        f.publicUrl = (await uploadVerifiedFile(key,out.buffer,"image/webp")).url;
+      } catch (error) {
+        if (![409,412].includes(error.$metadata?.httpStatusCode) && error.name !== "PreconditionFailed")
+          uploaded.push(url);
+        throw new Error("Product image upload failed.");
+      }
+      uploaded.push(f.publicUrl);
     }
-    files.forEach((f) => removeFile(f.path));
-    next();
   } catch (error) {
-    files.forEach((f) => removeFile(f.path));
-    res.status(400).json({ success: false, message: error.message || "Image processing failed." });
+    await deleteByUrls(uploaded);
+    return res.status(400).json({ success: false, message: error.message || "Image processing failed." });
+  } finally {
+    files.forEach(f => removeFile(f.path));
   }
+  return next();
 };

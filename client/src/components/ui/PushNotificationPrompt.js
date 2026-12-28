@@ -58,6 +58,12 @@ export default function PushNotificationPrompt() {
   const [mode, setMode] = useState(null); // null | "ask" | "ios-install" | "blocked" | "done"
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [promptToken, setPromptToken] = useState(token);
+  if (promptToken !== token) {
+    setPromptToken(token);
+    setMode(null);
+    setMsg("");
+  }
 
   useEffect(() => {
     // the service worker also makes the site installable — register it for everyone
@@ -71,7 +77,9 @@ export default function PushNotificationPrompt() {
 
     const debug =
       new URLSearchParams(window.location.search).get("pushdebug") === "1";
-    const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || 0);
+    let dismissedAt = 0;
+    try { dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || 0); }
+    catch { /* No saved dismissal available. */ }
     const recentlyDismissed = !debug && Date.now() - dismissedAt < SEVEN_DAYS;
 
     // iPhone / iPad opened in Safari (not from the home-screen icon)
@@ -97,13 +105,12 @@ export default function PushNotificationPrompt() {
       });
       return;
     }
-    if (Notification.permission === "denied") {
-      if (!recentlyDismissed) setMode("blocked");
-      return;
-    }
     if (recentlyDismissed) return;
-
-    const t = setTimeout(() => setMode("ask"), 4000);
+    const denied = Notification.permission === "denied";
+    const t = setTimeout(() => {
+      if (Notification.permission === "denied") setMode("blocked");
+      else if (Notification.permission === "default") setMode("ask");
+    }, denied ? 0 : 4000);
     return () => clearTimeout(t);
   }, [isAuthenticated, token]);
 
@@ -141,7 +148,7 @@ export default function PushNotificationPrompt() {
     return () => clearTimeout(t);
   }, [mode]);
 
-  if (!mode || /^\/(?:checkout|my-orders|operations-center\/orders)(?:\/|$)/.test(path || "")) return null;
+  if (!isAuthenticated || !token || !mode || /^\/(?:checkout|my-orders|operations-center\/orders)(?:\/|$)/.test(path || "")) return null;
 
   return (
     <div

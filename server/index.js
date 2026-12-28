@@ -10,8 +10,9 @@ import connectDB from "./config/db.js";
 import { resumeInterruptedCatalogues } from "./services/lookbookPdfService.js";
 
 import rateLimit from "express-rate-limit";
-import { hide500Details } from "./middlewares/hide500Details.js";
-import { makeRateLimitStore } from "./utils/mongoRateLimitStore.js";
+import { hide500Details, logFailure } from "./middlewares/hide500Details.js";
+import { loginFailures, authNetwork, authAction } from "./middlewares/authLimits.js";
+
 import mongoSanitize from "express-mongo-sanitize";
 
 import authRoutes from "./routes/authRoutes.js";
@@ -33,7 +34,7 @@ import { startZohoScheduler } from "./services/zohoSyncService.js";
 import { logPaymentConfigAtBoot } from "./services/paymentService.js";
 import {
   expireStaleUnpaidOrders,
-  releaseExpiredReservations,
+  releaseExpiredReservations, retryOrderEffects,
   reconcilePendingPayments,
 } from "./services/orderService.js";
 
@@ -66,6 +67,25 @@ process.on("unhandledRejection", (reason) =>
   fatalExit("unhandledRejection", reason),
 );
 
+async function drain() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const deadline = setTimeout(() => process.exit(1), 15000);
+  deadline.unref();
+  try {
+    await Promise.all([
+      stockMaintenance?.stop(),
+      new Promise(resolve => httpServer ? httpServer.close(resolve) : resolve()),
+    ]);
+    await mongoose.disconnect();
+    process.exit(0);
+  } catch {
+    process.exit(1);
+  }
+}
+process.on("SIGTERM", drain);
+process.on("SIGINT", drain);
+
 const app = express();
 
 app.use(
@@ -78,6 +98,7 @@ app.set("trust proxy", 1);
 
 connectDB();
 mongoose.connection.once("open", () => {
+  if (shuttingDown) return;
   resumeInterruptedCatalogues();
   startImportMaintenance();
   if (!shuttingDown && process.env.NODE_ENV === "test" && process.env.ACCOUNT_CLEANUP_TEST_ENABLED === "1") {
@@ -125,6 +146,9 @@ mongoose.connection.once("open", () => {
         (n) => n && console.log(`[orders] released ${n} expired stock hold(s)`),
       )
       .catch((e) => console.error("[orders] hold release failed"));
+  const retryEffects = () => retryOrderEffects().catch(()=>console.error("[orders] recovery unavailable"));
+  retryEffects();
+  setInterval(retryEffects,60000).unref();
   setInterval(runReleaseHolds, 60 * 1000).unref();
 
   // Safety net for missed webhooks: ask Cashfree about pending orders.
@@ -186,6 +210,7 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    exposedHeaders: ["Retry-After"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
@@ -212,24 +237,12 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(mongoSanitize());
 
-app.use("/uploads", express.static("uploads"));
+import { legacyPublicImages } from "./services/attachmentAccess.js";
+app.use("/uploads", legacyPublicImages());
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 3. RATE LIMITING (ENTERPRISE ISOLATION)
 // ═══════════════════════════════════════════════════════════════════════════
-const authLimiter = rateLimit({
-  store: makeRateLimitStore("auth"),
-  passOnStoreError: false,
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many attempts. Please try again in a few minutes.",
-  },
-});
-
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 1000,
@@ -275,23 +288,38 @@ app.use("/api/", (req, res, next) => {
   next();
 });
 app.use("/api/", hide500Details);
-app.use("/api/", generalLimiter);
+// Keep liveness separate. A load balancer should use this database probe.
+app.get("/api/ready", (_req, res) => {
+  const ready = !shuttingDown && mongoose.connection.readyState === 1;
+  res.set("Cache-Control", "no-store").status(ready ? 200 : 503)
+    .json({ status: ready ? "ready" : "unavailable" });
+});
+// Select one bounded quota before any business processing. This is the same
+// method/path as the raw-body payment handler. Authentication stays mandatory.
+const webhookLimiter = rateLimit({
+  windowMs: 15*60*1000, max: 1000, standardHeaders:true, legacyHeaders:false,
+  message:{success:false,message:"Too many requests. Please slow down."},
+});
+app.use("/api/", (req,res,next) => {
+  const hook = req.method==="POST" && /^\/payments\/webhook\/?$/i.test(req.path);
+  return (hook ? webhookLimiter : generalLimiter)(req,res,next);
+});
 app.use("/api/auth", (_req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   next();
 });
-app.use("/api/auth/delete-account", authLimiter);
-app.use("/api/auth/recovery", authLimiter);
-app.use("/api/auth/login", authLimiter);
-app.use("/api/auth/verify-otp", authLimiter);
-app.use("/api/auth/customer/signup", authLimiter);
-app.use("/api/auth/forgot-password", authLimiter);
-app.use("/api/auth/verify-reset-code", authLimiter);
-app.use("/api/auth/google", authLimiter);
-app.use("/api/auth/password/set", authLimiter);
+app.use("/api/auth/delete-account", authNetwork, authAction);
+app.use("/api/auth/recovery", authNetwork, authAction);
+app.use("/api/auth/login", authNetwork, loginFailures);
+app.use("/api/auth/verify-otp", authNetwork, authAction);
+app.use("/api/auth/customer/signup", authNetwork, authAction);
+app.use("/api/auth/forgot-password", authNetwork, authAction);
+app.use("/api/auth/verify-reset-code", authNetwork, authAction);
+app.use("/api/auth/google", authNetwork, authAction);
+app.use("/api/auth/password/set", authNetwork, authAction);
 
-app.use("/api/inquiry/claim", authLimiter);
-app.use("/api/auth/reset-password", authLimiter);
+app.use("/api/inquiry/claim", authNetwork, authAction);
+app.use("/api/auth/reset-password", authNetwork, authAction);
 
 app.use("/api/auth/session", highFreqLimiter);
 app.use("/api/auth/heartbeat", highFreqLimiter);
@@ -330,7 +358,8 @@ app.use((err, req, res, next) => {
   if (err.code === "LIMIT_FILE_SIZE") {
     return res.status(400).json({
       success: false,
-      message: "Photo size is too large! Maximum limit is 2MB.",
+      message: req.path.startsWith("/api/blog")
+        ? "Blog images must be at most 2 MB." : "File exceeds the permitted size for this upload.",
     });
   }
 
@@ -353,7 +382,7 @@ app.use((err, req, res, next) => {
     });
   }
 
-  console.error("[ERROR] Request failed");
+  logFailure(req,"express",err);
   res.status(500).json({ success: false, message: "Internal server error" });
 });
 

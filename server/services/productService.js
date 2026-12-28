@@ -4,11 +4,9 @@
 
 import Product from "../models/Product.js";
 import slugify from "slugify";
-import fs from "fs/promises";
-import path from "path";
 import mongoose from "mongoose";
 import { deleteByUrls } from "./r2Service.js";
-import { reserveImport, retainImportImage } from "./importGuard.js";
+import { reserveImport } from "./importGuard.js";
 import StockRecovery from "../models/StockRecovery.js";
 import { productConflict, productWriteFilter } from "./stockWriteGuard.js";
 import { logMovement } from "./inventoryService.js";
@@ -121,7 +119,17 @@ async function rankedIds(query,text) {
   }
   return ids.filter(id=>visible.has(String(id)));
 }
-const getAllProducts = async ({category,featured,fabric,search,page=1,limit=12}) => {
+// Only overlapping public, unfiltered first-page reads share work.
+const listings=new WeakMap();
+function getAllProducts(options) {
+  const {category,featured,fabric,search,page=1,limit=12}=options;
+  if ([category,featured,fabric,search].some(v=>v!==undefined) ||
+      ![1,"1"].includes(page) || ![12,"12"].includes(limit)) return listProducts(options);
+  const db=Product.db.getClient();
+  if (!listings.has(db)) listings.set(db,listProducts(options).finally(()=>listings.delete(db)));
+  return listings.get(db);
+}
+const listProducts = async ({category,featured,fabric,search,page=1,limit=12}) => {
   const invalid = () => { throw Object.assign(new Error("Invalid catalogue filters."),{statusCode:400}); };
   for (const value of [category,fabric,search,featured])
     if (value!==undefined && (typeof value!=="string" || value.length>100 || /[\u0000-\u001f]/.test(value))) invalid();
@@ -473,20 +481,6 @@ const createProduct = async (payload, actor = "admin") => {
 
 // ── Image cleanup (safe) ─────────────────────────────────────────────────────
 // A file is removed ONLY if no other product AND no order snapshot still uses it.
-const isLocalUpload = (url) =>
-  typeof url === "string" && url.startsWith("/uploads/");
-
-const removeLocalFile = async (url) => {
-  try {
-    const uploadsRoot = path.resolve(process.cwd(), "uploads");
-    const filePath = path.resolve(process.cwd(), url.replace(/^\/+/, ""));
-    if (!filePath.startsWith(uploadsRoot + path.sep)) return; // path-traversal guard
-    await fs.unlink(filePath);
-  } catch {
-    /* already gone — fine */
-  }
-};
-
 export const cleanupUnreferencedImages = async (urls = []) => {
   const unique = [
     ...new Set(urls.filter((u) => typeof u === "string" && u.trim())),
@@ -498,9 +492,8 @@ export const cleanupUnreferencedImages = async (urls = []) => {
         Order.exists({ "items.image": url }),
       ]);
       if (usedByProduct || usedByOrder) continue;
-      if (isLocalUpload(url)) {
-        if (!await retainImportImage(url)) await removeLocalFile(url);
-      } else await deleteByUrls([url]);
+      // Historical local uploads are inventoried separately before removal.
+      await deleteByUrls([url]);
     } catch (e) {
       console.warn(
         "[products] image cleanup skipped for one file:",
@@ -511,7 +504,8 @@ export const cleanupUnreferencedImages = async (urls = []) => {
 };
 
 const collectImages = (p) =>
-  [p?.image, ...(Array.isArray(p?.images) ? p.images : [])].filter(Boolean);
+  [p?.image, ...(Array.isArray(p?.images) ? p.images : []),
+    ...(p?.colourImages || []).flatMap(row => row.images || [])].filter(Boolean);
 
 const updateProduct = async (id, payload, actor = "admin") => {
   const before = await productSnapshot(id);

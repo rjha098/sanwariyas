@@ -1,23 +1,33 @@
 // FILE: client/src/components/admin/AdminThemeProvider.js
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import "./admin-ui.css";
 
+const themeKey = "admin_dark_mode";
+function readTheme() {
+  try { return localStorage.getItem(themeKey) === "true"; }
+  catch { return false; }
+}
+function watchTheme(notify) {
+  window.addEventListener("storage", notify);
+  window.addEventListener("admin-theme", notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener("admin-theme", notify);
+  };
+}
+
 export default function AdminThemeProvider({ children }) {
-  const [darkMode, setDarkMode] = useState(false);
-
-  useEffect(() => {
-    const savedTheme = localStorage.getItem("admin_dark_mode");
-    if (savedTheme === "true") {
-      setDarkMode(true);
-    }
-  }, []);
-
+  const stored = useSyncExternalStore(watchTheme, readTheme, () => false);
+  const [fallback, setFallback] = useState(null);
+  const darkMode = fallback ?? stored;
   const toggleDarkMode = () => {
-    const newMode = !darkMode;
-    setDarkMode(newMode);
-    localStorage.setItem("admin_dark_mode", newMode);
+    try {
+      localStorage.setItem(themeKey, String(!darkMode));
+      setFallback(null);
+      window.dispatchEvent(new Event("admin-theme"));
+    } catch { setFallback(!darkMode); }
   };
 
   return (

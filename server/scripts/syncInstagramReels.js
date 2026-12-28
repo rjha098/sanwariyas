@@ -35,10 +35,10 @@ const run = async () => {
   await mongoose.disconnect();
 };
 
-run().catch((err) => {
+run().catch(() => {
   console.error(
     `[${new Date().toISOString()}] Instagram sync FAILED:`,
-    err.message,
+    "Check scheduler configuration and provider availability.",
   );
   process.exit(1);
 });

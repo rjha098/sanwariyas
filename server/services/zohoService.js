@@ -104,21 +104,16 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // fetch() with a timeout so a hung Zoho server can never hang our server.
 
 const timedFetch = async (url, options = {}, { write = false } = {}) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  // For a business WRITE, a timeout/dropped connection is AMBIGUOUS (Zoho may have applied it).
-  const isWrite = write;
+  // Keep the deadline active through body consumption. Never forward credentials.
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } catch (error) {
-    const e =
-      error.name === "AbortError"
-        ? zohoError("Zoho did not respond in time (timeout).", 504)
-        : zohoError(`Could not reach Zoho: ${error.message}`);
-    e.ambiguous = !!isWrite;
+    return await fetch(url, { ...options, signal, redirect: "error" });
+  } catch {
+    const e = signal.aborted
+      ? zohoError("Zoho did not respond in time (timeout).", 504)
+      : zohoError("Could not reach Zoho.");
+    e.ambiguous = write;
     throw e;
-  } finally {
-    clearTimeout(timer);
   }
 };
 
@@ -144,9 +139,9 @@ const refreshAccessToken = async () => {
     body,
   });
   const json = await response.json().catch(() => ({}));
-  if (!response.ok || !json.access_token) {
+  if (!response.ok || typeof json?.access_token !== "string" || !json.access_token.trim()) {
     throw zohoError(
-      `Zoho login failed (${json.error || response.status}). Check ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET / ZOHO_REFRESH_TOKEN / ZOHO_DC.`,
+      `Zoho login failed (HTTP ${response.status}). Check ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET / ZOHO_REFRESH_TOKEN / ZOHO_DC.`,
       502,
     );
   }
@@ -220,6 +215,7 @@ export const zohoRequest = async (
     );
 
     if (response.status === 401 && !refreshedOnce) {
+      await response.body?.cancel().catch(() => {});
       refreshedOnce = true;
       clearTokenCache();
       continue;
@@ -227,18 +223,23 @@ export const zohoRequest = async (
     if (response.status === 429 && attempt <= MAX_RETRIES) {
       const wait =
         (Number(response.headers.get("retry-after")) || attempt * 5) * 1000;
+      await response.body?.cancel().catch(() => {});
+      if (!Number.isFinite(wait) || wait < 0 || wait > REQUEST_TIMEOUT_MS)
+        throw zohoError("Zoho is busy. Retry later.", 429);
       await sleep(wait);
       continue;
     }
 
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok || (typeof json.code === "number" && json.code !== 0)) {
+    const json = await response.json().catch(() => null);
+    const write = String(method).toUpperCase() !== "GET";
+    const validCode = typeof json?.code === "number" && Number.isSafeInteger(json.code);
+    if (!response.ok || !validCode || json.code !== 0) {
       const e = zohoError(
-        `Zoho: ${json.message || `request failed (HTTP ${response.status})`}`,
-        response.status >= 500 ? 502 : 400,
+        `Zoho request failed (HTTP ${response.status}${validCode ? ", code " + json.code : ""}).`,
+        !validCode || response.status >= 500 ? 502 : 400,
       );
-      e.ambiguous =
-        response.status >= 500 && String(method).toUpperCase() !== "GET";
+      e.ambiguous = write && (response.status >= 500 || response.status === 408 ||
+        (response.ok && !validCode));
       throw e;
     }
     return json;
@@ -247,6 +248,9 @@ export const zohoRequest = async (
 };
 
 // ── Items ────────────────────────────────────────────────────────────────────
+const validId = id => (typeof id === "string" && id.trim() !== "") ||
+  (Number.isSafeInteger(id) && id > 0);
+
 // All items of the organisation (Zoho returns max 200 per page → we loop).
 export const listAllItems = async () => {
   const items = [];
@@ -254,8 +258,13 @@ export const listAllItems = async () => {
     const json = await zohoRequest("GET", "/items", {
       params: { page, per_page: 200, filter_by: "Status.All" },
     });
-    items.push(...(json.items || []));
-    if (!json.page_context?.has_more_page) break;
+    if (!Array.isArray(json.items) || json.items.some(item => !item || !validId(item.item_id)))
+      throw zohoError("Invalid Zoho inventory listing.");
+    items.push(...json.items);
+    const more = json.page_context?.has_more_page;
+    if (more === false || (more === undefined && json.items.length < 200)) break;
+    if (more !== true || page === 100 || !json.items.length)
+      throw zohoError("Incomplete Zoho inventory listing. Stock was not imported.");
   }
   return items;
 };
@@ -265,10 +274,14 @@ export const findItemIdBySku = async (sku) => {
   const json = await zohoRequest("GET", "/items", {
     params: { sku, per_page: 5 },
   });
-  const hit = (json.items || []).find(
+  if (!Array.isArray(json.items) || json.page_context?.has_more_page)
+    throw zohoError("Cannot confirm a unique Zoho SKU.");
+  const hits = json.items.filter(
     (it) => String(it.sku || "").toUpperCase() === String(sku).toUpperCase(),
   );
-  return hit ? hit.item_id : null;
+  if (hits.length > 1 || (hits.length && !validId(hits[0].item_id)))
+    throw zohoError("Cannot confirm a unique Zoho SKU.");
+  return hits[0]?.item_id ?? null;
 };
 
 // ── Stock adjustment (website sale → Zoho) ──────────────────────────────────
@@ -295,7 +308,13 @@ export const createStockAdjustment = async ({
       })),
     },
   });
-  return json.inventory_adjustment?.inventory_adjustment_id || "";
+  const id = json.inventory_adjustment?.inventory_adjustment_id;
+  if (!validId(id)) {
+    const error = zohoError("Zoho did not confirm an adjustment ID.");
+    error.ambiguous = true;
+    throw error;
+  }
+  return String(id);
 };
 
 // ── Health check (used by the admin "Test connection" button) ───────────────

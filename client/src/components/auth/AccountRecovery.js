@@ -80,11 +80,17 @@ export default function AccountRecovery({ offered }) {
   const [message, setMessage] = useState("");
   const [restored, setRestored] = useState(false);
   useEffect(() => {
-    try {
-      const value = sessionStorage.getItem(receipt);
-      if (value && Date.parse(value) > Date.now()) setDue(value);
-      sessionStorage.removeItem(receipt);
-    } catch {}
+    // Consume the one-use receipt only on the surviving mount.
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const value = sessionStorage.getItem(receipt);
+        if (value && Date.parse(value) > Date.now()) setDue(value);
+        sessionStorage.removeItem(receipt);
+      } catch {}
+    });
+    return () => { active = false; };
   }, []);
   if (!offered && !due) return null;
   async function submit(verify) {

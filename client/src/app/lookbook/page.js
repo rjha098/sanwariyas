@@ -81,55 +81,112 @@ export default function LookbookPage() {
   const { selectedSet, selectedItems, count, toggle, remove, clear, addMany } =
     selection;
 
+  const openCatalogue = useCallback((id, replace = false) => {
+    setBadLink(false);
+    window.history[replace ? "replaceState" : "pushState"](
+      null,
+      "",
+      id ? `/lookbook?catalogue=${id}` : "/lookbook",
+    );
+    setActiveCategory(ALL);
+    setSearchQuery("");
+    setFeaturedOnly(false);
+    setSelectedOnly(false);
+    setCatalogueId(id);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   // ── one-time setup: settings, questions, saved view + answers ───────────
   useEffect(() => {
-    if (functionalAllowed()) try {
-      const v = localStorage.getItem(VIEW_KEY);
-      if (v === "grid" || v === "magazine") setViewMode(v);
-      const saved = JSON.parse(localStorage.getItem(ANSWERS_KEY) || "{}");
-      if (saved && typeof saved === "object") setAnswers(saved);
-    } catch {
-      // ignore corrupted storage
-    }
-    fetchLookbookConfig()
-      .then((d) => d.success && setWhatsappNumber(d.whatsappNumber || ""))
-      .catch(() => {});
-    fetchLookbookQuestions()
-      .then((d) => d.success && setQuestions(d.questions || []))
-      .catch(() => {});
-    fetchPublishedCatalogues()
-      .then((d) => d.success && setCatalogues(d.catalogues || []))
-      .catch(() => {})
-      .finally(() => setCataloguesLoaded(true));
-
+    let active = true;
+    let list = [];
     const resolve = () => {
       const { id, invalid } = readCatalogueParam();
+      if (id === null && list.length === 1) {
+        openCatalogue(list[0]._id, true);
+        return;
+      }
       setBadLink(invalid);
-      // a malformed link is replaced by the clean catalogue list URL
       if (invalid) window.history.replaceState(null, "", "/lookbook");
       setCatalogueId(id);
     };
-    resolve();
-    const onPop = () => resolve();
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+    queueMicrotask(() => {
+      if (!active) return;
+      if (functionalAllowed()) try {
+        const v = localStorage.getItem(VIEW_KEY);
+        if (v === "grid" || v === "magazine") setViewMode(v);
+        const saved = JSON.parse(localStorage.getItem(ANSWERS_KEY) || "{}");
+        if (saved && typeof saved === "object") setAnswers(saved);
+      } catch { /* Optional preferences unavailable. */ }
+      resolve();
+      fetchLookbookConfig()
+        .then((d) => active && d.success && setWhatsappNumber(d.whatsappNumber || ""))
+        .catch(() => {});
+      fetchLookbookQuestions()
+        .then((d) => active && d.success && setQuestions(d.questions || []))
+        .catch(() => {});
+      fetchPublishedCatalogues()
+        .then((d) => {
+          if (!active || !d.success) return;
+          list = d.catalogues || [];
+          setCatalogues(list);
+          if (list.length === 1 && readCatalogueParam().id === null) resolve();
+        })
+        .catch(() => {})
+        .finally(() => { if (active) setCataloguesLoaded(true); });
+    });
+    window.addEventListener("popstate", resolve);
+    return () => {
+      active = false;
+      window.removeEventListener("popstate", resolve);
+    };
+  }, [openCatalogue]);
 
   // ── load all designs (progressively) ─────────────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
+  const [loadedFor, setLoadedFor] = useState({ catalogueId, reloadKey });
+  if (loadedFor.catalogueId !== catalogueId || loadedFor.reloadKey !== reloadKey) {
+    setLoadedFor({ catalogueId, reloadKey });
     setItems([]);
     setLightbox(null);
     setFocusId(null);
     setLinkNotice("");
-    if (!catalogueId) {
-      setLoading(false);
-      setComplete(false);
-      return undefined;
-    }
-    setLoading(true);
+    setLoading(Boolean(catalogueId));
     setLoadError("");
     setComplete(false);
+    setSelectedOnly(false);
+  }
+
+  // ── deep links: ?item=<id> opens the viewer, ?items=a,b,c preselects ────
+  const openDeepLink = useEffectEvent((pages) => {
+    const params = new URLSearchParams(window.location.search);
+    const bundle = params.get("items");
+    if (bundle) {
+      const ids = bundle.split(",").slice(0, 40);
+      const available = new Set(pages.filter(item => !item.unselectable).map(item => item._id));
+      addMany(ids, available);
+      setSelectedOnly(ids.some(id => available.has(id)));
+    }
+    const one = params.get("item");
+    if (one) {
+      const idx = pages.findIndex((i) => i._id === one);
+      if (idx >= 0) setLightbox({ items: pages, index: idx });
+      else
+        setLinkNotice(
+          "Sorry, the design from this link is no longer available. Here is the current catalogue.",
+        );
+    } else if (
+      bundle &&
+      !bundle.split(",").some((id) => pages.some((i) => i._id === id))
+    ) {
+      setLinkNotice(
+        "Sorry, the designs from this link are no longer available. Here is the current catalogue.",
+      );
+    }
+  });
+
+  useEffect(() => {
+    if (!catalogueId) return;
+    let cancelled = false;
     fetchCatalogueItems(catalogueId, (soFar) => {
       if (cancelled) return;
       setItems(markEdges(soFar, false));
@@ -137,8 +194,10 @@ export default function LookbookPage() {
     })
       .then((all) => {
         if (cancelled) return;
-        setItems(markEdges(all, true));
+        const pages = markEdges(all);
+        setItems(pages);
         setComplete(true);
+        openDeepLink(pages);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -152,44 +211,13 @@ export default function LookbookPage() {
     };
   }, [reloadKey, catalogueId]);
 
-  // ── deep links: ?item=<id> opens the viewer, ?items=a,b,c preselects ────
-  const openDeepLink = useEffectEvent(() => {
-    const params = new URLSearchParams(window.location.search);
-    const bundle = params.get("items");
-    if (bundle) {
-      const ids = bundle.split(",").slice(0, 40);
-      addMany(ids);
-      setSelectedOnly(true);
-    }
-    const one = params.get("item");
-    if (one) {
-      const idx = items.findIndex((i) => i._id === one);
-      if (idx >= 0) setLightbox({ items, index: idx });
-      else
-        setLinkNotice(
-          "Sorry, the design from this link is no longer available. Here is the current catalogue.",
-        );
-    } else if (
-      bundle &&
-      !bundle.split(",").some((id) => items.some((i) => i._id === id))
-    ) {
-      setLinkNotice(
-        "Sorry, the designs from this link are no longer available. Here is the current catalogue.",
-      );
-    }
-  });
-  useEffect(() => {
-    // Only replay a deep link when a catalogue finishes loading.
-    if (complete) openDeepLink();
-  }, [complete]);
-
   useEffect(() => {
     try {
-      if (functionalAllowed()) localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers));
+      if (catalogueId !== undefined && functionalAllowed()) localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers));
     } catch {
       // storage blocked – fine
     }
-  }, [answers]);
+  }, [answers, catalogueId]);
 
   const changeView = (mode) => {
     setViewMode(mode);
@@ -240,9 +268,7 @@ export default function LookbookPage() {
   }, [items, activeCategory, featuredOnly, selectionFilter, searchQuery]);
 
   // "Selected only" with nothing left selected would show a blank page.
-  useEffect(() => {
-    if (selectedOnly && count === 0) setSelectedOnly(false);
-  }, [selectedOnly, count]);
+  if (selectedOnly && complete && selection.hydrated && count === 0) setSelectedOnly(false);
 
   const toggleDesign = useCallback(
     (id) => {
@@ -273,27 +299,6 @@ export default function LookbookPage() {
 
   const activeCatalogue = catalogues.find((c) => c._id === catalogueId);
 
-  const openCatalogue = (id, replace = false) => {
-    setBadLink(false);
-    window.history[replace ? "replaceState" : "pushState"](
-      null,
-      "",
-      id ? `/lookbook?catalogue=${id}` : "/lookbook",
-    );
-    setActiveCategory(ALL);
-    setSearchQuery("");
-    setFeaturedOnly(false);
-    setSelectedOnly(false);
-    setCatalogueId(id);
-    window.scrollTo({ top: 0 });
-  };
-
-  // Only one catalogue published: open it directly.
-  useEffect(() => {
-    if (cataloguesLoaded && catalogueId === null && catalogues.length === 1) {
-      openCatalogue(catalogues[0]._id, true);
-    }
-  }, [cataloguesLoaded, catalogueId, catalogues]);
 
   const shareCatalogue = async () => {
     const url = `${window.location.origin}/lookbook?catalogue=${catalogueId}`;

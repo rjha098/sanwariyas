@@ -21,8 +21,6 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-let isRateLimitPaused = false;
-let rateLimitQueue = [];
 let isRedirecting = false;
 let replaceRoute;
 
@@ -50,7 +48,9 @@ function signInAgain(message) {
   if (pathname === "/checkout") {
     const params = new URLSearchParams(search);
     const id = params.get("shippingQuote");
+    const replacement=params.get("replace");
     const back = /^[a-f0-9]{24}$/.test(id) ? "/checkout?shippingQuote=" + id :
+      /^[a-f0-9]{24}$/.test(replacement) ? "/checkout?replace="+replacement :
       params.get("buynow") === "1" ? "/checkout?buynow=1" : "/checkout";
     login = "/login?mode=signin&redirect=" + encodeURIComponent(back);
   }
@@ -61,14 +61,6 @@ function signInAgain(message) {
 // Refresh Token Lock Mechanism
 let isRefreshing = false;
 let refreshQueue = [];
-
-const processRateLimitQueue = (error) => {
-  rateLimitQueue.forEach((prom) => {
-    if (error) prom.reject(error);
-    else prom.resolve(api(prom.config));
-  });
-  rateLimitQueue = [];
-};
 
 function sessionOf(token) {
   try {
@@ -133,34 +125,17 @@ api.interceptors.response.use(
       }
     }
 
-    // ── Naya Rate Limit Logic ──
-    // `skipRateLimitRetry: true` (set by the OTP / password-reset screens) lets
-    // those screens show the lockout message and countdown immediately instead
-    // of silently retrying (and waiting up to 15 minutes) behind "Verifying...".
-    if (response && response.status === 429 && !config?.skipRateLimitRetry) {
-      if (isRateLimitPaused) {
-        return new Promise((resolve, reject) => {
-          rateLimitQueue.push({ resolve, reject, config });
-        });
-      }
-      config._retryCount = config._retryCount || 0;
-      if (config._retryCount < 2) {
-        isRateLimitPaused = true;
-        config._retryCount += 1;
-        const retryAfter = response.headers["retry-after"];
-        const waitTime = retryAfter
-          ? parseInt(retryAfter, 10) * 1000
-          : 2000 * Math.pow(2, config._retryCount);
-        await new Promise((resolve) =>
-          setTimeout(resolve, waitTime + Math.floor(Math.random() * 500)),
-        );
-        isRateLimitPaused = false;
-        processRateLimitQueue(null);
-        return api(config);
-      }
+    // Writes are never replayed by the generic rate limiter or token refresh.
+    if (response?.status === 429) {
+      error.retryAfterSeconds = Math.max(1, Math.min(900, Math.ceil(Number(
+        response.headers?.["retry-after"] || response.data?.retryAfterSeconds
+      )) || 30));
+      return Promise.reject(error);
     }
+    if (config?.method?.toLowerCase() === "post" &&
+        /(?:^|\/)(?:auth|payments)(?:\/|$)/.test(config.url || ""))
+      return Promise.reject(error);
 
-    // ── Naya Refresh Token Logic ──
     if (response && response.status === 401 && !config._isRetry) {
       const previous = tokenStorage.get();
       const sent = config.headers?.Authorization?.slice(7);
@@ -586,10 +561,14 @@ export const createBlog = (token, formData) =>
     .then((r) => r.data);
 
 // ORDERS — Wholesale Ordering System
+const deviceHints = () => {
+  try { return {applePaySupported:typeof window!=="undefined" && window.ApplePaySession?.canMakePayments?.()===true}; }
+  catch { return {applePaySupported:false}; }
+};
 export const placeOrder = (token, data) =>
-  api.post("/orders", data, withAuth(token)).then((r) => r.data);
+  api.post("/orders", {...data,...deviceHints()}, withAuth(token)).then((r) => r.data);
 export const quoteOrder = (token, data, signal) =>
-  api.post("/orders/quote", data, { ...withAuth(token), signal }).then((r) => r.data);
+  api.post("/orders/quote", {...data,...deviceHints()}, { ...withAuth(token), signal }).then((r) => r.data);
 export const requestShippingQuote = (token, data) =>
   api.post("/shipping/quotes", data, withAuth(token)).then((r) => r.data);
 export const getShippingQuote = (token, id, signal) =>
@@ -604,6 +583,8 @@ export const decideShippingQuote = (token, id, approve, revision) =>
     .then((r) => r.data);
 export const submitCancellation = (token, id, data) =>
   api.post("/orders/" + encodeURIComponent(id) + "/cancellation", data, withAuth(token)).then(r => r.data);
+export const resolveManualRefund = (token,id,references) =>
+  api.post("/payments/refunds/"+encodeURIComponent(id)+"/resolve",{references},withAuth(token)).then(r=>r.data);
 export const fetchRefundStatus = (token, id) =>
   api.get("/payments/refunds/" + encodeURIComponent(id), withAuth(token)).then(r => r.data);
 export const fetchMyOrders = (token) =>
@@ -641,9 +622,9 @@ export const reviewOrderAmount = (token, id, body) =>
   api.post("/orders/"+encodeURIComponent(id)+"/amount",body,withAuth(token)).then(r=>r.data);
 export const createPaymentSession = (token, orderId, review) =>
   api
-    .post(`/payments/session/${orderId}`, review ? {revision:review.revision,amount:review.amount} : {}, withAuth(token))
+    .post(`/payments/session/${orderId}`, {...deviceHints(),...(review ? {revision:review.revision,amount:review.amount} : {})}, withAuth(token))
     .then((r) => r.data);
 export const verifyPayment = (token, orderId) =>
-  api.get(`/payments/verify/${orderId}`, withAuth(token)).then((r) => r.data);
+  api.get(`/payments/verify/${orderId}`, {...withAuth(token),params:deviceHints()}).then((r) => r.data);
 
 export default api;

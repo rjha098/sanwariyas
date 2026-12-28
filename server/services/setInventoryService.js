@@ -6,6 +6,7 @@
 
 import crypto from "crypto";
 import ExcelJS from "exceljs";
+import { parseSetWorkbook } from "../utils/combinedImportWorkbook.js";
 import Product from "../models/Product.js";
 import StockMovement from "../models/StockMovement.js";
 import SetImportBatch from "../models/SetImportBatch.js";
@@ -34,7 +35,6 @@ const fail = (message, statusCode = 400) => {
   return error;
 };
 
-const MAX_IMPORT_ROWS = 20000;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const PREVIEW_TTL_MS = 30 * 60 * 1000;
 const MAX_PREVIEWS = 20;
@@ -156,6 +156,7 @@ const logSetMovement = async ({
       actor: String(actor),
     });
   } catch (error) {
+    if (type === "set_import" || type === "set_import_rollback") throw reviewImport();
     console.error("Stock movement log failed:", error.message);
   }
   try {
@@ -202,7 +203,7 @@ const updateMatching = (input, as, cond, fields) => ({
   },
 });
 
-const changeOrderSets = async (item, direction) => {
+export const changeOrderSets = async (item, direction, recovery) => {
   const { product, setId, colour, sets } = item;
   if (
     !product ||
@@ -227,6 +228,7 @@ const changeOrderSets = async (item, direction) => {
   qty.$mod = [1, 0];
 
   return Product.findOneAndUpdate({ _id: product, ...filter,
+  ...(recovery?.guard || {}),
   stockReceipt: { $exists: false }, $expr: { $and: [writableVersion(),
   exactlyOne("$setConfigs", "s", isSet),
           exactlyOne("$setConfigs", "s", {
@@ -239,12 +241,13 @@ const changeOrderSets = async (item, direction) => {
       {
         $set: {
           stockVersion: nextStockVersion(),
+          ...(recovery ? {stockReceipt:{$literal:recovery.receipt}} : {}),
   setConfigs: updateMatching("$setConfigs", "s", isSet, { colours }),
         },
       },
       derivedStockStage(),
     ],
-    { new: true, updatePipeline: true },
+    { new: true, updatePipeline: true, ...recovery?.options },
   );
 };
 
@@ -764,85 +767,6 @@ export const buildTemplateWorkbook = async () => {
 
 // ───────────────────────────── Excel parsing ─────────────────────────────
 
-const cellText = (cell) => {
-  const v = cell?.value;
-  if (v === null || v === undefined) return "";
-  if (typeof v === "object") {
-    if (v instanceof Date) return v.toISOString();
-    if (Array.isArray(v.richText))
-      return v.richText
-        .map((t) => t.text)
-        .join("")
-        .trim();
-    if (v.result !== undefined && v.result !== null)
-      return String(v.result).trim();
-    if (v.text !== undefined) return String(v.text).trim();
-    return "";
-  }
-  return String(v).trim();
-};
-
-const headerKey = (text) =>
-  String(text || "")
-    .toLowerCase()
-    .replace(/[^a-z]/g, "");
-const sheetKey = (text) => headerKey(text).replace("color", "colour");
-
-const COMPOSITION_HEADERS = {
-  sku: ["sku"],
-  setId: ["setid", "set"],
-  size: ["size"],
-  pieces: ["piecesperset", "pieces", "qty"],
-};
-const STOCK_HEADERS = {
-  sku: ["sku"],
-  setId: ["setid", "set"],
-  colour: ["colour", "color"],
-  available: ["availablesets", "available", "sets"],
-  images: [
-    "colourimagereferences",
-    "colorimagereferences",
-    "imagereferences",
-    "images",
-  ],
-};
-
-const mapColumns = (sheet, spec, sheetName, required) => {
-  const header = sheet.getRow(1);
-  const columns = {};
-  header.eachCell((cell, col) => {
-    const key = headerKey(cellText(cell));
-    for (const [name, aliases] of Object.entries(spec)) {
-      if (aliases.includes(key) && columns[name] === undefined)
-        columns[name] = col;
-    }
-  });
-  const missing = required.filter((name) => columns[name] === undefined);
-  if (missing.length) {
-    throw fail(
-      `Sheet "${sheetName}" is missing column(s): ${missing.join(", ")}. Download the template for the exact headings.`,
-    );
-  }
-  return columns;
-};
-
-const readSheetRows = (sheet, columns) => {
-  const rows = [];
-  for (let r = 2; r <= sheet.rowCount; r += 1) {
-    const row = sheet.getRow(r);
-    const values = {};
-    let any = false;
-    for (const [name, col] of Object.entries(columns)) {
-      values[name] = cellText(row.getCell(col));
-      if (values[name]) any = true;
-    }
-    if (any) rows.push({ row: r, ...values });
-    if (rows.length > MAX_IMPORT_ROWS)
-      throw fail(`A sheet has more than ${MAX_IMPORT_ROWS} rows.`);
-  }
-  return rows;
-};
-
 export const parseWorkbook = async (buffer) => {
   if (
     !buffer ||
@@ -854,36 +778,11 @@ export const parseWorkbook = async (buffer) => {
   }
   if (buffer.length > MAX_FILE_BYTES)
     throw fail("The Excel file is larger than 5 MB.");
-  const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(buffer);
-  } catch {
-    throw fail(
-      "The Excel file could not be read. Save it again as .xlsx and retry.",
-    );
+    return await parseSetWorkbook(Buffer.from(buffer));
+  } catch (error) {
+    throw fail(error.message);
   }
-  const find = (name) =>
-    wb.worksheets.find((w) => sheetKey(w.name) === sheetKey(name));
-  const compSheet = find(SHEET_COMPOSITION);
-  const stockSheet = find(SHEET_STOCK);
-  if (!compSheet) throw fail(`Sheet "${SHEET_COMPOSITION}" was not found.`);
-  if (!stockSheet) throw fail(`Sheet "${SHEET_STOCK}" was not found.`);
-  const compCols = mapColumns(
-    compSheet,
-    COMPOSITION_HEADERS,
-    SHEET_COMPOSITION,
-    ["sku", "setId", "size", "pieces"],
-  );
-  const stockCols = mapColumns(stockSheet, STOCK_HEADERS, SHEET_STOCK, [
-    "sku",
-    "setId",
-    "colour",
-    "available",
-  ]);
-  return {
-    composition: readSheetRows(compSheet, compCols),
-    stock: readSheetRows(stockSheet, stockCols),
-  };
 };
 
 // ───────────────────────────── import plan ─────────────────────────────
@@ -1322,7 +1221,7 @@ async function writeWorkbookProduct(p, sets, images, fallback) {
   if (result.modifiedCount !== 1) throw productConflict();
 }
 
-const applyProductPlan = async (entry, { overwrite }, batch, counters) => {
+const prepareProductPlan = (entry, { overwrite }, batch, counters) => {
   const p = entry.product, snap = snapshotProduct(p);
   const sets = structuredClone(p.setConfigs ?? []);
   const images = structuredClone(p.colourImages ?? []);
@@ -1371,12 +1270,21 @@ const applyProductPlan = async (entry, { overwrite }, batch, counters) => {
     counters.imagesSet++;
   }
   if (!movements.length && !snap.createdSets.length && !snap.sizesBefore.length && !snap.hadColourImages) return;
-  await writeWorkbookProduct(p, sets, snap.hadColourImages ? images : null, snap.stockBefore);
   batch.products.push(snap);
   counters.changes.push(...movements);
-  for (const m of movements) await logSetMovement({ ...m, product: p, type: "set_import",
-    note: "Excel import", actor: batch.actor });
+  batch.writes.push({p, sets, images: snap.hadColourImages ? images : null, snap, movements});
 };
+
+const durableBatch = { writeConcern: { w: "majority", j: true } };
+const reviewImport = () => fail("An interrupted inventory import needs review. Check the batch and stock before retrying.", 409);
+
+async function checkEarlierWrites(ids) {
+  const pending = await SetImportBatch.exists({
+    "products.product": { $in: ids }, rolledBackAt: null,
+    $or: [{ "summary.writePending": true }, { rolledBackBy: { $nin: ["",null] } }],
+  }).read("primary");
+  if (pending) throw reviewImport();
+}
 
 export const commitImport = async ({
   previewId,
@@ -1393,7 +1301,7 @@ export const commitImport = async ({
   if (committing)
     throw fail("Another import is running. Try again in a moment.", 409);
   committing = true;
-  const batch = { actor: String(actor), products: [] };
+  const batch = { actor: String(actor), products: [], writes: [] };
   const counters = { changes: [], skipped: 0, imagesSet: 0 };
   try {
     const plan = await buildPlan(stored.buffer); // re-validated against the CURRENT database
@@ -1404,19 +1312,9 @@ export const commitImport = async ({
     if (stored.revision !== workbookRevision(plan)) throw productConflict();
     for (const { product } of plan.products) productWriteFilter(product);
     const overwrite = overwriteExisting === true;
-    try {
-      for (const entry of plan.products) {
-        await applyProductPlan(entry, { overwrite }, batch, counters);
-      }
-    } catch (error) {
-      await reverseChanges(
-        { products: batch.products, changes: counters.changes },
-        { actor: batch.actor, silent: true },
-      );
-      throw error.statusCode
-        ? error
-        : fail(`Import failed and was rolled back: ${error.message}`, 500);
-    }
+    await checkEarlierWrites(plan.products.map(entry => entry.product._id));
+    for (const entry of plan.products)
+      prepareProductPlan(entry, { overwrite }, batch, counters);
     previews.delete(previewId);
     if (
       !counters.changes.length &&
@@ -1441,15 +1339,56 @@ export const commitImport = async ({
       skippedExisting: counters.skipped,
       imagesSet: counters.imagesSet,
     };
-    const saved = await SetImportBatch.create({
-      actor: batch.actor,
-      fileName: stored.fileName,
-      fileHash: stored.fileHash,
-      overwriteExisting: overwrite,
-      summary,
-      changes: counters.changes,
-      products: batch.products,
+    // Store the complete undo plan before changing any product. A pending plan
+    // is evidence for review, never permission to undo unconfirmed writes.
+    const saved = new SetImportBatch({
+      actor: batch.actor, fileName: stored.fileName, fileHash: stored.fileHash,
+      overwriteExisting: overwrite, changes: counters.changes, products: batch.products,
+      summary: { ...summary, applied: 0, writePending: true, confirmedProducts: 0 },
     });
+    await saved.save({ w: "majority", j: true });
+    const completed = { products: [], changes: [] };
+    const progress = () => ({
+      _id: saved._id, "summary.writePending": true, rolledBackAt: null,
+      "summary.confirmedProducts": completed.products.length,
+    });
+    for (const {p, sets, images, snap, movements} of batch.writes) {
+      try {
+        await writeWorkbookProduct(p, sets, images, snap.stockBefore);
+      } catch (error) {
+        // An acknowledged precondition failure did not change this product.
+        // A lost reply is ambiguous and must never trigger a blind reversal.
+        if (error.statusCode !== 409) throw reviewImport();
+        if (completed.products.length)
+          await reverseChanges(completed, {actor:batch.actor});
+        const reversed = await SetImportBatch.updateOne(progress(), {
+          $set: {rolledBackAt:new Date(), rolledBackBy:batch.actor, "summary.writePending":false},
+        }, durableBatch);
+        if (reversed.modifiedCount !== 1) throw reviewImport();
+        throw error;
+      }
+      try {
+        for (const m of movements) await logSetMovement({
+          ...m, product:p, type:"set_import", note:"Excel import", actor:batch.actor,
+        });
+        const step = await SetImportBatch.updateOne(progress(), {
+          $inc: { "summary.confirmedProducts": 1, "summary.applied": movements.length },
+        }, durableBatch);
+        if (step.modifiedCount !== 1) throw reviewImport();
+      } catch { throw reviewImport(); }
+      completed.products.push(snap);
+      completed.changes.push(...movements);
+    }
+    try {
+      const done = await SetImportBatch.updateOne(progress(), { $set: {summary} }, durableBatch);
+      if (done.modifiedCount !== 1) throw reviewImport();
+    } catch {
+      // Completion can be durable even if MongoDB lost the reply.
+      const done = await SetImportBatch.exists({
+        _id: saved._id, "summary.writePending": { $exists:false }, rolledBackAt:null,
+      }).read("primary").readConcern("majority");
+      if (!done) throw reviewImport();
+    }
     return { batchId: String(saved._id), summary };
   } finally {
     committing = false;
@@ -1516,6 +1455,7 @@ export const rollbackImport = async ({ batchId, actor = "admin" }) => {
   if (batch.rolledBackAt)
     throw fail("This import was already rolled back.", 409);
   const productIds = batch.products.map((p) => p.product);
+  await checkEarlierWrites(productIds);
   const later = await SetImportBatch.findOne({
     _id: { $ne: batch._id },
     createdAt: { $gt: batch.createdAt },
@@ -1530,7 +1470,7 @@ export const rollbackImport = async ({ batchId, actor = "admin" }) => {
   const token = "pending-" + crypto.randomUUID();
   const claim = async () => {
     const result = await SetImportBatch.updateOne({
-      _id: batch._id, rolledBackAt: null, rolledBackBy: { $in: [null, ""] },
+      _id: batch._id, "summary.writePending": { $ne:true }, rolledBackAt: null, rolledBackBy: { $in: [null, ""] },
     }, { $set: { rolledBackBy: token } }, { writeConcern: { w: "majority", j: true } });
     if (result.modifiedCount !== 1) throw fail("Rollback is already claimed. Review this batch.", 409);
   };

@@ -42,7 +42,8 @@ router.post("/bulk-import", requireAdmin, handleBulkUpload, startBulkImport);
 // Admin-protected (must come before /:slug)
 router.get("/admin/list", requireAdmin, getAdminProducts);
 router.get("/admin/:id", requireAdmin, getAdminProductById);
-router.post("/seed", requireAdmin, seedData);
+router.post("/seed", (req,res,next)=>process.env.NODE_ENV==="production"
+  ? res.status(404).json({success:false,message:"Not found."}) : next(), requireAdmin, seedData);
 router.post(
   "/",
   requireAdmin,

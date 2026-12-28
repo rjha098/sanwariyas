@@ -1,6 +1,7 @@
 // File ->> Server/tests/shippingRoutes.test.js
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { createHash } from "node:crypto";
 import express from "express";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -213,7 +214,7 @@ describe("admin shipping management", () => {
       action: "shipping.rate_changed",
     }).lean();
     expect(log).toMatchObject({
-      actor: "boss@x.com",
+      actor: "env-admin-" + createHash("sha256").update("boss@x.com").digest("hex"),
       entityType: "shipping_rate",
     });
     expect(log.before.active).toBe(false);

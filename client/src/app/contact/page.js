@@ -4,7 +4,7 @@
 import { useFunctional, CookieButton } from "@/components/layout/CookieSettings";
 import { formatPhone } from "@/utils/formatPhone";
 
-import { useState, useEffect, useEffectEvent, useRef, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 // import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -310,7 +310,7 @@ function ContactPageContent() {
   const sampleImages = useSampleImages();
 
   // Custom field-level validation errors
-  const [fieldErrors, setFieldErrors] = useState({});
+  const [validationErrors, setFieldErrors] = useState({});
   const [touchedFields, setTouchedFields] = useState({});
 
   // Refs for scroll-to behaviour
@@ -328,7 +328,7 @@ function ContactPageContent() {
     type: "success",
   });
 
-  const [formData, setFormData] = useState({
+  const [draft, setFormData] = useState({
     name: "",
     email: "",
     whatsapp: "",
@@ -342,10 +342,30 @@ function ContactPageContent() {
   });
 
   // Store full profile data for freeze logic
-  const [fullProfile, setFullProfile] = useState(null);
   // ── WhatsApp number <-> Country consistency (same rules as signup) ──
   const [phoneParts, setPhoneParts] = useState({ dial: "91", local: "" });
   const [countryManual, setCountryManual] = useState(false);
+  const [fullProfile, setFullProfile] = useState(null);
+  const account = isAuthenticated ? user : null;
+  const accountId = account?.id || account?._id || account?.email || "";
+  const [owner, setOwner] = useState(accountId);
+  if (owner !== accountId) {
+    setOwner(accountId);
+    if (accountId) setShowLoginPrompt(false);
+    setFullProfile(null);
+    if (owner) {
+      setFormData(prev => ({ ...prev, name: "", email: "", userId: "",
+        whatsapp: "", companyName: "", country: "" }));
+      setPhoneParts({ dial: "91", local: "" });
+      setCountryManual(false);
+    }
+  }
+  const formData = account ? {
+    ...draft,
+    name: account.name || draft.name || account.username || "",
+    email: account.email || draft.email,
+    userId: account.id || account._id || "",
+  } : draft;
   const phoneLocked = isAuthenticated && !!fullProfile?.phone;
   const countryLocked = isAuthenticated && !!fullProfile?.country;
 
@@ -378,7 +398,6 @@ function ContactPageContent() {
 
   const autoSetCountry = (name) => {
     setFormData((prev) => ({ ...prev, country: name }));
-    setFieldError("country", "");
   };
 
   const handleWhatsappCountry = (name) => {
@@ -393,22 +412,12 @@ function ContactPageContent() {
   const handleCountryPick = (name) => {
     setCountryManual(true);
     setFormData((prev) => ({ ...prev, country: name }));
-    setFieldError("country", getCountryError(name, phoneParts));
   };
 
-  const checkCountry = useEffectEvent(() => {
-    if (!countryLocked)
-      setFieldError("country", getCountryError(formData.country, phoneParts));
-  });
-  useEffect(() => {
-    checkCountry();
-  }, [
-    formData.country,
-    phoneParts.dial,
-    phoneParts.local,
-    phoneLocked,
-    countryLocked,
-  ]);
+  const fieldErrors = {
+    ...validationErrors,
+    country: getCountryError(formData.country, phoneParts),
+  };
   //  NEW: Prefill product info from ?inquiry= query param (e.g. from Lookbook)
   // Runs independently of login state — works for both guests and logged-in users,
   // and never touches name/email so it can never break the normal inquiry flow.
@@ -430,42 +439,25 @@ function ContactPageContent() {
 
   // Auto-fill when logged in & fetch full profile
   useEffect(() => {
-    if (isAuthenticated && user) {
-      // 1. Fill basic info immediately from session
-      setFormData((prev) => ({
+    if (!accountId || !token) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get("/auth/me", {
+      headers: { Authorization: `Bearer ${token}` }, signal,
+    }).then((res) => {
+      if (signal.aborted) return;
+      const data = res.data.user || res.data.data || res.data;
+      if (!data) return;
+      setFullProfile(data);
+      setFormData(prev => ({
         ...prev,
-        name: user.name || user.username || prev.name,
-        email: user.email || prev.email,
-        userId: user.id || user._id || "",
+        whatsapp: data.phone || prev.whatsapp,
+        companyName: data.company || prev.companyName,
+        country: data.country || prev.country,
       }));
-      setShowLoginPrompt(false);
-
-      // 2. Fetch full profile from DB to get Phone, Company, Country
-      if (token) {
-        api
-          .get("/auth/me", { headers: { Authorization: `Bearer ${token}` } })
-          .then((res) => {
-            const userData = res.data.user || res.data.data || res.data;
-            setFullProfile(userData); // Save for readOnly logic
-            setFormData((prev) => ({
-              ...prev,
-              whatsapp: userData.phone || prev.whatsapp,
-              companyName: userData.company || prev.companyName,
-              country: userData.country || prev.country,
-            }));
-          })
-          .catch((err) => {
-            if (
-              err.response &&
-              (err.response.status === 404 || err.response.status === 429)
-            ) {
-              return;
-            }
-            // console.error("Failed to fetch full profile", err);
-          });
-      }
-    }
-  }, [isAuthenticated, user, token]);
+    }).catch(() => { /* Manual entry remains available. */ });
+    return () => controller.abort();
+  }, [accountId, token]);
 
   // Scroll to login prompt after guest submits
   useEffect(() => {
@@ -632,9 +624,9 @@ function ContactPageContent() {
         productCategory: "",
         quantity: "",
         message: "",
-        name: isAuthenticated && user ? user.name || user.username : "",
-        email: isAuthenticated && user ? user.email : "",
-        userId: isAuthenticated && user ? user.id || user._id : "",
+        name: "",
+        email: "",
+        userId: "",
       }));
       setFieldErrors({});
       setTouchedFields({});

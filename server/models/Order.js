@@ -343,6 +343,14 @@ const orderSchema = new mongoose.Schema(
       }, { _id:false }),
       default: undefined, select: false,
     },
+    // Private durable intents are committed with the corresponding state transition.
+    activeIntent: {type:String,select:false},
+    paymentPolicy: {type:String,select:false},
+    stockWork: { type:mongoose.Schema.Types.Mixed, select:false, default:undefined },
+    restoreJob: { type:mongoose.Schema.Types.Mixed, select:false, default:undefined },
+    statusOutbox: { type:[mongoose.Schema.Types.Mixed], select:false, default:undefined },
+    issueHistory: { type:[mongoose.Schema.Types.Mixed], select:false, default:undefined },
+    refundHistory: { type:[mongoose.Schema.Types.Mixed], select:false, default:undefined },
     refundRequired: { type: Boolean, default: false },
     paymentIssue: { type: String, default: "" },
     duplicatePaymentIds: { type: [String], default: [] },
@@ -377,6 +385,10 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+orderSchema.index({userId:1,activeIntent:1},{unique:true,partialFilterExpression:{
+  activeIntent:{$type:"string"}, status:"pending", paidAt:null
+}});
+orderSchema.index({setReservedUntil:1},{partialFilterExpression:{setStockReserved:true}});
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ status: 1 });
 orderSchema.index({ cfOrderId: 1 });

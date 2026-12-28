@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  reviewOrderAmount, fetchOrderById,
+  reviewOrderAmount, fetchOrderById, resolveManualRefund,
   updateAdminOrderStatus,
   downloadInvoicePdf,
 } from "@/lib/api";
@@ -84,6 +84,8 @@ function AdminDetail({ invited }) {
   const router = useRouter();
   const params = useParams();
 
+  const [refundBusy,setRefundBusy]=useState(false);
+  const [refundRefs,setRefundRefs]=useState("");
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [newStatus, setNewStatus] = useState("");
@@ -236,6 +238,30 @@ function AdminDetail({ invited }) {
               <p className="font-sans text-xs font-semibold text-red-700">
                 Refund review flagged. Check Cashfree for prior refunds before taking action.
               </p>
+            )}
+            {isAdmin && order.refundRequired && order.paymentStatus==="paid" && (
+              <form className="my-3 space-y-2" onSubmit={async event=>{
+                event.preventDefault();
+                if (refundBusy) return;
+                setRefundBusy(true);
+                try {
+                  await resolveManualRefund(token,order._id,refundRefs.trim().split(/[,\s]+/));
+                  setRefundRefs("");
+                  showToast("Cashfree confirmed the refund. Review resolved.");
+                  loadOrder();
+                } catch (err) {
+                  showToast(err.response?.data?.message || "Refresh and verify the refund status.", "error");
+                } finally { setRefundBusy(false); }
+              }}>
+                <label className="block text-sm">Cashfree refund IDs, separated by commas
+                  <input className="sw-input" required value={refundRefs} autoComplete="off"
+                    onChange={e=>setRefundRefs(e.target.value)} />
+                </label>
+                <p className="text-xs">Checks completed refunds only. No money will be sent.</p>
+                <button className="underline font-semibold" disabled={refundBusy || !refundRefs.trim()}>
+                  {refundBusy?"Verifying…":"Mark Refund Resolved"}
+                </button>
+              </form>
             )}
             {order.paymentIssue && (
               <p className="font-sans text-xs text-red-700 mt-1">

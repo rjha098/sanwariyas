@@ -1,7 +1,8 @@
 // FILE: client/src/components/ui/SampleImageUpload.js
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import NextImage from "next/image";
 
 // ── Rules (must match server/middlewares/inquiryUpload.js) ───────────────────
 export const MAX_SAMPLE_IMAGES = 2;
@@ -34,25 +35,44 @@ const sameFile = (a, b) =>
 // ── State hook: the parent form owns this so it can append the files on submit
 // and call reset() after a successful submission. ─────────────────────────────
 export function useSampleImages() {
-  const [files, setFiles] = useState([]);
+  const [entries, setEntries] = useState([]);
+  const files = useMemo(() => entries.map(entry => entry.file), [entries]);
+  const urls = useRef(new Set());
+  useEffect(() => {
+    const allocated = urls.current;
+    return () => {
+      for (const url of allocated) URL.revokeObjectURL(url);
+      allocated.clear();
+    };
+  }, []);
+  useEffect(() => {
+    for (const url of urls.current) {
+      if (!entries.some(entry => entry.url === url)) {
+        URL.revokeObjectURL(url);
+        urls.current.delete(url);
+      }
+    }
+  }, [entries]);
   const [error, setError] = useState("");
 
   const addFiles = useCallback(
     (incoming) => {
       const messages = [];
-      const next = [...files];
+      const next = [...entries];
       let overflow = false;
 
       for (const file of incoming) {
         const problem = validateImage(file);
         if (problem) {
           messages.push(problem);
-        } else if (next.some((f) => sameFile(f, file))) {
+        } else if (next.some((f) => sameFile(f.file, file))) {
           messages.push(`"${file.name}" is already added.`);
         } else if (next.length >= MAX_SAMPLE_IMAGES) {
           overflow = true;
         } else {
-          next.push(file);
+          const url = URL.createObjectURL(file);
+          urls.current.add(url);
+          next.push({ file, url });
         }
       }
       if (overflow) {
@@ -61,23 +81,23 @@ export function useSampleImages() {
         );
       }
 
-      setFiles(next);
+      setEntries(next);
       setError(messages.join(" "));
     },
-    [files],
+    [entries],
   );
 
   const removeFile = useCallback((index) => {
-    setFiles((current) => current.filter((_, i) => i !== index));
+    setEntries((current) => current.filter((_, i) => i !== index));
     setError("");
   }, []);
 
   const reset = useCallback(() => {
-    setFiles([]);
+    setEntries([]);
     setError("");
   }, []);
 
-  return { files, error, addFiles, removeFile, reset };
+  return { files, previews: entries.map(entry => entry.url), error, addFiles, removeFile, reset };
 }
 
 // ── Builds the multipart body. Do NOT set Content-Type when sending this —
@@ -98,16 +118,8 @@ export default function SampleImageUpload({
   disabled = false,
   labelClassName = "block text-xs font-bold tracking-widest uppercase text-brand-rust mb-2",
 }) {
-  const { files, error, addFiles, removeFile } = images;
+  const { files, previews, error, addFiles, removeFile } = images;
   const inputRef = useRef(null);
-  const [previews, setPreviews] = useState([]);
-
-  // Create thumbnail URLs and always release them again (no memory leaks)
-  useEffect(() => {
-    const urls = files.map((file) => URL.createObjectURL(file));
-    setPreviews(urls);
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
-  }, [files]);
 
   const isFull = files.length >= MAX_SAMPLE_IMAGES;
 
@@ -196,8 +208,7 @@ export default function SampleImageUpload({
             >
               <div className="w-24 h-24 overflow-hidden border border-brand-tan/30 bg-white">
                 {previews[index] && (
-                  // eslint-disable-next-line @next/next/no-img-element -- blob: preview URL
-                  <img
+                  <NextImage unoptimized width={96} height={96}
                     src={previews[index]}
                     alt={`Selected sample ${index + 1}: ${file.name}`}
                     className="w-full h-full object-cover"

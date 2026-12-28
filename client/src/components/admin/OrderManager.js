@@ -59,7 +59,8 @@ export default function OrderManager({ token, showToast }) {
   }, [token, page, statusFilter, searchTerm]);
 
   useEffect(() => {
-    loadOrders();
+    const timer=setTimeout(()=>loadOrders(),0);
+    return ()=>clearTimeout(timer);
   }, [loadOrders]);
 
   useEffect(() => {

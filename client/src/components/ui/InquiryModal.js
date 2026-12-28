@@ -2,7 +2,7 @@
 
 "use client";
 import { formatPhone } from "@/utils/formatPhone";
-import { useState, useEffect, useEffectEvent, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useRouter, usePathname } from "next/navigation";
 import api from "@/lib/api";
@@ -179,7 +179,7 @@ export default function InquiryModal() {
 
   const [loading, setLoading] = useState(false);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState({});
+  const [validationErrors, setFieldErrors] = useState({});
   const [touchedFields, setTouchedFields] = useState({});
   const formTopRef = useRef(null);
   const promptRef = useRef(null);
@@ -190,7 +190,7 @@ export default function InquiryModal() {
     type: "success",
   });
 
-  const [formData, setFormData] = useState({
+  const [draft, setFormData] = useState({
     name: "",
     email: "",
     whatsapp: "",
@@ -203,7 +203,6 @@ export default function InquiryModal() {
     userId: "",
   });
 
-  const [fullProfile, setFullProfile] = useState(null);
 
   // Optional product sample images (max 2, validated inside the hook)
   const sampleImages = useSampleImages();
@@ -211,6 +210,26 @@ export default function InquiryModal() {
   // ── WhatsApp number <-> Country consistency (same rules as /contact) ──
   const [phoneParts, setPhoneParts] = useState({ dial: "91", local: "" });
   const [countryManual, setCountryManual] = useState(false);
+  const [fullProfile, setFullProfile] = useState(null);
+  const account = isAuthenticated ? user : null;
+  const accountId = account?.id || account?._id || account?.email || "";
+  const [owner, setOwner] = useState(accountId);
+  if (owner !== accountId) {
+    setOwner(accountId);
+    setFullProfile(null);
+    if (owner) {
+      setFormData(prev => ({ ...prev, name: "", email: "", userId: "",
+        whatsapp: "", companyName: "", country: "" }));
+      setPhoneParts({ dial: "91", local: "" });
+      setCountryManual(false);
+    }
+  }
+  const formData = account ? {
+    ...draft,
+    name: account.name || draft.name || account.username || "",
+    email: account.email || draft.email,
+    userId: account.id || account._id || "",
+  } : draft;
   const phoneLocked = isAuthenticated && !!fullProfile?.phone;
   const countryLocked = isAuthenticated && !!fullProfile?.country;
 
@@ -243,7 +262,6 @@ export default function InquiryModal() {
 
   const autoSetCountry = (name) => {
     setFormData((prev) => ({ ...prev, country: name }));
-    setFieldError("country", "");
   };
 
   const handleWhatsappCountry = (name) => {
@@ -258,22 +276,12 @@ export default function InquiryModal() {
   const handleCountryPick = (name) => {
     setCountryManual(true);
     setFormData((prev) => ({ ...prev, country: name }));
-    setFieldError("country", getCountryError(name, phoneParts));
   };
 
-  const checkCountry = useEffectEvent(() => {
-    if (!countryLocked)
-      setFieldError("country", getCountryError(formData.country, phoneParts));
-  });
-  useEffect(() => {
-    checkCountry();
-  }, [
-    formData.country,
-    phoneParts.dial,
-    phoneParts.local,
-    phoneLocked,
-    countryLocked,
-  ]);
+  const fieldErrors = {
+    ...validationErrors,
+    country: getCountryError(formData.country, phoneParts),
+  };
 
   // ── Timer Logic ──
   useEffect(() => {
@@ -297,35 +305,25 @@ export default function InquiryModal() {
 
   // ── Auto-fill Logic ──
   useEffect(() => {
-    if (isAuthenticated && user && isVisible && !isSuccess) {
-      setFormData((prev) => ({
+    if (!accountId || !token || !isVisible || isSuccess) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get("/auth/session", {
+      headers: { Authorization: `Bearer ${token}` }, signal,
+    }).then((res) => {
+      if (signal.aborted) return;
+      const data = res.data.user || res.data.data || res.data;
+      if (!data) return;
+      setFullProfile(data);
+      setFormData(prev => ({
         ...prev,
-        name: user.name || user.username || prev.name,
-        email: user.email || prev.email,
-        userId: user.id || user._id || "",
+        whatsapp: data.phone || data.whatsapp || prev.whatsapp,
+        companyName: data.company || prev.companyName,
+        country: data.country || prev.country,
       }));
-
-      if (token) {
-        api
-          .get("/auth/session", {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          .then((res) => {
-            const userData = res.data.user || res.data.data || res.data;
-            if (userData) {
-              setFullProfile(userData);
-              setFormData((prev) => ({
-                ...prev,
-                whatsapp: userData.phone || userData.whatsapp || prev.whatsapp,
-                companyName: userData.company || prev.companyName,
-                country: userData.country || prev.country,
-              }));
-            }
-          })
-          .catch(() => {});
-      }
-    }
-  }, [isAuthenticated, user, token, isVisible, isSuccess]);
+    }).catch(() => { /* Manual entry remains available. */ });
+    return () => controller.abort();
+  }, [accountId, token, isVisible, isSuccess]);
 
   // ── Validation & Submission ──
   const handleChange = (e) => {

@@ -3,7 +3,7 @@
 // the Lookbook magazine. Customers' answers are attached to their inquiry.
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useEffectEvent, useRef } from "react";
 import {
   fetchAllLookbookQuestions,
   createLookbookQuestion,
@@ -48,20 +48,29 @@ export default function LookbookQuestionsManager({ token, showToast }) {
     typeof showToast === "function" && showToast(msg, kind);
   const errText = (e, fb) => e.response?.data?.message || e.userMessage || fb;
 
+  const latestRead = useRef(null);
   const load = async () => {
+    if (!token) return;
+    const version = Symbol();
+    latestRead.current = version;
     try {
       const d = await fetchAllLookbookQuestions(token);
-      if (d.success) setQuestions(d.questions || []);
+      if (version === latestRead.current && d.success) setQuestions(d.questions || []);
     } catch (e) {
-      toast(errText(e, "Failed to load questions"), "error");
+      if (version === latestRead.current) toast(errText(e, "Failed to load questions"), "error");
     } finally {
-      setLoading(false);
+      if (version === latestRead.current) setLoading(false);
     }
   };
+  const loadInitial = useEffectEvent(load);
   useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let active = true;
+    queueMicrotask(() => { if (active) loadInitial(); });
+    return () => {
+      active = false;
+      latestRead.current = null;
+    };
+  }, [token]);
 
   const reset = () => {
     setEditingId(null);

@@ -211,7 +211,7 @@ function OrderCard({ order, onInvoice, invoiceBusy, onReorder }) {
         <Link href={"/my-orders/" + order._id} className="sw-btn sw-btn--outline sw-btn--sm">
           {order.cancellation ? "Review request" : order.status === "pending" ? "Cancellation & help" : "Order support"}
         </Link>
-        {unpaid && (!order.review || order.review.canPay) && order.cancellation?.state !== "requested" && (
+        {unpaid && (order.review?.approved && order.review.canPay) && order.cancellation?.state !== "requested" && (
           <Link
             href={`/my-orders/${order._id}`}
             className="sw-btn sw-btn--gold sw-btn--sm"
@@ -389,7 +389,8 @@ const [now] = useState(() => Date.now());
   }, [token]);
 
   useEffect(() => {
-    loadOrders();
+    const timer=setTimeout(()=>loadOrders(),0);
+    return ()=>clearTimeout(timer);
   }, [loadOrders]);
 
   // Any filter change starts again from the first page of results.

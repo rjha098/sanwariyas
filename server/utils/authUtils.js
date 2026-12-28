@@ -222,14 +222,15 @@ export async function verifyLiveAccess(token) {
   if (!id) {
     if (role !== "admin" || !email || email !== process.env.ADMIN_EMAIL?.trim().toLowerCase() ||
         await getAdminSession(email) !== sessionId) throw revoked();
-    return payload;
+    // The configured address and active server session have both been verified.
+    return { ...payload, auditId: "env-admin-" + crypto.createHash("sha256").update(email).digest("hex") };
   }
   if (typeof id !== "string" || !/^[a-f0-9]{24}$/i.test(id)) throw revoked();
   const owner = await User.findById(id)
     .select("currentSessionId role isActive department email name company").lean();
   if (!owner || owner.isActive !== true || owner.role !== role ||
       owner.currentSessionId !== sessionId) throw revoked();
-  return { ...payload, hasCompany: Boolean(owner.company?.trim()), email: owner.email, name: owner.name, department: owner.department || "General" };
+  return { ...payload, auditId:id, hasCompany: Boolean(owner.company?.trim()), email: owner.email, name: owner.name, department: owner.department || "General" };
 }
 
 export const requireRole = (allowedRoles) => async (req, res, next) => {
@@ -272,3 +273,8 @@ export const optionalAuth = (req, res, next) => {
   res.vary("Authorization");
   return req.headers.authorization ? requireAuth(req, res, next) : next();
 };
+
+export const auditIdentity = (actor) =>
+  actor?.id ? String(actor.id) :
+  actor?.role === "admin" && /^env-admin-[a-f0-9]{64}$/.test(actor.auditId) ? actor.auditId : null;
+

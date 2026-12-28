@@ -16,10 +16,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useRouter, useSearchParams } from "next/navigation";
 import api, {
   deleteNotificationByInquiry,
-  createPaymentSession,
 } from "@/lib/api";
-import { runPaymentFlow } from "@/lib/payFlow";
-import PaymentModal from "@/components/payment/PaymentModal";
 import WishlistPanel from "@/components/wishlist/WishlistPanel";
 import Toast from "@/components/ui/Toast";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -601,7 +598,6 @@ function Dashboard({ initial }) {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState("");
-  const [retryingOrderId, setRetryingOrderId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedInquiry, setSelectedInquiry] = useState(null);
   const [toast, setToast] = useState({
@@ -628,7 +624,7 @@ function Dashboard({ initial }) {
   const hideToast = () => setToast((t) => ({ ...t, isVisible: false }));
 
   useEffect(() => {
-    if (!authChecking && !isAuthenticated) router.replace("/login");
+    if (!authChecking && !isAuthenticated) router.replace("/login?mode=signin&redirect=%2Fdashboard");
   }, [authChecking, isAuthenticated, router]);
 
   const ordersRequest = useRef(null);
@@ -658,57 +654,6 @@ function Dashboard({ initial }) {
   }, [token]);
 
   // Retry a failed / unpaid payment using the existing server retry logic.
-  const [pay, setPay] = useState(null);
-
-  const handleRetryPayment = async (order) => {
-    if (retryingOrderId) return;
-    setRetryingOrderId(order._id);
-    try {
-      // const { paymentSessionId } = await createPaymentSession(token, order._id);
-      // setPay({ status: "opening" });
-      // const final = await runPaymentFlow({
-      //   token,
-      //   orderId: order._id,
-      //   paymentSessionId,
-      //   onUpdate: setPay,
-      // });
-
-      const { paymentSessionId, requiresRedirect } = await createPaymentSession(
-        token,
-        order._id,
-      );
-      setPay({ status: "opening" });
-      const final = await runPaymentFlow({
-        token,
-        orderId: order._id,
-        paymentSessionId,
-        requiresRedirect,
-        onUpdate: setPay,
-      });
-
-      if (final === "paid") {
-        showToast(
-          "Payment received. Check your order for admin confirmation.",
-          "success",
-        );
-        setPay(null);
-        loadOrders();
-      }
-    } catch (err) {
-      if (err.response?.data?.paymentStatus === "paid") {
-        showToast("This order is already paid.", "success");
-        loadOrders();
-      } else {
-        showToast(
-          err.response?.data?.message ||
-            "Could not start payment right now. Please try again.",
-          "error",
-        );
-      }
-      setRetryingOrderId(null);
-    }
-  };
-
   const inquiryRequest = useRef(null);
   const loadInquiries = useCallback(
     async (silent = true) => {
@@ -879,7 +824,6 @@ function Dashboard({ initial }) {
   return (
     <>
       {/*  SEO FIX: Injected NoIndex tag and Metadata for Private Dashboard Route */}
-      <PaymentModal state={pay} orderId={null} onClose={() => setPay(null)} />
 
       <ConfirmDialog
         open={showLogoutConfirm}
@@ -920,7 +864,7 @@ function Dashboard({ initial }) {
                 </svg>
               </button>
               <div>
-                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-gold">
+                <p className="font-sans text-[10px] tracking-[0.4em] uppercase text-brand-coffee">
                   Sanwariyas
                 </p>
                 <p className="font-display text-sm text-brand-african">
@@ -983,7 +927,7 @@ function Dashboard({ initial }) {
                   <p className="font-sans text-sm font-semibold text-brand-african truncate">
                     {user?.name || "Customer"}
                   </p>
-                  <p className="font-sans text-[11px] text-brand-coffee/60 truncate">
+                  <p className="font-sans text-[11px] text-brand-coffee truncate">
                     {user?.email || ""}
                   </p>
                 </div>
@@ -1003,7 +947,7 @@ function Dashboard({ initial }) {
                     <p className="font-display text-lg text-brand-african">
                       {s.value}
                     </p>
-                    <p className="font-sans text-[10px] text-brand-coffee/50 uppercase tracking-wider">
+                    <p className="font-sans text-[10px] text-brand-coffee uppercase tracking-wider">
                       {s.label}
                     </p>
                   </div>
@@ -1086,7 +1030,7 @@ function Dashboard({ initial }) {
                     <h1 className="font-display text-2xl text-brand-african">
                       My Orders
                     </h1>
-                    <p className="font-sans text-xs text-brand-coffee/60 mt-0.5">
+                    <p className="font-sans text-xs text-brand-coffee mt-0.5">
                       {orders.length} total orders
                     </p>
                   </div>
@@ -1148,7 +1092,7 @@ function Dashboard({ initial }) {
                               <h3 className="font-sans font-bold text-brand-african text-base">
                                 {order.orderNumber}
                               </h3>
-                              <p className="font-sans text-[11px] text-brand-coffee/60 mt-1 uppercase tracking-wider">
+                              <p className="font-sans text-[11px] text-brand-coffee mt-1 uppercase tracking-wider">
                                 {new Date(order.createdAt).toLocaleDateString(
                                   "en-IN",
                                   {
@@ -1171,13 +1115,13 @@ function Dashboard({ initial }) {
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
                           <PaymentBadge paymentStatus={order.paymentStatus} />
-                          <span className="font-sans text-[11px] text-brand-coffee/70">
+                          <span className="font-sans text-[11px] text-brand-coffee">
                             {order.totalPieces} pieces
                           </span>
                         </div>
                         <div className="flex justify-between items-end gap-3 mt-4 pt-4 border-t border-brand-lightgold/30">
                           <div>
-                            <p className="font-sans text-[10px] uppercase tracking-widest text-brand-coffee/50">
+                            <p className="font-sans text-[10px] uppercase tracking-widest text-brand-coffee">
                               Amount Payable
                             </p>
                             <p className="font-display text-lg text-brand-african font-bold mt-0.5">
@@ -1185,19 +1129,15 @@ function Dashboard({ initial }) {
                             </p>
                           </div>
                           <div className="flex flex-wrap justify-end gap-2">
-                            {order.paymentStatus !== "paid" &&
-                              order.status !== "cancelled" && (
+                            {order.review?.approved && order.review.canPay &&
+                              order.status==="pending" && order.paymentStatus!=="paid" &&
+                              order.cancellation?.state!=="requested" && (
                                 <button
                                   type="button"
-                                  onClick={() => handleRetryPayment(order)}
-                                  disabled={retryingOrderId === order._id}
+                                  onClick={() => router.push(`/my-orders/${order._id}`)}
                                   className="font-sans text-[10px] tracking-widest uppercase text-white bg-brand-african px-3 py-1.5 rounded-md hover:bg-brand-african transition-colors disabled:opacity-50"
                                 >
-                                  {retryingOrderId === order._id
-                                    ? "Opening..."
-                                    : order.paymentStatus === "failed"
-                                      ? "Retry payment"
-                                      : "Pay now"}
+                                  Review and pay
                                 </button>
                               )}
                             <button

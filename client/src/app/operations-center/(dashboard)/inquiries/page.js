@@ -105,14 +105,14 @@ function InquiriesContent() {
   }, [urlStatus, urlPage, setInquiryFilter, setInquiryPage]);
 
   // Highlighted inquiry (?id=...). Cleared after 3s, as before. The id stays in the URL.
-  const [highlightedInquiryId, setHighlightedInquiryId] = useState(null);
+  const [highlight, setHighlight] = useState({ id: idParam, expired: false });
+  if (highlight.id !== idParam) setHighlight({ id: idParam, expired: false });
+  const highlightedInquiryId = highlight.expired ? null : idParam;
   useEffect(() => {
-    if (!idParam) {
-      setHighlightedInquiryId(null);
-      return;
-    }
-    setHighlightedInquiryId(idParam);
-    const timer = setTimeout(() => setHighlightedInquiryId(null), 3000);
+    if (!idParam) return;
+    const timer = setTimeout(() => {
+      setHighlight(prev => prev.id === idParam ? { id: idParam, expired: true } : prev);
+    }, 3000);
     return () => clearTimeout(timer);
   }, [idParam]);
 

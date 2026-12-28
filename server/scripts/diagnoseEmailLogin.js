@@ -82,12 +82,12 @@ const main = async () => {
   if (apiUrl) {
     try {
       const r = await fetch(`${apiUrl.replace(/\/$/, "")}/auth/login`, {
-        method: "POST",
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier: email, password }),
       });
       const j = await r.json().catch(() => ({}));
-      console.log(`[running server ${apiUrl}] HTTP ${r.status} -> user id=${j.user?.id || "none"} email=${j.user?.email || "-"}`);
+      console.log(`[running server] HTTP ${r.status}`);
       if (r.ok && j.user && !dbId) {
         console.log(
           "VERDICT: the running server accepts a login that this code + this database reject -> " +
@@ -99,14 +99,14 @@ const main = async () => {
         console.log("VERDICT: both reject this login. Old identifier is not valid for password login.");
       }
     } catch (e) {
-      console.log(`[running server] unreachable: ${e.message}`);
+      console.log("[running server] unavailable");
     }
   }
 };
 
 main()
   .catch((e) => {
-    console.error(e);
+    console.error("Diagnosis failed. Check the local configuration.");
     process.exitCode = 1;
   })
   .finally(() => mongoose.disconnect());

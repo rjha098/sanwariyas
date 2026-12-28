@@ -10,7 +10,7 @@ import {
   countAttempt,
   failAttempt,
   clearAttempts,
-  guardStatus,
+  guardStatus, hmac, saveCode, OTP_POLICY,
 } from "../utils/otpGuard.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
@@ -34,11 +34,10 @@ import {
 import {
   normalizeEmail,
   normalizePhone,
-  phoneMatchCandidates,
+  loginLookup,
 } from "../utils/normalize.js";
 
-// In-Memory Store for ENV-only Root Admins
-export const adminOtpStore = new Map();
+import OtpGuard from "../models/OtpGuard.js";
 
 export const sendEmail = async ({ to, subject, html }) => {
   if (!process.env.RESEND_API_KEY) {
@@ -68,11 +67,29 @@ export const sendEmail = async ({ to, subject, html }) => {
 
 export const generateOtp = () => String(crypto.randomInt(100000, 999999));
 
-const hashOtp = (otp) =>
-  crypto.createHash("sha256").update(String(otp)).digest("hex");
+// Admin challenges use a keyed, subject-specific hash.
 
 export const maskEmail = (email = "") =>
   email.replace(/(.{2}).+(@.+)/, "$1***$2");
+
+async function requestVerification(user) {
+  const key=guardKey("signup",user.email);
+  await claimSend(key);
+  const token=crypto.randomBytes(32).toString("hex");
+  const digest=hmac("signup:"+token);
+  const result=await User.updateOne({_id:user._id,email:user.email,isActive:true,role:"customer",isVerified:false},
+    {$set:{verifyToken:digest,verifyExpiry:new Date(Date.now()+30*60000)}});
+  if(result.matchedCount!==1) throw httpError(409,"Account changed. Please sign in again.");
+  const url=new URL("/login",process.env.CLIENT_URL || "http://localhost:3000");
+  url.hash="verify="+token;
+  const sent=await sendEmail({to:user.email,subject:"Verify your SANWARIYAS email",
+    html:`<p>Only confirm if you created this account. This link expires in 30 minutes.</p>
+      <p><a href="${escapeHtml(url.href)}">Confirm my email</a></p>`});
+  if(!sent){
+    await User.updateOne({_id:user._id,verifyToken:digest},{$set:{verifyToken:null,verifyExpiry:null}});
+    throw httpError(503,"Could not send verification. Sign in again in one minute to request a new link.");
+  }
+}
 
 export const signupCustomer = async ({
   name,
@@ -123,7 +140,7 @@ export const signupCustomer = async ({
     country: country?.trim() || "",
     password,
     role: "customer",
-    isVerified: true,
+    isVerified: false,
   });
 
   // NOTE: guest inquiries are NOT linked here. Linking by matching email/phone
@@ -131,17 +148,7 @@ export const signupCustomer = async ({
   // that person's inquiries. Inquiries are claimed only after the owner proves
   // access to the inquiry email with a one-time code (inquiryClaimService).
 
-  await sendEmail({
-    to: user.email,
-    subject: "Your SANWARIYAS account is ready",
-    html: `
-      <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #E8D5A3">
-        <p style="font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#C9A84C;margin:0 0 16px">Sanwariyas</p>
-        <h2 style="color:#574325;margin:0 0 8px">Welcome, ${escapeHtml(user.name)}!</h2>
-        <p style="color:#70543E;font-size:14px;margin:0 0 24px">Your account has been created. Sign in using your email and password to access your dashboard.</p>
-      </div>`,
-  });
-
+  await requestVerification(user);
   return { email: user.email, name: user.name };
 };
 
@@ -153,13 +160,13 @@ export const verifyUserEmail = async (token) => {
   }
 
   const user = await User.findOneAndUpdate({
-    verifyToken: token, role: "customer", isActive: true,
+    verifyToken: hmac("signup:"+token.trim()), role: "customer", isActive: true, isVerified:false,
     verifyExpiry: { $gt: new Date() },
   }, { $set: { isVerified: true, verifyToken: null, verifyExpiry: null } });
 
   if (!user) {
     const err = new Error(
-      "Invalid or expired verification link. Please register again.",
+      "Invalid or expired verification link. Sign in to request a new one.",
     );
     err.statusCode = 400;
     throw err;
@@ -169,25 +176,20 @@ export const verifyUserEmail = async (token) => {
 };
 
 // ═════════════════════════════════════════════════════════════════
-// HYBRID ADMIN LOGIN (DB + FALLBACK TO MAP)
+// ADMIN LOGIN (shared, expiring OTP challenges)
 // ═════════════════════════════════════════════════════════════════
 
 export const initiateAdminLogin = async (adminEmail) => {
   const otp = generateOtp();
-  await assertNotLocked(guardKey("admin-login", adminEmail));
-
-  const user = await User.findOne({ email: adminEmail });
-
-  if (user) {
-    // 1. Distributed DB OTP (For Staff and DB Admins)
-    user.adminOtpHash = hashOtp(otp);
-    user.adminOtpExpiry = new Date(Date.now() + 10 * 60 * 1000);
-    await user.save();
-  } else {
-    // 2. Memory Fallback (For purely ENV-based Admins)
-    const expiry = Date.now() + 10 * 60 * 1000;
-    adminOtpStore.set(adminEmail, { hash: hashOtp(otp), expiry });
-  }
+  adminEmail=normalizeEmail(adminEmail);
+  const key=guardKey("admin-login",adminEmail);
+  const user=await User.findOne({email:adminEmail}).select("_id isActive role").lean();
+  if (user ? !user.isActive || !["admin","staff"].includes(user.role) :
+      !adminEmail || adminEmail!==normalizeEmail(process.env.ADMIN_EMAIL)) throw httpError(403,"Access denied.");
+  await assertNotLocked(key);
+  await claimSend(key);
+  const codeHash=hmac(key+":"+otp);
+  await saveCode(key,{codeHash,meta:{id:user?String(user._id):null,role:user?.role||"admin"}});
 
   const sent = await sendEmail({
     to: adminEmail,
@@ -202,35 +204,29 @@ export const initiateAdminLogin = async (adminEmail) => {
       </div>`,
   });
 
-  if (!sent) throw httpError(503, "Unable to send the sign-in code. Please retry.");
+  if (!sent) {
+    await OtpGuard.updateOne({key,codeHash},{$set:{codeHash:null,codeExpiry:null,meta:null}});
+    throw httpError(503, "Unable to send the sign-in code. Please retry.");
+  }
 
   return maskEmail(adminEmail);
 };
 
 export const verifyAdminOtp = async (adminEmail, otp) => {
-  const key = guardKey("admin-login", adminEmail);
+  adminEmail=normalizeEmail(adminEmail);
+  const key=guardKey("admin-login",adminEmail);
   await assertNotLocked(key);
-  const attempts = await countAttempt(key);
-  const hash = hashOtp(otp.trim());
-  const user = await User.findOne({ email: adminEmail }).select("adminOtpHash role").lean();
-  if (user) {
-    if (!user.adminOtpHash || !safeCompare(user.adminOtpHash, hash))
-      await failAttempt(key, attempts);
-    const result = await User.updateOne({
-      _id: user._id, email: adminEmail, role: user.role, isActive: true,
-      adminOtpHash: hash, adminOtpExpiry: { $gt: new Date() },
-    }, { $set: { adminOtpHash: null, adminOtpExpiry: null } });
-    if (result.matchedCount !== 1) await failAttempt(key, attempts);
-    await clearAttempts(key);
-    return { id: String(user._id), role: user.role };
-  }
-  const stored = adminOtpStore.get(adminEmail);
-  if (!stored || adminEmail !== process.env.ADMIN_EMAIL?.trim().toLowerCase() ||
-      stored.expiry <= Date.now() || !safeCompare(stored.hash, hash))
-    await failAttempt(key, attempts);
-  adminOtpStore.delete(adminEmail);
-  await clearAttempts(key);
-  return { id: null, role: "admin" };
+  const attempts=await countAttempt(key);
+  const user=await User.findOne({email:adminEmail}).select("role isActive").lean();
+  if(user ? !user.isActive || !["admin","staff"].includes(user.role) :
+    !adminEmail || adminEmail!==normalizeEmail(process.env.ADMIN_EMAIL)) await failAttempt(key,attempts);
+  const identity={id:user?String(user._id):null,role:user?.role||"admin"};
+  const result=await OtpGuard.updateOne({key,codeHash:hmac(key+":"+String(otp).trim()),
+    "meta.id":identity.id,"meta.role":identity.role,codeExpiry:{$gt:new Date()},lockedUntil:null,
+    attempts:{$lte:OTP_POLICY.MAX_ATTEMPTS}},
+    {$set:{attempts:0,codeHash:null,codeExpiry:null,meta:null}},{writeConcern:{w:"majority"}});
+  if(result.modifiedCount!==1) await failAttempt(key,attempts);
+  return identity;
 };
 
 // ═════════════════════════════════════════════════════════════════
@@ -244,82 +240,12 @@ export const verifyAdminOtp = async (adminEmail, otp) => {
 const DUMMY_HASH = bcrypt.hashSync("sanwariyas-dummy-password", 12);
 
 export const loginUser = async (identifier, password) => {
-  const cleanEmail = normalizeEmail(identifier);
-  const phoneCandidates = phoneMatchCandidates(identifier);
-  const typedDigits = normalizePhone(identifier);
-
-  // Phone is unique going forward, but old accounts created before that
-  // constraint existed can still collide. So instead of trusting the first
-  // match, fetch every account this identifier could belong to (across
-  // every plausible phone form — with/without country code) and check the
-  // password against each — this way login works correctly even with
-  // legacy data, with no manual DB cleanup required.
-  //
-  // phoneCandidates only guesses India's "91" dial code. For any other
-  // country, a bare local number (e.g. a US or UAE user typing just their
-  // number without re-entering the country code) would never match the
-  // stored "<dialcode><localnumber>" value. To cover every country without
-  // hardcoding every dial code, we ALSO match any stored phone that simply
-  // ENDS WITH the digits the person typed — this is safe because
-  // typedDigits is already digit-only (regex-safe) and short local numbers
-  // (<6 digits) are excluded to avoid overly broad matches.
-
-  // An identifier containing "@" is an EMAIL and is matched against the
-  // current `email` field only. It must never fall through to phone-digit
-  // matching (digits inside an email would otherwise be tried as a phone).
-  const isEmailIdentifier = String(identifier).includes("@");
-  const phoneOrConditions = [];
-  if (!isEmailIdentifier) {
-    phoneOrConditions.push({ phone: { $in: phoneCandidates } });
-    if (typedDigits.length >= 6) {
-      phoneOrConditions.push({ phone: { $regex: `${typedDigits}$` } });
-    }
-  }
-
-  const candidates = await User.find({
-    $or: isEmailIdentifier
-      ? [{ email: cleanEmail }]
-      : [{ email: cleanEmail }, ...phoneOrConditions],
-    isActive: true,
-  });
-
-  // const DUMMY_HASH =
-  //   "$2a$12$CwTycUXWue0Thq9StjUM0uJ8G8j6xQZQ0Zz9Z9Z9Z9Z9Z9Z9Z9Z9";
-
-  // if (candidates.length === 0) {
-  //   await bcrypt.compare(password, DUMMY_HASH); // Fake password check time burn karne ke liye
-  //   const err = new Error(
-  //     "Account not found. Please check your email or sign up.",
-  //   );
-  //   err.statusCode = 401;
-  //   throw err;
-  // }
-
-  // let user = null;
-  // for (const candidate of candidates) {
-  //   const passwordOk = await bcrypt.compare(password, candidate.password);
-  //   if (passwordOk) {
-  //     user = candidate;
-  //     break;
-  //   }
-  // }
-
-  // if (!user) {
-  //   const err = new Error("Invalid credentials. Please check your details.");
-  //   err.statusCode = 401;
-  //   throw err;
-  // }
-
-  // (DUMMY_HASH is a valid bcrypt hash defined at module level below.)
-
-  // SECURITY: use the exact same message + statusCode as the "wrong
-  // password" branch below (account enumeration fix). The DUMMY_HASH
-  // compare above is untouched — it's what keeps this branch's timing
-  // indistinguishable from a real password check.
+  const lookup=loginLookup(identifier);
+  const candidates=lookup ? await User.find({...lookup,isActive:true}).limit(2) : [];
   const INVALID_CREDENTIALS_MESSAGE =
     "Invalid credentials. Please check your details.";
 
-  if (candidates.length === 0) {
+  if (candidates.length !== 1) {
     await bcrypt.compare(password, DUMMY_HASH); // Fake password check time burn karne ke liye
     const err = new Error(INVALID_CREDENTIALS_MESSAGE);
     err.statusCode = 401;
@@ -345,6 +271,10 @@ export const loginUser = async (identifier, password) => {
     throw err;
   }
 
+  if(user.role==="customer" && user.isVerified!==true) {
+    await requestVerification(user);
+    throw httpError(403,"Verify your email before signing in. Check your inbox for a new link.");
+  }
   const verified = {
     id: user._id.toString(),
     email: user.email,
@@ -548,6 +478,7 @@ export const resetUserPassword = async (
   const changed = await User.updateOne(
     { ...grant, _id: user._id, resetTokenExpiry: { $gt: new Date() } },
     { $set: { password, currentSessionId: null, resetTokenHash: null, resetTokenExpiry: null,
+      isVerified:true,verifyToken:null,verifyExpiry:null,
       resetOtpHash: null, resetOtpExpiry: null, resetOtpAttempts: 0 } },
   );
   if (changed.matchedCount !== 1) throw invalid();

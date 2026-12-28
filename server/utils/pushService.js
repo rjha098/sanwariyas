@@ -39,7 +39,7 @@
 //     state = { configured: true, publicKey };
 //     console.log("[push] Web Push is ready.");
 //   } catch (err) {
-//     console.error("[push] Invalid VAPID keys:", err.message);
+//     console.error("[push] Invalid VAPID keys.");
 //     state = { configured: false };
 //   }
 //   return state;
@@ -126,7 +126,7 @@
 //             keys: { p256dh: s.keys.p256dh, auth: s.keys.auth },
 //           },
 //           body,
-//           { TTL: 60 * 60 * 24, urgency: "high" },
+//           { TTL: 60 * 60 * 24, urgency: "high", timeout: 10000 },
 //         );
 //         sent += 1;
 //       } catch (err) {
@@ -172,7 +172,7 @@
 //     if (n.isGlobalAdmin) await sendPushToAdmins(payload);
 //     else if (n.recipientId) await sendPushToUser(n.recipientId, payload);
 //   } catch (err) {
-//     console.error("[push] notification push failed:", err.message);
+//     console.error("[push] notification push failed.");
 //   }
 // };
 
@@ -217,7 +217,7 @@ const init = () => {
     state = { configured: true, publicKey };
     console.log("[push] Web Push is ready.");
   } catch (err) {
-    console.error("[push] Invalid VAPID keys:", err.message);
+    console.error("[push] Invalid VAPID keys.");
     state = { configured: false };
   }
   return state;
@@ -309,7 +309,7 @@ const sendToSubscriptions = async (subs, payload) => {
             keys: { p256dh: s.keys.p256dh, auth: s.keys.auth },
           },
           body,
-          { TTL: 60 * 60 * 24, urgency: "high" },
+          { TTL: 60 * 60 * 24, urgency: "high", timeout: 10000 },
         );
         sent += 1;
       } catch (err) {
@@ -362,6 +362,6 @@ export const pushForNotification = async (n) => {
     if (n.isGlobalAdmin) await sendPushToAdmins(payload);
     else if (n.recipientId) await sendPushToUser(n.recipientId, payload);
   } catch (err) {
-    console.error("[push] notification push failed:", err.message);
+    console.error("[push] notification push failed.");
   }
 };

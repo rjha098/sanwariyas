@@ -1,3 +1,5 @@
+import { retirePages, retirePhotos } from "../services/mediaStorage.js";
+import { keyFromPublicUrl } from "../services/r2Service.js";
 // FILE: server/controllers/lookbookInquiryController.js
 import { Resend } from "resend";
 import Lookbook from "../models/Lookbook.js";
@@ -616,6 +618,9 @@ export const deleteLookbookInquiry = async (req, res) => {
       return fail(res, 404, "Not found.");
     }
 
+    const urls = inquiry.items.map(item => item.image);
+    await retirePhotos("lookbook", urls);
+    await retirePages(urls.map(keyFromPublicUrl)).catch(() => console.warn("[storage] Saved page cleanup pending"));
     return res.json({
       success: true,
     });

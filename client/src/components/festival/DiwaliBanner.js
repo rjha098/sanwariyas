@@ -33,22 +33,20 @@ const pad = (n) => String(n).padStart(2, "0");
 export default function DiwaliBanner() {
   const ref = useRef(null);
   const [live, setLive] = useState(true);
-  const [armed, setArmed] = useState(false);
   const [inView, setInView] = useState(false);
   const left = useCountdown(new Date(DIWALI.target).getTime());
 
   useEffect(() => {
-    setLive(isDiwaliLive());
-  }, []);
-
-  useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setArmed(true);
+    const frame = requestAnimationFrame(() => {
+      if (!isDiwaliLive()) setLive(false);
+      else if (typeof IntersectionObserver === "undefined") setInView(true);
+    });
     if (typeof IntersectionObserver === "undefined") {
-      setInView(true);
-      return;
+      return () => cancelAnimationFrame(frame);
     }
+    el.classList.add("is-armed");
     const io = new IntersectionObserver(
       ([e]) => {
         if (e.isIntersecting) {
@@ -59,7 +57,11 @@ export default function DiwaliBanner() {
       { threshold: 0.15 },
     );
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      el.classList.remove("is-armed");
+      io.disconnect();
+    };
   }, [live]);
 
   if (!DIWALI.enabled || !live) return null;
@@ -83,7 +85,7 @@ export default function DiwaliBanner() {
   return (
     <section
       ref={ref}
-      className={`dw-scope dw-banner${armed ? " is-armed" : ""}${inView ? " is-in" : ""}`}
+      className={`dw-scope dw-banner${inView ? " is-in" : ""}`}
       aria-label="Diwali greetings from SANWARIYAS"
     >
       <DiwaliFonts />

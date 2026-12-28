@@ -128,18 +128,16 @@ const userSchema = new mongoose.Schema(
 // (with/without spaces, dashes, or a leading "+") is always stored the
 // same way. This keeps the "unique" constraint above meaningful and
 // keeps phone-based login/matching reliable.
-userSchema.pre("save", function (next) {
+userSchema.pre("save", function () {
   if (this.isModified("phone")) {
     this.phone = normalizePhone(this.phone);
   }
-  next();
 });
 
 // Hash password before save
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
   this.password = await bcrypt.hash(this.password, 12);
-  next();
 });
 
 export default mongoose.model("User", userSchema);

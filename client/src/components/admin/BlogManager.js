@@ -1,14 +1,12 @@
 // FILE: client/src/components/admin/BlogManager.js
 "use client";
 
+import { getImageUrl } from "@/lib/imageUrl";
 import NextImage from "next/image";
 import { useState, useEffect, useEffectEvent } from "react";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
 
-const BACKEND_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/api\/?$/, "");
 
 export default function BlogManager({ token, showToast }) {
   const router = useRouter();
@@ -178,7 +176,7 @@ export default function BlogManager({ token, showToast }) {
                       <div className="flex items-center gap-3">
                         {blog.featuredImage && (
                           <NextImage width={40} height={40} unoptimized
-                            src={`${BACKEND_URL}${blog.featuredImage}`}
+                            src={getImageUrl(blog.featuredImage)}
                             alt={blog.title}
                             className="w-10 h-10 rounded-lg object-cover flex-shrink-0"
                           />

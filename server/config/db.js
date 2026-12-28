@@ -4,6 +4,14 @@ import mongoose from "mongoose";
 const MAX_RETRIES = 5;
 const RETRY_DELAY_MS = 5000;
 
+let retryTimer;
+let closing = false;
+function stopRetries() {
+  closing = true;
+  clearTimeout(retryTimer);
+}
+process.once("SIGTERM", stopRetries);
+process.once("SIGINT", stopRetries);
 const connectDB = async (retryCount = 0) => {
   try {
     const uri = process.env.MONGODB_URI;
@@ -24,14 +32,15 @@ const connectDB = async (retryCount = 0) => {
         "[db] WARNING: using the default 'test' database. Put an explicit DB name in MONGODB_URI.",
       );
     }
-  } catch (error) {
-    console.error(`MongoDB connection error: ${error.message}`);
+  } catch {
+    if (closing) return;
+    console.error("MongoDB connection failed. Check database settings and availability.");
 
     if (retryCount < MAX_RETRIES) {
       console.log(
         `Retrying MongoDB connection in ${RETRY_DELAY_MS / 1000}s... (attempt ${retryCount + 1}/${MAX_RETRIES})`,
       );
-      setTimeout(() => connectDB(retryCount + 1), RETRY_DELAY_MS);
+      retryTimer = setTimeout(() => connectDB(retryCount + 1), RETRY_DELAY_MS);
     } else {
       // Only exit after genuinely exhausting retries — this is a real
       // configuration problem (wrong URI, IP not whitelisted, etc.), not a
@@ -44,18 +53,8 @@ const connectDB = async (retryCount = 0) => {
   }
 };
 
-// ── Keep the connection alive after a mid-session drop ────────────────────────
-// This handles the case where MongoDB disconnects WHILE the server is already
-// running and serving requests (not just on startup) — e.g. an Atlas failover
-// mid-traffic. Without this, mongoose silently stops working and every request
-// that touches the DB starts failing until a manual restart.
-mongoose.connection.on("disconnected", () => {
-  console.warn("MongoDB disconnected. Attempting to reconnect...");
-  connectDB();
-});
-
-mongoose.connection.on("error", (err) => {
-  console.error("MongoDB connection error event:", err.message);
-});
+// After the initial connection, the driver owns reconnects, including failover.
+// A second connect here would race the initial retry loop and intentional shutdown.
+mongoose.connection.on("error", () => console.error("MongoDB connection error."));
 
 export default connectDB;

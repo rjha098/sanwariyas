@@ -1,5 +1,6 @@
 import { isOrderNumber } from "../utils/validators.js";
 // server/services/stockRecoveryPayment.js
+import { stockPlan } from "./orderStockWork.js";
 import mongoose from "mongoose";
 import { createHash } from "node:crypto";
 import { openStockJournal } from "./stockRecoveryJournal.js";
@@ -184,6 +185,7 @@ export async function claimVerifiedPayment(
   const O = R.db.model("Order");
 
   const projection = {
+    restoreJob: 1,
     userId: 1,
     paymentSessionId: 1,
     setReservation: 1,
@@ -212,6 +214,7 @@ export async function claimVerifiedPayment(
   );
 
   if (!o) stop("ORDER_NOT_FOUND", 404);
+  if (o.restoreJob) stop("STOCK_PAYMENT_REVIEW", 503);
   // The scheduled provider read must still belong to this buyer and cart.
   // A verified earlier attempt can still pay the same unchanged order.
   if (reconciliation && (
@@ -311,6 +314,10 @@ export async function claimVerifiedPayment(
     requireSale(localReturnScope() && R.db === StockRecovery.db && R.db.getClient() === client);
   }
 
+  // A worker can resume even if the response to this payment write is lost.
+  if (!localReturnScope() && !o.stockDeducted && !o.stockRestored &&
+      o.status !== "cancelled" && !Object.hasOwn(o,"stockRecoveryId"))
+    paid.stockWork=stockPlan(o,"sale");
   const queue = localReturnScope()
     ? [...(o.status === "cancelled" ? ["refund"] : []), ...notices] : [];
   const claimed = await O.findOneAndUpdate(

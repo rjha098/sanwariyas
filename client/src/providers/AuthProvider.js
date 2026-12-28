@@ -9,7 +9,6 @@ import {
   useMemo,
 } from "react";
 import { useAnalytics } from "@/components/layout/CookieSettings";
-import ActivitySticker from "@/components/ui/ActivitySticker";
 import { usePathname } from "next/navigation";
 import api, {
   unifiedLogin,
@@ -72,99 +71,103 @@ export function AuthProvider({ children }) {
   // ── Restore session on page load ─────────
   useEffect(() => {
     let isMounted = true;
-    const savedToken = tokenStorage.get();
-    let savedUserStr;
-    try { savedUserStr = savedToken && localStorage.getItem(USER_KEY); }
-    catch { setAuthChecking(false); return; }
+    // Coalesce Strict Mode mounts before reading the cache or starting validation.
+    queueMicrotask(() => {
+      if (!isMounted) return;
+      const savedToken = tokenStorage.get();
+      let savedUserStr;
+      try { savedUserStr = savedToken && localStorage.getItem(USER_KEY); }
+      catch { setAuthChecking(false); return; }
 
-    if (!savedToken) {
-      syncPushSession(null);
-      if (isMounted) setAuthChecking(false);
-      return;
-    }
-
-    if (savedUserStr) {
-      try {
-        const parsedUser = JSON.parse(savedUserStr);
-        const decodedToken = decodeJWTPayload(savedToken);
-
-        // XSS Verification: Local user object MUST match signed JWT claims
-        if (
-          !decodedToken ||
-          decodedToken.role !== parsedUser.role ||
-          decodedToken.email !== parsedUser.email ||
-          !decodedToken.sessionId ||
-          (decodedToken.id || null) !== (parsedUser.id || parsedUser._id || null)
-        ) {
-          throw new Error("Local cache poisoned or mismatched with JWT.");
-        }
-
-        setToken(savedToken);
-        setUser(parsedUser);
-
-        let lastVerified;
-        try { lastVerified = sessionStorage.getItem(CACHE_KEY); } catch {}
-        if (
-          lastVerified &&
-          Date.now() - parseInt(lastVerified, 10) < CACHE_TTL_MS
-        ) {
-          if (isMounted) setAuthChecking(false);
-          return;
-        }
-      } catch (e) {
-        tokenStorage.clear();
-        try { localStorage.removeItem(USER_KEY); } catch {}
-      }
-    }
-
-    // Safe Promise Deduplication with TTL
-    // Safe Promise Deduplication with TTL
-    if (!activeSessionValidationPromise) {
-      // Bootstraps session natively relying on the secure Cookie instead of purely saved token
-      activeSessionValidationPromise = checkAuthSession().finally(() => {
-        activeSessionValidationPromise = null;
-        if (activeValidationTimeout) clearTimeout(activeValidationTimeout);
-      });
-
-      activeValidationTimeout = setTimeout(() => {
-        activeSessionValidationPromise = null;
-      }, 10000);
-    }
-
-    activeSessionValidationPromise
-      .then((data) => {
-        if (!isMounted || tokenStorage.get() !== savedToken) return;
-        const sid = decodeJWTPayload(savedToken)?.sessionId;
-        if (data?.success && data.user && sid && sid === decodeJWTPayload(data.token)?.sessionId) {
-          tokenStorage.set(data.token);
-          localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-          try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
-          setToken(data.token);
-          setUser(data.user);
-        } else {
-          setToken(null);
-          setUser(null);
-          tokenStorage.clear();
-          try { localStorage.removeItem(USER_KEY); } catch {}
-        }
-      })
-      .catch((err) => {
-        if (!isMounted || tokenStorage.get() !== savedToken) return;
-        if (
-          err.isLocalPreflightReject ||
-          err.response?.status === 401 ||
-          err.response?.status === 403
-        ) {
-          tokenStorage.clear();
-          try { localStorage.removeItem(USER_KEY); } catch {}
-          setToken(null);
-          setUser(null);
-        }
-      })
-      .finally(() => {
+      if (!savedToken) {
+        syncPushSession(null);
         if (isMounted) setAuthChecking(false);
-      });
+        return;
+      }
 
+      if (savedUserStr) {
+        try {
+          const parsedUser = JSON.parse(savedUserStr);
+          const decodedToken = decodeJWTPayload(savedToken);
+
+          // XSS Verification: Local user object MUST match signed JWT claims
+          if (
+            !decodedToken ||
+            decodedToken.role !== parsedUser.role ||
+            decodedToken.email !== parsedUser.email ||
+            !decodedToken.sessionId ||
+            (decodedToken.id || null) !== (parsedUser.id || parsedUser._id || null)
+          ) {
+            throw new Error("Local cache poisoned or mismatched with JWT.");
+          }
+
+          setToken(savedToken);
+          setUser(parsedUser);
+
+          let lastVerified;
+          try { lastVerified = sessionStorage.getItem(CACHE_KEY); } catch {}
+          if (
+            lastVerified &&
+            Date.now() - parseInt(lastVerified, 10) < CACHE_TTL_MS
+          ) {
+            if (isMounted) setAuthChecking(false);
+            return;
+          }
+        } catch (e) {
+          tokenStorage.clear();
+          try { localStorage.removeItem(USER_KEY); } catch {}
+        }
+      }
+
+      // Safe Promise Deduplication with TTL
+      // Safe Promise Deduplication with TTL
+      if (!activeSessionValidationPromise) {
+        // Bootstraps session natively relying on the secure Cookie instead of purely saved token
+        activeSessionValidationPromise = checkAuthSession().finally(() => {
+          activeSessionValidationPromise = null;
+          if (activeValidationTimeout) clearTimeout(activeValidationTimeout);
+        });
+
+        activeValidationTimeout = setTimeout(() => {
+          activeSessionValidationPromise = null;
+        }, 10000);
+      }
+
+      activeSessionValidationPromise
+        .then((data) => {
+          if (!isMounted || tokenStorage.get() !== savedToken) return;
+          const sid = decodeJWTPayload(savedToken)?.sessionId;
+          if (data?.success && data.user && sid && sid === decodeJWTPayload(data.token)?.sessionId) {
+            tokenStorage.set(data.token);
+            localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+            try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
+            setToken(data.token);
+            setUser(data.user);
+          } else {
+            setToken(null);
+            setUser(null);
+            tokenStorage.clear();
+            try { localStorage.removeItem(USER_KEY); } catch {}
+          }
+        })
+        .catch((err) => {
+          if (!isMounted || tokenStorage.get() !== savedToken) return;
+          if (
+            err.isLocalPreflightReject ||
+            err.response?.status === 401 ||
+            err.response?.status === 403
+          ) {
+            tokenStorage.clear();
+            try { localStorage.removeItem(USER_KEY); } catch {}
+            setToken(null);
+            setUser(null);
+          }
+        })
+        .finally(() => {
+          if (isMounted) setAuthChecking(false);
+        });
+
+    });
     return () => {
       isMounted = false;
     };
@@ -210,6 +213,10 @@ export function AuthProvider({ children }) {
       setUser(null);
       syncPushSession(null);
       window.dispatchEvent(new Event("sanwariyas:cart-clear"));
+      try {
+        for(const key of Object.keys(sessionStorage))
+          if(key.startsWith("sw.checkout.")) sessionStorage.removeItem(key);
+      } catch { /* storage unavailable */ }
       for (const key of [CACHE_KEY, "sanwariyas_buynow", "sanwariyas_buynow_order"])
         try { sessionStorage.removeItem(key); } catch {}
     };
@@ -275,7 +282,7 @@ export function AuthProvider({ children }) {
         err.message ||
         "Login failed. Please check your credentials.";
       setLoginError(message);
-      return { success: false, error: message };
+      return { success: false, error: message, retryAfterSeconds: err.retryAfterSeconds };
     } finally {
       setLoggingIn(false);
     }
@@ -311,7 +318,7 @@ export function AuthProvider({ children }) {
         const message =
           err.response?.data?.message || "Invalid OTP. Please try again.";
         setOtpError(message);
-        return { success: false, error: message };
+        return { success: false, error: message, retryAfterSeconds: err.retryAfterSeconds };
       } finally {
         setVerifyingOtp(false);
       }
@@ -650,14 +657,12 @@ function Activity({ token, role }) {
   }, [path, slug, team, token, countVisitors]);
 
   if (!path || team) return null;
-  const general = path === "/" || path === "/products" || path === "/lookbook";
   const others = countVisitors && slug && info?.path === path && info.token === token && dismissed !== path
     ? info.data.others : 0;
   const message = others === 1 ? "Someone else is viewing this product." :
     others > 1 ? others + " other people are viewing this product." : "";
   return (
     <>
-      <ActivitySticker eligible={general} />
       {message && (
         <aside className="pointer-events-none fixed left-3 sm:left-6 z-30 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-brand-terracotta/20 bg-white/95 text-brand-coffee shadow-md flex items-center gap-2 pl-4 pr-1 text-xs font-sans"
           style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}>

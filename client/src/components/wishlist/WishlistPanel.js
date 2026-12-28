@@ -32,7 +32,8 @@ export default function WishlistPanel() {
   }, [token]);
 
   useEffect(() => {
-    load();
+    const timer=setTimeout(()=>load(),0);
+    return ()=>clearTimeout(timer);
   }, [load]);
 
   const remove = async (productId) => {

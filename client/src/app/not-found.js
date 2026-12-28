@@ -36,8 +36,8 @@ export default function NotFound() {
           </h1>
 
           <p className="font-sans text-sm text-brand-tan mb-10 leading-relaxed">
-            The page you're looking for doesn't exist or has been moved. Let us
-            help you find what you're looking for.
+            The page you&apos;re looking for doesn&apos;t exist or has been moved. Let us
+            help you find what you&apos;re looking for.
           </p>
 
           <nav

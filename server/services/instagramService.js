@@ -26,7 +26,7 @@ const refreshTokenIfNeeded = async (config) => {
   }
 
   const url = `${GRAPH_API_BASE}/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(config.accessToken)}`;
-  const response = await fetch(url);
+  const response = await fetch(url, { redirect:"error", signal:AbortSignal.timeout(15000) });
   const data = await response.json();
 
   if (!response.ok || !data?.access_token || !Number.isFinite(Number(data.expires_in)) ||
@@ -59,7 +59,7 @@ export const syncInstagramReels = async () => {
   const fields =
     "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
   const url = `${GRAPH_API_BASE}/me/media?fields=${fields}&limit=50&access_token=${encodeURIComponent(accessToken)}`;
-  const response = await fetch(url);
+  const response = await fetch(url, { redirect:"error", signal:AbortSignal.timeout(15000) });
   const data = await response.json();
 
   if (!response.ok || !Array.isArray(data?.data) || data.data.some((item) =>

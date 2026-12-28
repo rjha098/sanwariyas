@@ -84,21 +84,43 @@ export function loadBuyNow(currentEmail = "") {
   }
 }
 
-// After a Buy Now order exists, remember its id so the payment-return page does
-// NOT empty the customer's normal cart when this order is paid.
-export function markBuyNowOrder(orderId) {
-  try {
-    store()?.setItem(ORDER_KEY, String(orderId));
-  } catch {
-    /* ignore */
-  }
+// Bounded per-tab history. Only a positively identified cart checkout may
+// consume the same owner's unchanged cart. An older single ID meant Buy Now.
+function origins() {
+  const raw = store()?.getItem(ORDER_KEY);
+  if (!raw) return [];
+  if (!raw.startsWith("[")) return [{id:raw,buy:true}];
+  const rows=JSON.parse(raw);
+  return Array.isArray(rows) ? rows : [];
 }
-export function isBuyNowOrder(orderId) {
+
+function remember(entry) {
   try {
-    return store()?.getItem(ORDER_KEY) === String(orderId);
-  } catch {
-    return false;
-  }
+    const rows=origins().filter(x=>x.id!==entry.id).slice(-31);
+    store()?.setItem(ORDER_KEY,JSON.stringify([...rows,entry]));
+  } catch { /* An absent marker cannot authorize a cart clear. */ }
+}
+export function markBuyNowOrder(id) {
+  remember({id:String(id),buy:true});
+}
+export function isBuyNowOrder(id) {
+  try { return origins().some(x=>x.id===String(id) && x.buy===true); }
+  catch { return false; }
+}
+export function cartRevision(owner) {
+  try {
+    const cart=JSON.parse(window.localStorage.getItem("sanwariyas_cart"));
+    return owner && cart?.owner===String(owner) && typeof cart.revision==="string"
+      ? cart.revision : "";
+  } catch { return ""; }
+}
+export function markCartOrder(id,revision) {
+  if (revision && !isBuyNowOrder(id)) remember({id:String(id),revision});
+}
+export function mayClearCart(id,owner) {
+  const revision=cartRevision(owner);
+  try { return !!revision && origins().some(x=>x.id===String(id) && !x.buy && x.revision===revision); }
+  catch { return false; }
 }
 export function clearBuyNowOrderMark() {
   try {

@@ -46,6 +46,8 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     [owner,other,admin,staff]=await Promise.all(["customer","customer","admin","staff"].map(user));
     const app=express();
     app.use(express.json());
+    const {loginFailures,authNetwork}=await import("../middlewares/authLimits.js");
+    app.post("/login",authNetwork,loginFailures,(_req,res)=>res.status(401).json({}));
     app.use("/orders",orders);
     app.use("/payments",payments);
     app.use("/shipping",shipping);
@@ -158,7 +160,7 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
   });
   it("reserves piece capacity once across competing orders and refuses shortages or expired payment",async()=>{
     const {p,row,payload,amount,accept,pay}=await submit(10);
-    const otherOrder=await call("/orders",owner,{...payload,checkoutId:randomUUID()});
+    const otherOrder=await call("/orders",owner,{...payload,checkoutId:randomUUID(),newPurchase:true});
     expect(otherOrder.code).toBe(201);
     const second="/orders/"+otherOrder.data.order._id+"/amount";
     await Product.updateOne({_id:p._id},{$set:{stock:2}});
@@ -237,6 +239,28 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     expect((await f.move(staff,"processing")).code).toBe(200);
     expect(await f.stock()).toBe(20);
     expect(await Audit.countDocuments({entityId:String(f.row._id),action:"order.cancellation.reject"})).toBe(1);
+  });
+  it("blocks dispatch and tracking when financial or stock clearance changes after confirmation",async()=>{
+    for (const hold of [{refundRequired:true},{paymentIssue:"review"},{stockRestored:true},
+        {stockShortLines:["SKU"]},{stockDeducted:false}]) {
+      const f=await fixture({status:"confirmed",...hold});
+      expect((await f.move(admin,"shipped")).code).toBe(409);
+      expect((await call(f.path+"/status",admin,{awbNumber:"new-ref"},"PATCH")).code).toBe(409);
+      expect((await f.read()).status).toBe("confirmed");
+      expect((await f.read()).awbNumber).toBeUndefined();
+    }
+    const f=await fixture({status:"confirmed"});
+    for (const next of ["processing","shipped","delivered"])
+      expect((await f.move(admin,next)).code).toBe(200);
+  });
+  it("a damaged approval deadline never advertises payment or reaches the gateway",async()=>{
+    const {row,pay,amount,accept}=await submit();
+    expect((await amount(admin,accept)).code).toBe(200);
+    await Order.collection.updateOne({_id:new mongoose.Types.ObjectId(row._id)},{$unset:{"review.dueAt":1}});
+    expect((await call("/orders/"+row._id,owner)).data.order.review.canPay).toBe(false);
+    const count=cf.create.mock.calls.length;
+    expect((await pay({revision:1,amount:5618})).code).toBe(409);
+    expect(cf.create.mock.calls).toHaveLength(count);
   });
   it("two admins approving a paid order restore stock once and flag manual refund only",async()=>{
     const f=await fixture();
@@ -419,4 +443,77 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     cf.read.mockResolvedValue({data:[]});
     expect((await call(url,owner)).data.refunds).toEqual([]);
   });
+  it("S1 env audit identity survives preview, confirmation and a cancellation decision",async()=>{
+    const {setAdminSession}=await import("../utils/authUtils.js");
+    const email="admin@example.invalid",sessionId=randomUUID();
+    process.env.ADMIN_EMAIL=email;
+    await setAdminSession(email,sessionId);
+    const env={token:createAccessToken({id:null,email,sessionId,role:"admin"})};
+    const x=await submit();
+    expect((await x.amount(env,x.preview)).code).toBe(200);
+    expect((await x.amount(env,x.accept)).code).toBe(200);
+    const saved=await Order.collection.findOne({_id:new mongoose.Types.ObjectId(x.row._id)});
+    expect(saved.confirmedBy).toMatch(/^env-admin-/);
+    expect(saved.review.history[0].approvedBy).toBe(saved.confirmedBy);
+    const f=await fixture();
+    await f.act(owner);
+    expect((await f.act(env,"reject")).code).toBe(200);
+    expect((await f.read()).cancellation.decidedBy).toBe(saved.confirmedBy);
+    await setAdminSession(email,randomUUID());
+    expect((await x.amount(env,x.preview)).code).toBe(401);
+  });
+  it("S2 same network isolates account budgets, returns first 429",async()=>{
+    for(let i=0;i<10;i++) expect((await call("/login",null,{identifier:"a@example.invalid"})).code).toBe(401);
+    const limit=await call("/login",null,{identifier:"A@example.invalid"});
+    expect(limit.code).toBe(429);
+    expect(limit.data.retryAfterSeconds).toBeGreaterThan(0);
+    for(const identifier of ["b@example.invalid","admin"]) expect((await call("/login",null,{identifier})).code).toBe(401);
+  });
+  it("H3 L6 ordinary recovery survives a failed movement write and racing retries",async()=>{
+    const {finishRestoration}=await import("../services/orderService.js");
+    const {default:Movement}=await import("../models/StockMovement.js");
+    const f=await fixture({paymentIssue:"Existing discrepancy"});
+    await f.act(owner);
+    const stub=vi.spyOn(Movement,"updateOne").mockRejectedValueOnce(Error("simulated outage"));
+    try {expect((await f.act(admin,"approve")).code).toBe(500);} finally {stub.mockRestore();}
+    const row=await f.read();
+    expect(row.stockRestored).toBe(false);
+    expect(row.paymentIssue).toContain("Existing discrepancy");
+    expect(row.issueHistory[0].actor).toBe(String(admin._id));
+    expect(await f.stock()).toBe(replica?20:30);
+    await Promise.allSettled([finishRestoration(row._id),finishRestoration(row._id)]);
+    await finishRestoration(row._id);
+    expect((await f.read()).stockRestored).toBe(true);
+    expect(await f.stock()).toBe(30);
+    expect(await Movement.countDocuments({product:f.row.items[0].product})).toBe(1);
+  });
+  it("L5 preserves successful transition and retries the same notification once",async()=>{
+    const {retryOrderEffects}=await import("../services/orderService.js");
+    const {default:Notice}=await import("../models/Notification.js");
+    const f=await fixture({status:"confirmed"});
+    const stub=vi.spyOn(Notice,"create").mockRejectedValueOnce(Error("simulated outage"));
+    try{expect((await f.move(admin,"processing")).code).toBe(200);}finally{stub.mockRestore();}
+    expect((await f.read()).status).toBe("processing");
+    await Promise.all([retryOrderEffects(),retryOrderEffects()]);
+    expect(await Notice.countDocuments({relatedOrderId:f.row._id})).toBe(1);
+    expect((await f.read()).statusOutbox).toHaveLength(0);
+  });
+  it("M3 needs admin and matching completed refunds, closes once",async()=>{
+    const f=await fixture({refundRequired:true,status:"cancelled",duplicatePaymentIds:[]});
+    const url="/payments/refunds/"+f.row._id+"/resolve",order_id=f.row.orderNumber;
+    const r={cf_payment_id:"p1",order_id,cf_refund_id:"ref",refund_amount:1000,refund_currency:"INR",refund_status:"SUCCESS"};
+    const body={references:["ref"]};
+    cf.paid.mockResolvedValue({data:[{cf_payment_id:"p1",order_id,payment_amount:1000,payment_currency:"INR",payment_status:"SUCCESS"}]});
+    for(const who of [staff,owner]) expect((await call(url,who,body)).code).toBe(403);
+    for(const delta of [{refund_amount:500},{refund_status:"FAILED"},{refund_status:"PENDING"},{cf_refund_id:"other"},{order_id:"ORD-999"},{refund_currency:"EUR"}]){
+      cf.read.mockResolvedValue({data:[{...r,...delta}]});
+      expect((await call(url,admin,body)).code).toBe(409);
+      expect((await f.read()).refundRequired).toBe(true);
+    }
+    cf.read.mockResolvedValue({data:[r]});
+    expect((await call(url,admin,body)).code).toBe(200);
+    expect((await call(url,admin,body)).code).toBe(409);
+    expect((await f.read()).refundHistory).toHaveLength(1);
+  });
+
 });

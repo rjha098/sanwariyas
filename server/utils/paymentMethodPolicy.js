@@ -9,12 +9,18 @@ const envBool = (key) =>
     .trim()
     .toLowerCase() === "true";
 
-// Mode-aware env lookup: checks SANDBOX/PROD key first, then shared key.
+// Shared approvals apply only to sandbox.
 // Example: CASHFREE_SANDBOX_INTL_CARDS_APPROVED or CASHFREE_INTL_CARDS_APPROVED
 const getModePrefix = () =>
   (process.env.CASHFREE_ENV || "SANDBOX").trim().toUpperCase() === "PRODUCTION"
     ? "CASHFREE_PROD_"
     : "CASHFREE_SANDBOX_";
+
+const production = () => getModePrefix() === "CASHFREE_PROD_";
+const destinations = () => (process.env.CASHFREE_PROD_INTERNATIONAL_COUNTRIES || "")
+  .split(",").map(key => key.trim().toLowerCase()).filter(Boolean);
+const activated = () => envBool("CASHFREE_INTERNATIONAL_ENABLED") &&
+  (!production() || (envBool("CASHFREE_PROD_INTERNATIONAL_VERIFIED") && destinations().length > 0));
 
 const readFlag = (suffix) => {
   const modeKey = `${getModePrefix()}${suffix}`;
@@ -24,7 +30,7 @@ const readFlag = (suffix) => {
   ) {
     return envBool(modeKey);
   }
-  return envBool(`CASHFREE_${suffix}`);
+  return !production() && envBool(`CASHFREE_${suffix}`);
 };
 
 export const getInternationalMethodFlags = () => {
@@ -46,11 +52,11 @@ export const getInternationalMethodFlags = () => {
 export const getPublicPaymentCapabilities = () => {
   const flags = getInternationalMethodFlags();
   return {
-    internationalEnabled: envBool("CASHFREE_INTERNATIONAL_ENABLED"),
+    internationalEnabled: activated(),
     methods: {
-      internationalCards: flags.intlCards,
-      paypal: flags.paypal,
-      applePay: flags.applePay,
+      internationalCards: activated() && flags.intlCards,
+      paypal: activated() && flags.paypal,
+      applePay: activated() && flags.applePay,
     },
   };
 };
@@ -87,7 +93,7 @@ export const resolvePaymentMethods = ({
   if (delivery.error) {
     return {
       ok: false,
-      code: "COUNTRY_NOT_DELIVERABLE",
+      code: delivery.code || "COUNTRY_NOT_DELIVERABLE",
       statusCode: 400,
       error: delivery.error,
     };
@@ -117,6 +123,10 @@ export const resolvePaymentMethods = ({
 
   // International: strictly enforce server-approved methods only.
   const flags = getInternationalMethodFlags();
+  if (!activated() || (production() && !destinations().includes(delivery.country.key))) {
+    return {ok:false, statusCode:400, code:"INTERNATIONAL_NOT_APPROVED",
+      error:"Online payment for this destination is not approved. Please contact us."};
+  }
   const methods = [];
 
   if (flags.intlCards) {
@@ -125,7 +135,7 @@ export const resolvePaymentMethods = ({
   if (flags.paypal) {
     methods.push("paypal");
   }
-  if (flags.applePay && clientHints?.applePaySupported !== false) {
+  if (flags.applePay && clientHints?.applePaySupported === true) {
     methods.push("applepay");
   }
 

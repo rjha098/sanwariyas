@@ -241,7 +241,10 @@ export default function AccountSecurityPage() {
       router.replace("/login?redirect=/account/security");
       return;
     }
-    if (token && !isAdmin && !isStaff) loadSecurity();
+    if (token && !isAdmin && !isStaff) {
+      const timer=setTimeout(()=>loadSecurity(),0);
+      return ()=>clearTimeout(timer);
+    }
   }, [
     authChecking,
     isAuthenticated,

@@ -82,7 +82,9 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
   }, [token, page, query, filter]);
 
   useEffect(() => {
-    if (open) load();
+    if (!(open)) return;
+    const timer=setTimeout(()=>load(),0);
+    return ()=>clearTimeout(timer);
   }, [open, load, refreshKey]);
 
   const loadZohoStatus = useCallback(async () => {
@@ -94,7 +96,9 @@ export default function InventoryPanel({ token, refreshKey = 0 }) {
   }, [token]);
 
   useEffect(() => {
-    if (open) loadZohoStatus();
+    if (!(open)) return;
+    const timer=setTimeout(()=>loadZohoStatus(),0);
+    return ()=>clearTimeout(timer);
   }, [open, loadZohoStatus]);
 
   // "Sync from Zoho now": pulls the latest stock of every SKU from Zoho.

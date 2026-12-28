@@ -290,8 +290,8 @@ export default function AboutPage() {
                 Today, our garments are trusted across more than 50 countries,
                 yet the philosophy remains unchanged.{" "}
                 <strong className="text-brand-rust font-bold block mt-3">
-                  "Every piece is crafted with the same care, attention, and
-                  commitment to quality that shaped our very first workshop."
+                  &quot;Every piece is crafted with the same care, attention, and
+                  commitment to quality that shaped our very first workshop.&quot;
                 </strong>
               </p>
             </div>
@@ -477,12 +477,12 @@ export default function AboutPage() {
                 Over the years, SANWARIYAS has grown from a small workshop in
                 Sanganer to a trusted manufacturing partner for retailers,
                 wholesalers, and distributors across 50+ countries. Yet, what
-                our partners value most isn't just the quality of our garments-
-                it's the confidence that every order will arrive exactly as
+                our partners value most isn&apos;t just the quality of our garments-
+                it&apos;s the confidence that every order will arrive exactly as
                 promised. From design consistency and transparent communication
-                to dependable timelines, we've built our reputation on
+                to dependable timelines, we&apos;ve built our reputation on
                 reliability as much as craftsmanship. Every repeat order is a
-                reflection of the trust we've earned, one shipment at a time.
+                reflection of the trust we&apos;ve earned, one shipment at a time.
               </p>
 
               <h2

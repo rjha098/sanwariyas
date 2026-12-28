@@ -32,7 +32,7 @@ export default function MyInquiriesPage() {
 
   useEffect(() => {
     if (!authChecking && !isAuthenticated) {
-      router.replace("/login");
+      router.replace("/login?mode=signin&redirect=%2Fmy-inquiries");
     }
   }, [authChecking, isAuthenticated, router]);
 

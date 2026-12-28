@@ -8,7 +8,9 @@ import User from "../models/User.js";
 import { Resend } from "resend";
 
 import { normalizeEmail, normalizePhone } from "../utils/normalize.js";
-import { removeStoredInquiryImages } from "../middlewares/inquiryUpload.js";
+import mongoose from "mongoose";
+import { flagStorageReview } from "./r2Service.js";
+import { retireSamples, storePhotos } from "./mediaStorage.js";
 import { formatPhone } from "../utils/formatPhone.js";
 import { validateState } from "../utils/validateState.js";
 
@@ -101,11 +103,8 @@ export const createInquiry = async (data, userId, sampleImages = []) => {
     data.productCategory || "",
     data.quantity || "",
   ].join("\u0001");
-  const discard = () => removeStoredInquiryImages(sampleImages).catch(() => {});
-
   if (inflightInquiries.has(key)) {
     const first = await inflightInquiries.get(key);
-    await discard();
     return first;
   }
   const work = (async () => {
@@ -119,7 +118,6 @@ export const createInquiry = async (data, userId, sampleImages = []) => {
       .sort({ createdAt: -1 })
       .lean();
     if (recent) {
-      await discard();
       return recent;
     }
     return createInquiryCore(data, userId, sampleImages);
@@ -140,7 +138,10 @@ const createInquiryCore = async (data, userId, sampleImages = []) => {
     err.status = 400;
     throw err;
   }
+  const _id = new mongoose.Types.ObjectId();
+  const stored = await storePhotos("inquiries", sampleImages, _id);
   const inquiry = await Inquiry.create({
+    _id,
     name: data.name,
     companyName: data.companyName,
     email: data.email ? normalizeEmail(data.email) : "",
@@ -151,13 +152,18 @@ const createInquiryCore = async (data, userId, sampleImages = []) => {
     quantity: data.quantity,
     budgetRange: data.budgetRange,
     message: data.message,
-    sampleImages,
+    sampleImages: stored,
     userId: userId || null,
     product: data.productId || null,
     productName: data.productName || "",
     status: "pending",
     isViewedByAdmin: false,
     isViewedByUser: true,
+  }).catch(async error => {
+    if (error.name === "ValidationError" || error.code === 11000)
+      await retireSamples(_id, stored);
+    else for (const key of stored) await flagStorageReview(key,"uncertain inquiry write");
+    throw error;
   });
 
   await Notification.create({
@@ -498,10 +504,8 @@ export const deleteInquiryById = async (id) => {
     throw error;
   }
 
+  await retireSamples(inquiry._id, inquiry.sampleImages);
   await Notification.deleteMany({ relatedInquiryId: id });
-
-  // DB record gone — also remove its uploaded images from disk.
-  await removeStoredInquiryImages(inquiry.sampleImages);
 
   return inquiry;
 };

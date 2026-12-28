@@ -288,6 +288,7 @@ const productSchema = new mongoose.Schema(
 );
 
 productSchema.index({ sku: 1 }, { unique: true, sparse: true });
+productSchema.index({ isAvailable:1, isFeatured:-1, createdAt:-1, _id:-1 });
 productSchema.index({ category: 1 });
 productSchema.index({ isFeatured: 1 });
 

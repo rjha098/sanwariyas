@@ -1,87 +1,52 @@
-# #!/bin/bash
-# # FILE: server/scripts/backupDatabase.sh
-# # PURPOSE: Daily automated backup of the production MongoDB database, with
-# # automatic cleanup of old backups so the VPS disk never fills up.
-# #
-# # SETUP (run once on the production VPS):
-# #   1. chmod +x server/scripts/backupDatabase.sh
-# #   2. Add to root's crontab (crontab -e):
-# #        0 2 * * * /path/to/server/scripts/backupDatabase.sh >> /var/log/mongo-backup.log 2>&1
-# #      (runs every day at 2 AM; the log line lets you check for failures)
-# #
-# # RESTORE (if you ever need it):
-# #   mongorestore --db sanwariyas /var/backups/mongo/2026-09-25/sanwariyas
-
-# set -euo pipefail
-
-# DB_NAME="sanwariyas"
-# BACKUP_ROOT="/var/backups/mongo"
-# RETENTION_DAYS=30
-# TODAY=$(date +%F)
-# DEST="$BACKUP_ROOT/$TODAY"
-
-# mkdir -p "$BACKUP_ROOT"
-
-# echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting backup of '$DB_NAME' to $DEST"
-
-# if mongodump --db "$DB_NAME" --out "$DEST"; then
-#   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Backup succeeded."
-# else
-#   echo "[$(date '+%Y-%m-%d %H:%M:%S')] BACKUP FAILED — check mongodump output above."
-#   exit 1
-# fi
-
-# # Delete backup folders older than RETENTION_DAYS, so disk usage stays
-# # bounded. Only touches directories directly under BACKUP_ROOT that look
-# # like dated backups (YYYY-MM-DD), never anything else.
-# find "$BACKUP_ROOT" -maxdepth 1 -type d -name "20*-*-*" -mtime "+$RETENTION_DAYS" -print -exec rm -rf {} \;
-
-# echo "[$(date '+%Y-%m-%d %H:%M:%S')] Cleanup of backups older than $RETENTION_DAYS days complete."
-
-
-
-
-
-#!/bin/bash
-# FILE: server/scripts/backupDatabase.sh
-# Daily backup of the MongoDB the app REALLY uses (MONGODB_URI from server/.env).
-# Cron:  0 2 * * * /path/to/server/scripts/backupDatabase.sh >> /var/log/mongo-backup.log 2>&1
-# NOTE: MongoDB only. R2 / uploads images are NOT included. Copy backups OFF the server too.
-# RESTORE: mongorestore --uri="$MONGODB_URI" --gzip --archive=/var/backups/mongo/<date>/db.archive.gz --drop
-#          (test on a TEST database first!)
-
+#!/usr/bin/env bash
 set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${ENV_FILE:-$SCRIPT_DIR/../.env}"
-BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/mongo}"
-RETENTION_DAYS="${RETENTION_DAYS:-30}"
-TODAY=$(date +%F)
-DEST="$BACKUP_ROOT/$TODAY"
-
-URI="${MONGODB_URI:-}"
-if [ -z "$URI" ] && [ -f "$ENV_FILE" ]; then
-  URI=$(grep -E '^[[:space:]]*MONGODB_URI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r"' | sed -E "s/^[[:space:]]+|[[:space:]]+$//g; s/^'//; s/'$//")
-fi
-if [ -z "$URI" ]; then
-  echo "[$(date '+%F %T')] MONGODB_URI not found (env or $ENV_FILE). Aborting." >&2
-  exit 1
-fi
-
-mkdir -p "$DEST"
-echo "[$(date '+%F %T')] Starting backup to $DEST"
-
-if mongodump --uri="$URI" --gzip --archive="$DEST/db.archive.gz"; then
-  SIZE=$(stat -c %s "$DEST/db.archive.gz" 2>/dev/null || echo 0)
-  if [ "$SIZE" -lt 1024 ]; then
-    echo "[$(date '+%F %T')] BACKUP FAILED — archive is suspiciously small (${SIZE} bytes)." >&2
-    exit 1
-  fi
-  echo "[$(date '+%F %T')] Backup succeeded (${SIZE} bytes)."
-else
-  echo "[$(date '+%F %T')] BACKUP FAILED — check mongodump output above." >&2
-  exit 1
-fi
-
-find "$BACKUP_ROOT" -maxdepth 1 -type d -name "20*-*-*" -mtime "+$RETENTION_DAYS" -print -exec rm -rf {} \;
-echo "[$(date '+%F %T')] Cleanup of backups older than $RETENTION_DAYS days complete." 
+umask 077
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+exec node --input-type=commonjs <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { spawnSync } = require("node:child_process");
+const { MONGODB_URI, ENV_FILE, BACKUP_ROOT, RETENTION_DAYS } = process.env;
+const root = BACKUP_ROOT || "/var/backups/mongo";
+const days = Number(RETENTION_DAYS || 30);
+const now = new Date();
+const day = [now.getFullYear(), String(now.getMonth()+1).padStart(2,"0"),
+  String(now.getDate()).padStart(2,"0")].join("-");
+let temp, secrets;
+try {
+  const uri = MONGODB_URI || require("dotenv").parse(fs.readFileSync(ENV_FILE || ".env")).MONGODB_URI;
+  if (!/^mongodb(?:\+srv)?:\/\/[^/?#]+\/[^/?#\s]+(?:\?[^#]*)?$/.test(uri || "") ||
+      !Number.isSafeInteger(days) || days < 1 || !path.isAbsolute(root) ||
+      path.resolve(root) === "/") throw Error();
+  fs.mkdirSync(root, {recursive:true,mode:0o700});
+  if (fs.realpathSync(root) !== path.resolve(root)) throw Error();
+  const dest = path.join(root,day);
+  fs.mkdirSync(dest, {recursive:true,mode:0o700});
+  if (!fs.lstatSync(dest).isDirectory()) throw Error();
+  temp = fs.mkdtempSync(path.join(dest,".partial-"));
+  secrets = fs.mkdtempSync(path.join(os.tmpdir(),"sw-dump-"));
+  const cfg = path.join(secrets,"dump.yml"), archive = path.join(temp,"db.archive.gz");
+  fs.writeFileSync(cfg, "uri: "+JSON.stringify(uri)+"\n", {flag:"wx",mode:0o600});
+  // Never expose credentials in ps, cron mail or backup archives.
+  const r = spawnSync("mongodump", ["--config="+cfg, "--gzip", "--archive="+archive], {
+    stdio:"ignore", env:{PATH:process.env.PATH, HOME:os.homedir()}, timeout:3600000,
+  });
+  if (r.status !== 0 || !fs.lstatSync(archive).isFile() || fs.statSync(archive).size < 1024)
+    throw Error();
+  fs.renameSync(archive,path.join(dest,"db.archive.gz"));
+  console.log("Saved database archive", day);
+  // Only expire the named archive in real dated directories. Keep unrelated files.
+  for (const item of fs.readdirSync(root,{withFileTypes:true})) {
+    if (!item.isDirectory() || !/^20\d\d-\d\d-\d\d$/.test(item.name) || item.name === day) continue;
+    const file = path.join(root,item.name,"db.archive.gz");
+    const stat = fs.lstatSync(file,{throwIfNoEntry:false});
+    if (stat?.isFile() && stat.mtimeMs < now.getTime()-days*86400000) fs.unlinkSync(file);
+  }
+} catch {
+  console.error("Database backup or retention failed. Check configuration, disk and database tools.");
+  process.exitCode = 1;
+} finally {
+  for (const dir of [secrets,temp]) if (dir) fs.rmSync(dir,{recursive:true,force:true});
+}
+NODE

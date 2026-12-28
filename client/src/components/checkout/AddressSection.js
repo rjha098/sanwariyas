@@ -286,7 +286,9 @@ export default function AddressSection({ token, selectedId, onSelect }) {
   }, [token]);
 
   useEffect(() => {
-    if (token) load();
+    if (!(token)) return;
+    const timer=setTimeout(()=>load(),0);
+    return ()=>clearTimeout(timer);
   }, [token, load]);
 
   // If the selected address disappears (deleted here or elsewhere), clear the selection.

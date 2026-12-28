@@ -152,6 +152,11 @@ beforeEach(async () => {
     keyFromPublicUrl: url => url.startsWith(prefix) ? url.slice(prefix.length) : null,
     r2ObjectExists: async key => objects.has(key),
     downloadR2File: (key, path) => writeFile(path, objects.get(key), { flag: "wx" }),
+    uploadVerifiedFile: vi.fn(async (key,data) => {
+      objects.set(key,data);
+      return {key,url:prefix+key,size:data.length};
+    }),
+    deleteByUrls: vi.fn(async urls => urls.forEach(url => objects.delete(url.slice(prefix.length)))),
     uploadBuffer: vi.fn(async (key, data) => { objects.set(key, data); return prefix + key; }),
     deleteR2Keys: vi.fn(async ([key]) => Number(objects.delete(key))),
   };

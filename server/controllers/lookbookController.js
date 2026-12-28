@@ -1,13 +1,8 @@
+import { keyFromPublicUrl, flagStorageReview } from "../services/r2Service.js";
 // FILE: server/controllers/lookbookController.js
-import fs from "fs";
-import path from "path";
+import { storePhotos, retirePhotos } from "../services/mediaStorage.js";
 import Lookbook from "../models/Lookbook.js";
 import Counter from "../models/Counter.js";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 // ── Style numbers ──────────────────────────────────────────────────────────
 // Admin can type their own code (e.g. "SW-2041"); if left blank we generate
 // the next free "SW-0001" style code automatically.
@@ -39,15 +34,12 @@ const styleTaken = async (styleNumber, exceptId = null) => {
   return !!(await Lookbook.exists(q));
 };
 
-// Remove an uploaded file from disk (used when the request fails AFTER multer
-// has already written the image, so no orphan files pile up in /uploads/lookbook).
-const removeUploadedFile = (file) => {
-  try {
-    if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);
-  } catch {
-    // ignore cleanup errors
-  }
-};
+async function handleUncommitted(error, url) {
+  if (!url) return;
+  if (["ValidationError","CastError","DocumentNotFoundError","VersionError"].includes(error.name) || error.code === 11000)
+    await retirePhotos("lookbook",[url]);
+  else await flagStorageReview(keyFromPublicUrl(url),"uncertain Lookbook write");
+}
 
 export const getLookbook = async (req, res) => {
   try {
@@ -75,6 +67,7 @@ export const getLookbook = async (req, res) => {
 };
 
 export const createLookbookItem = async (req, res) => {
+  let imagePath;
   try {
     const { title, category, badge, isFeatured } = req.body;
 
@@ -86,7 +79,7 @@ export const createLookbookItem = async (req, res) => {
 
     let styleNumber = normalizeStyle(req.body.styleNumber);
     if (styleNumber && (await styleTaken(styleNumber))) {
-      removeUploadedFile(req.file);
+
       return res.status(400).json({
         success: false,
         message: `Style number ${styleNumber} is already used by another photo.`,
@@ -94,7 +87,7 @@ export const createLookbookItem = async (req, res) => {
     }
     if (!styleNumber) styleNumber = await nextStyleNumber();
 
-    const imagePath = `/uploads/lookbook/${req.file.filename}`;
+    [imagePath] = await storePhotos("lookbook",[req.file]);
 
     const newItem = await Lookbook.create({
       title,
@@ -109,9 +102,9 @@ export const createLookbookItem = async (req, res) => {
       .status(201)
       .json({ success: true, item: newItem, message: "Added to Lookbook" });
   } catch (error) {
-    removeUploadedFile(req.file);
+    await handleUncommitted(error,imagePath);
     const status = error.name === "ValidationError" ? 400 : 500;
-    res.status(status).json({ success: false, message: error.message });
+    res.status(error.status === 503 ? 503 : error.name === "DocumentNotFoundError" ? 409 : status).json({ success: false, message: error.message });
   }
 };
 
@@ -125,54 +118,30 @@ export const deleteLookbookItem = async (req, res) => {
         .json({ success: false, message: "Lookbook item not found" });
     }
 
-    if (item.image) {
-      const relativePath = item.image.startsWith("/")
-        ? item.image.slice(1)
-        : item.image;
-      const absoluteFilePath = path.join(__dirname, "..", relativePath);
-      if (fs.existsSync(absoluteFilePath)) fs.unlinkSync(absoluteFilePath);
-    }
-
-    await Lookbook.findByIdAndDelete(req.params.id);
+    const removed = await Lookbook.findOneAndDelete({_id:item._id, image:item.image});
+    if (!removed) return res.status(409).json({success:false,message:"Item changed. Reload and retry."});
+    await retirePhotos("lookbook",[removed.image]);
 
     res.json({
       success: true,
-      message: "Item successfully deleted from database and storage disk.",
+      message: "Item deleted successfully.",
     });
   } catch (error) {
     const status = error.name === "CastError" ? 400 : 500;
-    res.status(status).json({ success: false, message: error.message });
+    res.status(error.status === 503 ? 503 : error.name === "DocumentNotFoundError" ? 409 : status).json({ success: false, message: error.message });
   }
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
 // EDIT + BULK DELETE
 // ═══════════════════════════════════════════════════════════════════════════
-const UPLOADS_LOOKBOOK_DIR = path.join(__dirname, "..", "uploads", "lookbook");
-
-// Deletes a stored lookbook image by its DB path. Never touches anything
-// outside uploads/lookbook, never throws.
-const removeLookbookImage = (imagePath) => {
-  try {
-    if (!imagePath || imagePath.startsWith("http")) return;
-    const relativePath = imagePath.startsWith("/")
-      ? imagePath.slice(1)
-      : imagePath;
-    const absoluteFilePath = path.join(__dirname, "..", relativePath);
-    if (!absoluteFilePath.startsWith(UPLOADS_LOOKBOOK_DIR + path.sep)) return;
-    if (fs.existsSync(absoluteFilePath)) fs.unlinkSync(absoluteFilePath);
-  } catch {
-    // ignore cleanup errors
-  }
-};
-
-// PATCH /api/lookbook/:id  (multipart; image is OPTIONAL)
 export const updateLookbookItem = async (req, res) => {
+  let imagePath;
   try {
     const item = await Lookbook.findById(req.params.id);
 
     if (!item) {
-      removeUploadedFile(req.file);
+
       return res
         .status(404)
         .json({ success: false, message: "Lookbook item not found" });
@@ -188,7 +157,7 @@ export const updateLookbookItem = async (req, res) => {
         next !== item.styleNumber &&
         (await styleTaken(next, item._id))
       ) {
-        removeUploadedFile(req.file);
+
         return res.status(400).json({
           success: false,
           message: `Style number ${next} is already used by another photo.`,
@@ -204,23 +173,27 @@ export const updateLookbookItem = async (req, res) => {
     }
 
     const oldImage = item.image;
-    if (req.file) item.image = `/uploads/lookbook/${req.file.filename}`;
+    if (req.file) {
+      [imagePath] = await storePhotos("lookbook",[req.file]);
+      item.image = imagePath;
+      item.$where = { image:oldImage };
+    }
 
     await item.save(); // runs schema validators
 
     // Only after the DB is updated successfully do we drop the replaced image.
     if (req.file && oldImage && oldImage !== item.image) {
-      removeLookbookImage(oldImage);
+      await retirePhotos("lookbook",[oldImage]);
     }
 
     res.json({ success: true, item, message: "Lookbook item updated" });
   } catch (error) {
-    removeUploadedFile(req.file);
+    await handleUncommitted(error,imagePath);
     const status =
       error.name === "ValidationError" || error.name === "CastError"
         ? 400
         : 500;
-    res.status(status).json({ success: false, message: error.message });
+    res.status(error.status === 503 ? 503 : error.name === "DocumentNotFoundError" ? 409 : status).json({ success: false, message: error.message });
   }
 };
 
@@ -244,8 +217,12 @@ export const bulkDeleteLookbookItems = async (req, res) => {
     }
 
     const items = await Lookbook.find({ _id: { $in: ids } }).lean();
-    await Lookbook.deleteMany({ _id: { $in: items.map((i) => i._id) } });
-    items.forEach((i) => removeLookbookImage(i.image));
+    const removed = items.length ? await Lookbook.deleteMany({
+      $or: items.map(i => ({_id:i._id,image:i.image})),
+    }) : {deletedCount:0};
+    await retirePhotos("lookbook",items.map(i=>i.image));
+    if (removed.deletedCount !== items.length)
+      return res.status(409).json({success:false,deleted:removed.deletedCount,message:"Selection changed. Reload to review."});
 
     res.json({
       success: true,

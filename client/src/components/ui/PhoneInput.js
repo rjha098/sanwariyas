@@ -159,11 +159,9 @@ export default function PhoneInput({
   // Focus the search box when the list opens; reset the search when closed.
   useEffect(() => {
     if (open) {
-      setActiveIndex(0);
       const t = setTimeout(() => searchRef.current?.focus(), 0);
       return () => clearTimeout(t);
     }
-    setQuery("");
     return undefined;
   }, [open]);
 
@@ -265,7 +263,12 @@ export default function PhoneInput({
         {/* ── Country code button ── */}
         <button
           type="button"
-          onClick={() => !readOnly && setOpen((o) => !o)}
+          onClick={() => {
+              if (readOnly) return;
+              setQuery("");
+              setActiveIndex(0);
+              setOpen(!open);
+            }}
           disabled={readOnly}
           aria-label={`Country code +${dial}${country ? `, ${country.name}` : ""}. Change country`}
           aria-haspopup="listbox"

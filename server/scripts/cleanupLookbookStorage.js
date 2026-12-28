@@ -1,3 +1,4 @@
+import { retirePages, detachApprovedPreviews } from "../services/mediaStorage.js";
 // FILE: server/scripts/cleanupLookbookStorage.js
 // Run only with all application writers stopped. Default is read-only.
 import "dotenv/config";
@@ -9,7 +10,6 @@ import {
   keyFromPublicUrl,
   publicUrlForKey,
   r2ObjectExists,
-  deleteR2Keys,
 } from "../services/r2Service.js";
 
 const id = process.argv[2];
@@ -99,24 +99,9 @@ try {
       throw new Error("Database verification failed.");
     for (const key of old) {
       if (!(await Lookbook.exists({ $or: refs([key]) })))
-        await deleteR2Keys([key]);
+        await retirePages([key]);
     }
-    for (const key of previews) {
-      if (
-        !(await Lookbook.exists({
-          _id: { $ne: item._id },
-          $or: ["full", "display", "thumb"].map((f) => ({
-            [`sourceAssets.${f}`]: key,
-          })),
-        }))
-      ) {
-        await deleteR2Keys([key], { privateObject: true });
-      }
-    }
-    await Lookbook.updateOne(
-      { _id: item._id, cropStatus: "approved", full: url },
-      { $set: { sourceAssets: { full: "", display: "", thumb: "" } } },
-    );
+    await detachApprovedPreviews(item);
   }
 } finally {
   await mongoose.disconnect();

@@ -110,7 +110,8 @@ export function useInquiries(token, role = "admin", initialState = {}) {
 
   // Fetch inquiries on mount or when dependencies change
   useEffect(() => {
-    loadInquiries();
+    const timer=setTimeout(()=>loadInquiries(),0);
+    return ()=>clearTimeout(timer);
   }, [loadInquiries]);
 
   const sendReply = useCallback(

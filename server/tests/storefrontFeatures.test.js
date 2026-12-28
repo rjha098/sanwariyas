@@ -438,9 +438,9 @@ describe("secure order link and confirmation email", () => {
       expect(loginTarget(back, "staff")).toBeNull();
     }
     for (const dest of ["//outside.test", "/\\outside.test", "/%2foutside.test", "/products/..",
-        "/order-view/secret", "javascript:alert(1)", order + "&bad=1", "/my-orders/" + id + "?payment=return"])
+        "/order-view/secret", "javascript:alert(1)", order + "&bad=1", "/my-orders/" + id + "?payment=return&next=//outside.test"])
       expect(loginTarget(dest, "customer")).toBe("/");
-    for (const dest of ["/cart", "/wishlist", "/products/sku-a", "/account/security#claim",
+    for (const dest of ["/my-orders/" + id + "?payment=return", "/cart", "/wishlist", "/products/sku-a", "/account/security#claim",
         "/checkout?shippingQuote=" + id, "/checkout?buynow=1"])
       expect(loginTarget(dest, "customer")).toBe(dest);
   });

@@ -15,7 +15,7 @@ export default function MarqueeTicker() {
         SANWARIYAS is a premium Jaipur Ethnic Wear Manufacturer. Explore our
         wholesale collections including Cotton Short Kurtis, Designer Anarkali
         Suits, A-Line Suits, Straight 3 Piece Suits, Co-ord Sets, and Long
-        Kurtis. We are India's trusted Wholesale Ethnic Wear Supplier and B2B
+        Kurtis. We are India&apos;s trusted Wholesale Ethnic Wear Supplier and B2B
         Kurti Manufacturer.
       </p>
 

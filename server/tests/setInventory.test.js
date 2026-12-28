@@ -1,6 +1,6 @@
 // File ->> Server/tests/setInventory.test.js
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import mongoose from "mongoose";
 import ExcelJS from "exceljs";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -446,4 +446,93 @@ describe("admin colour management", () => {
     expect((await listColourInventory({ colour: "pin" })).products).toHaveLength(1);
     expect((await listColourInventory({ colour: "zzz" })).products).toHaveLength(0);
   });
+});
+describe("workbook recovery record", () => {
+  const build = sku => workbook({
+    composition: kurtiComposition(sku),
+    stock: [[sku,"A","Rose",4,""]],
+  });
+  it("never changes stock if the recovery record cannot be stored", async () => {
+    const {default: Batch} = await import("../models/SetImportBatch.js");
+    const p = await makeProduct({stock:55});
+    const spy = vi.spyOn(Batch.collection,"insertOne").mockRejectedValueOnce(Error("write unavailable"));
+    try { await expect(importOk(await build(p.sku))).rejects.toThrow(); }
+    finally { spy.mockRestore(); }
+    expect((await Product.findById(p._id)).stock).toBe(55);
+    expect(await StockMovement.countDocuments({product:p._id})).toBe(0);
+  });
+  it("retains a lost stock acknowledgement for review and blocks automatic replay", async () => {
+    const {default: Batch} = await import("../models/SetImportBatch.js");
+    const p = await makeProduct({stock:55});
+    const buffer = await build(p.sku);
+    const original = Product.collection.updateOne.bind(Product.collection);
+    const spy = vi.spyOn(Product.collection,"updateOne").mockImplementationOnce(async (...args)=>{
+      await original(...args);
+      throw Error("reply lost");
+    });
+    try { await expect(importOk(buffer)).rejects.toThrow(/review/i); }
+    finally { spy.mockRestore(); }
+    const record = await Batch.findOne({"products.product":p._id}).lean();
+    expect(record.summary.writePending).toBe(true);
+    expect(record.products[0].stockBefore).toBe(55);
+    expect((await Product.findById(p._id)).stock).toBe(20);
+    await expect(rollbackImport({batchId:record._id})).rejects.toMatchObject({statusCode:409});
+    await expect(importOk(buffer)).rejects.toMatchObject({statusCode:409});
+  });
+  it("rejects duplicate quantity columns in the two-sheet template", async () => {
+    const p=await makeProduct();
+    const wb=new ExcelJS.Workbook();
+    await wb.xlsx.load(await build(p.sku));
+    wb.getWorksheet("Colour Stock").getCell("F1").value="Sets";
+    await expect(previewImport({buffer:await wb.xlsx.writeBuffer()})).rejects.toThrow(/duplicate/i);
+  });
+});
+
+it("compensates only confirmed products when the next product changes before write",async()=>{
+  const {default: Batch}=await import("../models/SetImportBatch.js");
+  const products=[await makeProduct({stock:55}),await makeProduct({stock:60})];
+  const buffer=await workbook({
+    composition:products.flatMap(p=>kurtiComposition(p.sku)),
+    stock:products.map(p=>[p.sku,"A","Rose",4,""]),
+  });
+  const original=Product.collection.updateOne.bind(Product.collection);
+  let calls=0,changed;
+  const spy=vi.spyOn(Product.collection,"updateOne").mockImplementation(async(filter,...rest)=>{
+    if (++calls===2) {
+      changed=String(filter._id);
+      await original({_id:filter._id},{$set:{stock:72,stockVersion:2}});
+    }
+    return original(filter,...rest);
+  });
+  try{await expect(importOk(buffer)).rejects.toMatchObject({statusCode:409});}
+  finally{spy.mockRestore();}
+  expect(changed).toBeTruthy();
+  for(const p of products) {
+    const fresh=await Product.findById(p._id);
+    expect(fresh.stock).toBe(String(p._id)===changed?72:p.stock);
+    expect(fresh.setConfigs).toHaveLength(0);
+  }
+  const saved=await Batch.findOne({"products.product":products[0]._id}).lean();
+  expect(saved.rolledBackAt).toBeInstanceOf(Date);
+  expect(saved.summary.writePending).toBe(false);
+});
+
+it("recognizes a completed batch after losing its last database reply",async()=>{
+  const {default: Batch}=await import("../models/SetImportBatch.js");
+  const p=await makeProduct({stock:45});
+  const original=Batch.updateOne.bind(Batch);
+  let lost=false;
+  const spy=vi.spyOn(Batch,"updateOne").mockImplementation(async(filter,change,...rest)=>{
+    const res=await original(filter,change,...rest);
+    if (change.$set?.summary) { lost=true; throw Error("reply lost"); }
+    return res;
+  });
+  let result;
+  try{result=await importOk(await workbook({composition:kurtiComposition(p.sku),stock:[[p.sku,"A","Rose",4,""]]}));}
+  finally{spy.mockRestore();}
+  expect(lost).toBe(true);
+  expect(result.summary.applied).toBe(1);
+  expect((await Product.findById(p._id)).stock).toBe(20);
+  await rollbackImport({batchId:result.batchId});
+  expect((await Product.findById(p._id)).stock).toBe(45);
 });

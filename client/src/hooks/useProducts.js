@@ -141,9 +141,12 @@ export function useProducts(token) {
     setEditingProductId("");
   }, []);
 
+  const requestId = useRef(null);
   const loadProducts = useCallback(
     async (authToken, page, search) => {
       if (!authToken) return;
+      const id = Symbol();
+      requestId.current = id;
       setProductsLoading(true);
       try {
         const data = await fetchAdminProducts(authToken, {
@@ -151,9 +154,11 @@ export function useProducts(token) {
           limit: 12,
           search: search || undefined,
         });
+        if (requestId.current !== id) return;
         setProducts(data.products || []);
         setProductPagination(data.pagination || {});
       } catch (error) {
+        if (requestId.current !== id) return;
         if (error.response && error.response.status === 404) {
           setProducts([]);
           setProductPagination({});
@@ -166,21 +171,34 @@ export function useProducts(token) {
           );
         }
       } finally {
-        setProductsLoading(false);
+        if (requestId.current === id) setProductsLoading(false);
       }
     },
     [setFlash],
   );
 
-  useEffect(() => {
+  const [hadSession, setHadSession] = useState(Boolean(token));
+  if (hadSession !== Boolean(token)) {
+    setHadSession(Boolean(token));
     if (!token) {
       setProducts([]);
+      setProductPagination({});
+      setProductsLoading(false);
       setProductPage(1);
       resetProductForm();
-      return;
     }
-    loadProducts(token, productPage, productSearch);
-  }, [token, productPage, productSearch, loadProducts, resetProductForm]);
+  }
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) loadProducts(token, productPage, productSearch);
+    });
+    return () => {
+      active = false;
+      requestId.current = null;
+    };
+  }, [token, productPage, productSearch, loadProducts]);
 
   const handleProductSubmit = useCallback(
     async (e) => {
@@ -205,7 +223,7 @@ export function useProducts(token) {
 
         resetProductForm();
         setProductPage(1);
-        await loadProducts(token, 1, productSearch);
+        if (productPage === 1) await loadProducts(token, 1, productSearch);
       } catch (error) {
         setFlash(
           setProductMessage,
@@ -219,6 +237,7 @@ export function useProducts(token) {
       token,
       productForm,
       editingProductId,
+      productPage,
       productSearch,
       loadProducts,
       resetProductForm,

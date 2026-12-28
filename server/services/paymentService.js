@@ -217,7 +217,7 @@
 // // exact attempt. Pending or contradictory evidence never authorises a retry.
 // export async function paymentEvidence(order, cf) {
 //   const id = cf.order_id;
-//   const { data } = await getClient().PGOrderFetchPayments(id);
+//   const { data } = await getClient().PGOrderFetchPayments(id, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
 //   if (!Array.isArray(data)) return null;
 //   const found = new Map();
 //   let uncertain = false;
@@ -265,7 +265,7 @@
 //   };
 
 //   if (!toPaise(request.order_amount)) throw Error("Invalid payable amount.");
-//   const response = await cashfree.PGCreateOrder(request);
+//   const response = await cashfree.PGCreateOrder(request, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
 //   const data = response?.data;
 //   if (data?.order_id !== request.order_id || data.order_status !== "ACTIVE" ||
 //       !matchesOrder(data, order) || !matchesBuyer(data, order, true))
@@ -327,7 +327,7 @@
 
 // export const fetchCashfreeOrder = async (cfOrderId) => {
 //   const cashfree = getClient();
-//   const response = await cashfree.PGFetchOrder(cfOrderId);
+//   const response = await cashfree.PGFetchOrder(cfOrderId, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
 //   return response.data;
 // };
 
@@ -434,6 +434,15 @@ import {
 // server/config/env.js has loaded .env.
 export const isProductionMode = () =>
   (process.env.CASHFREE_ENV || "SANDBOX").trim().toUpperCase() === "PRODUCTION";
+
+export function confirmsMethods(cf, policy) {
+  if (!policy?.ok) return false;
+  const value=cf?.order_meta?.payment_methods;
+  if (!policy.international) return !value;
+  if (typeof value!=="string") return false;
+  const list=value.split(",").map(v=>v.trim()).sort();
+  return list.join(",")===[...policy.methods].sort().join(",");
+}
 
 export const getPaymentMode = () =>
   isProductionMode() ? "production" : "sandbox";
@@ -676,7 +685,7 @@ export function verifiedSuccess(payment, order, id) {
 // exact attempt. Pending or contradictory evidence never authorises a retry.
 export async function paymentEvidence(order, cf) {
   const id = cf.order_id;
-  const { data } = await getClient().PGOrderFetchPayments(id);
+  const { data } = await getClient().PGOrderFetchPayments(id, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
   if (!Array.isArray(data)) return null;
   const found = new Map();
   let uncertain = false;
@@ -759,7 +768,7 @@ export const createPaymentSession = async (
   };
 
   if (!toPaise(request.order_amount)) throw Error("Invalid payable amount.");
-  const response = await cashfree.PGCreateOrder(request);
+  const response = await cashfree.PGCreateOrder(request, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
   const data = response?.data;
   if (
     data?.order_id !== request.order_id ||
@@ -768,6 +777,10 @@ export const createPaymentSession = async (
     !matchesBuyer(data, order, true)
   )
     throw Error("Unconfirmed payment session.");
+  if (!confirmsMethods(data,policy)) {
+    throw Object.assign(new Error("Payment methods could not be verified. Check My Orders."),{
+      statusCode:409,code:"PAYMENT_RESTRICTIONS_UNVERIFIED"});
+  }
   return {
     paymentSessionId: response.data.payment_session_id,
     cfOrderId: response.data.order_id,
@@ -778,7 +791,7 @@ export const createPaymentSession = async (
 // Server-to-server status check (safety net when the webhook is delayed).
 // Read only. Every refund must match an issued attempt and a successful
 // payment recorded on this order. A flag or dashboard note is not evidence.
-export async function readRefunds(order) {
+export async function readRefunds(order, resolutionRefs = null) {
   const unavailable = () => {
     throw Error("Refund verification unavailable.");
   };
@@ -807,7 +820,7 @@ export async function readRefunds(order) {
       id,
       undefined,
       undefined,
-      { timeout: 8000 },
+      { timeout: 8000, maxRedirects: 0 },
     );
     if (!Array.isArray(data)) unavailable();
     if (!data.length) continue;
@@ -815,7 +828,7 @@ export async function readRefunds(order) {
       id,
       undefined,
       undefined,
-      { timeout: 8000 },
+      { timeout: 8000, maxRedirects: 0 },
     );
     if (!Array.isArray(payments)) unavailable();
     for (const r of data) {
@@ -870,7 +883,7 @@ export async function readRefunds(order) {
       if (sum.value > limit) unavailable();
       totals.set(pid, sum);
       seen.set(key, {
-        fingerprint,
+        fingerprint, pid, limit, amount,
         line: {
           status: r.refund_status,
           amount: amount / 100,
@@ -879,12 +892,28 @@ export async function readRefunds(order) {
       });
     }
   }
+  if (resolutionRefs) {
+    // Cancelled orders owe the original and all duplicates. A retained sale
+    // owes only its extra charges. No automatic resolution for other disputes.
+    const required = new Set(order.duplicatePaymentIds || []);
+    if (order.status==="cancelled") required.add(order.cfPaymentId);
+    if (!required.size || seen.size!==resolutionRefs.length ||
+        resolutionRefs.some(ref=>!seen.has(ref))) unavailable();
+    const complete = new Set();
+    for (const entry of seen.values()) {
+      if (!required.has(entry.pid) || entry.line.status!=="SUCCESS" ||
+          totals.get(entry.pid)?.value!==entry.limit) unavailable();
+      complete.add(entry.pid);
+    }
+    if (complete.size!==required.size) unavailable();
+    return resolutionRefs.map(ref=>({reference:ref,...seen.get(ref).line}));
+  }
   return [...seen.values()].map((entry) => entry.line);
 }
 
 export const fetchCashfreeOrder = async (cfOrderId) => {
   const cashfree = getClient();
-  const response = await cashfree.PGFetchOrder(cfOrderId);
+  const response = await cashfree.PGFetchOrder(cfOrderId, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
   return response.data;
 };
 
