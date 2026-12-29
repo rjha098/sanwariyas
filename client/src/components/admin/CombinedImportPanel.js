@@ -165,7 +165,7 @@ function FileCheck({ token, track }) {
   }
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div data-import-running={locked} className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl space-y-1">
           <p>
@@ -394,7 +394,7 @@ function JobView({ token, tracker, onDismiss }) {
   }
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div data-import-running={busy || (!finished && !paused && job?.status!=="interrupted")} className="min-w-0 space-y-4">
       <div className={text}>
         <p>Save this job ID to check progress or return to it later.</p>
         <code className="select-all break-all">{jobId}</code>
@@ -462,7 +462,7 @@ function JobView({ token, tracker, onDismiss }) {
 export default function CombinedImportPanel({ token, onImported }) {
   const tracker = useCombinedImportJob(token, onImported);
   const [expanded, setExpanded] = useState(null);
-  const open = expanded ?? Boolean(tracker.jobId);
+  const open = expanded ?? true;
   return (
     <section
       aria-label="Combined import"

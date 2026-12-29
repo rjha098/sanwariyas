@@ -714,9 +714,24 @@ export async function paymentEvidence(order, cf) {
   return { ...found.get(first), extraIds };
 }
 
+// Keep the gateway deadline inside every active reservation and quote.
+export function paymentDeadline(order,shippingExpiry) {
+  const limits=[+order.review?.dueAt];
+  if(order.setStockReserved || order.setReservedUntil || order.items?.some(i=>i.setId && i.colour))
+    limits.push(+order.setReservedUntil);
+  if(order.review?.pieceUntil!=null) limits.push(+order.review.pieceUntil);
+  if(shippingExpiry!=null) limits.push(+shippingExpiry);
+  return Math.min(...limits)-30000;
+}
+export function enoughTime(order,shippingExpiry,providerExpiry) {
+  const deadline=paymentDeadline(order,shippingExpiry);
+  const provider=providerExpiry==null?deadline:Date.parse(providerExpiry);
+  return Number.isFinite(deadline) && Number.isFinite(provider) &&
+    Math.min(deadline,provider)>Date.now()+5*60000+10000;
+}
 export const createPaymentSession = async (
   order,
-  { cfOrderId, clientHints } = {},
+  { cfOrderId, clientHints, shippingExpiry } = {},
 ) => {
   const orderCountry =
     order.shippingAddress?.country || order.tax?.customerCountry || "India";
@@ -758,16 +773,14 @@ export const createPaymentSession = async (
     // auto-cancels unpaid website orders only after 48h.
     order_expiry_time: new Date(
       order.review
-        ? Math.min(
-            +order.review.dueAt,
-            +order.setReservedUntil || Infinity,
-            +order.review.pieceUntil || Infinity,
-          ) - 30000
+        ? paymentDeadline(order,shippingExpiry)
         : Date.now() + 24 * 60 * 60 * 1000,
     ).toISOString(),
   };
 
   if (!toPaise(request.order_amount)) throw Error("Invalid payable amount.");
+  if(order.review && !enoughTime(order,shippingExpiry))
+    throw Object.assign(new Error("Refresh My Orders. The safe payment window ended."),{statusCode:409});
   const response = await cashfree.PGCreateOrder(request, undefined, undefined, { timeout: 10000, maxRedirects: 0 });
   const data = response?.data;
   if (
@@ -784,6 +797,7 @@ export const createPaymentSession = async (
   return {
     paymentSessionId: response.data.payment_session_id,
     cfOrderId: response.data.order_id,
+    ...(data.order_expiry_time?{expiresAt:data.order_expiry_time}:{}),
     requiresRedirect: policy.requiresRedirectForApplePay,
   };
 };
@@ -896,7 +910,9 @@ export async function readRefunds(order, resolutionRefs = null) {
     // Cancelled orders owe the original and all duplicates. A retained sale
     // owes only its extra charges. No automatic resolution for other disputes.
     const required = new Set(order.duplicatePaymentIds || []);
-    if (order.status==="cancelled") required.add(order.cfPaymentId);
+    if (order.status==="cancelled" || (["shipped","delivered"].includes(order.status) &&
+        order.cancellation?.state==="approved" &&
+        ["shipped","delivered"].includes(order.cancellation.stage))) required.add(order.cfPaymentId);
     if (!required.size || seen.size!==resolutionRefs.length ||
         resolutionRefs.some(ref=>!seen.has(ref))) unavailable();
     const complete = new Set();

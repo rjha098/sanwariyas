@@ -8,7 +8,7 @@ import Product from "../models/Product.js";
 import Notification from "../models/Notification.js";
 import crypto from "crypto";
 import Counter from "../models/Counter.js";
-import { stockPlan, finishSale, publishHold, unwindHold } from "./orderStockWork.js";
+import { stockPlan, finishSale, finishShortage, publishHold, unwindHold } from "./orderStockWork.js";
 import { notifyIfLowStock } from "./inventoryService.js";
 import { changeOrderSets, notifyColourLowStock } from "./setInventoryService.js";
 import {
@@ -1220,31 +1220,67 @@ const financialYearLabel = (date) => {
 
 // Sequential GST tax-invoice number (e.g. SW/26-27/00001), assigned once per paid GST order.
 // The counter is incremented atomically, so simultaneous requests never share a number.
-export const ensureTaxInvoiceNumber = async (orderId) => {
-  const o = await Order.findById(orderId).select(
-    "paymentStatus paidAt status tax.treatment taxInvoiceNumber",
-  );
-  if (!o || !o.tax?.treatment) return "";
-  if (o.taxInvoiceNumber) return o.taxInvoiceNumber;
-  if (o.paymentStatus !== "paid" || o.status === "cancelled") return "";
-  const fy = financialYearLabel(o.paidAt || new Date());
-  const counter = await Counter.findByIdAndUpdate(
-    `taxInvoice-${fy}`,
-    { $inc: { seq: 1 } },
-    { new: true, upsert: true, setDefaultsOnInsert: false },
-  );
-  const number = `${getGstConfig().invoicePrefix}/${fy}/${String(counter.seq).padStart(5, "0")}`;
-  const done = await Order.findOneAndUpdate(
-    { _id: orderId, paymentStatus: "paid", status: { $ne: "cancelled" },
-      taxInvoiceNumber: { $in: [null, ""] } },
-    { $set: { taxInvoiceNumber: number } },
-    { new: true },
-  );
-  return done
-    ? number
-    : (await Order.findById(orderId).select("taxInvoiceNumber"))
-        ?.taxInvoiceNumber || "";
-};
+// The durable ticket and increment are one counter write, even on standalone.
+// Finish an interrupted allocation before issuing the next number for that FY.
+const allocations=new Map();
+const invoiceFields="paymentStatus paidAt status tax.treatment taxInvoiceNumber";
+async function postTicket(counter) {
+  const {order,number}=counter.ticket;
+  const result=await Order.updateOne({_id:order,paymentStatus:"paid",status:{$ne:"cancelled"},
+    "tax.treatment":{$exists:true},taxInvoiceNumber:{$in:[null,""]}},
+    {$set:{taxInvoiceNumber:number}},durable);
+  if (!result.matchedCount && !await Order.exists({_id:order,taxInvoiceNumber:number})) {
+    // Cancellation can win before persistence. Keep the void in the order audit.
+    const voided=await Order.updateOne({_id:order,status:"cancelled",taxInvoiceNumber:{$in:[null,""]},
+      "issueHistory.voidInvoice":{$ne:number}},
+      {$push:{issueHistory:{action:"invoice.void",voidInvoice:number,at:new Date()}}},durable);
+    if (!voided.matchedCount && !await Order.exists({_id:order,"issueHistory.voidInvoice":number}) &&
+        await Counter.exists({_id:counter._id,"ticket.number":number}))
+      throw httpError("Invoice allocation requires reconciliation.",503);
+  }
+  await Counter.updateOne({_id:counter._id,"ticket.order":order,"ticket.number":number},
+    {$unset:{ticket:1}},durable);
+}
+export async function ensureTaxInvoiceNumber(orderId) {
+  const original=await Order.findById(orderId).select(invoiceFields).lean();
+  if (!original?.tax?.treatment) return "";
+  if (original.taxInvoiceNumber) return original.taxInvoiceNumber;
+  if (original.paymentStatus!=="paid" || original.status==="cancelled") return "";
+  const fy=financialYearLabel(original.paidAt || new Date());
+  const key="taxInvoice-"+fy, prefix=getGstConfig().invoicePrefix+"/"+fy+"/";
+  const task=(allocations.get(key)||Promise.resolve()).catch(()=>{}).then(async()=>{
+    for(let n=0;n<60;n++) {
+      const counter=await Counter.findById(key).select("+ticket").lean();
+      if (counter?.ticket) { await postTicket(counter); continue; }
+      // Read after the counter snapshot. Another allocation changes the CAS.
+      const row=await Order.findById(orderId).select(invoiceFields).lean();
+      if (row?.taxInvoiceNumber) return row.taxInvoiceNumber;
+      if (!row?.tax?.treatment || row.status==="cancelled" || row.paymentStatus!=="paid") return "";
+      const seq=(counter?.seq??0)+1;
+      if (!Number.isSafeInteger(seq) || seq<=0) throw httpError("Check invoice counter.",503);
+      const number=prefix+String(seq).padStart(5,"0");
+      const ticket={order:row._id,number,at:new Date()};
+      if (!counter) {
+        const escaped=RegExp.escape(prefix);
+        if(await Order.exists({taxInvoiceNumber:new RegExp("^"+escaped)})) {
+          if(await Counter.exists({_id:key})) continue;
+          throw httpError("Missing historical invoice counter.",503);
+        }
+        try { await Counter.collection.insertOne({_id:key,seq,ticket},durable); }
+        catch(e){ if(e.code===11000) continue; throw e; }
+      } else {
+        const won=await Counter.updateOne({_id:key,seq:counter.seq,ticket:{$exists:false}},
+          {$inc:{seq:1},$set:{ticket}},durable);
+        if(!won.matchedCount) continue;
+      }
+      await postTicket({_id:key,ticket});
+      return (await Order.findById(orderId).select("taxInvoiceNumber").lean())?.taxInvoiceNumber||"";
+    }
+    throw httpError("Invoice allocation busy. Retry.",503);
+  });
+  allocations.set(key,task);
+  try {return await task;} finally {if(allocations.get(key)===task) allocations.delete(key);}
+}
 
 async function saleAlerts(moves) {
   for (const m of moves) {
@@ -1369,15 +1405,18 @@ export const markOrderPaid = async (
           { duplicatePaymentIds: { $ne: paymentId } },
         ],
       },
-      {
-        $addToSet: { duplicatePaymentIds: paymentId,
-          ...(localReturnScope() ? { pendingAdminNotices: duplicateNotice(paymentId) } : {}) },
+      [{
         $set: {
-          refundRequired: true,
-          paymentIssue: `DUPLICATE PAYMENT received (payment id ${paymentId}). Refund the extra payment in Cashfree dashboard.`,
+          duplicatePaymentIds:{$setUnion:[{$ifNull:["$duplicatePaymentIds",[]]},{$literal:[paymentId]}]},
+          ...(localReturnScope()?{pendingAdminNotices:{$setUnion:[{$ifNull:["$pendingAdminNotices",[]]},{$literal:[duplicateNotice(paymentId)]}]}}:{}),
+          refundRequired:true,
+          paymentIssue:{$cond:[{$eq:[{$ifNull:["$paymentIssue",""]},""]},
+            {$literal:"DUPLICATE PAYMENT received (payment id "+paymentId+"). Refund the extra payment in Cashfree dashboard."},
+            {$cond:[{$and:[{$eq:["$status","cancelled"]},{$eq:[{$indexOfBytes:["$paymentIssue","DUPLICATE PAYMENT"]},-1]}]},
+              {$concat:["$paymentIssue"," DUPLICATE PAYMENT received. Review the extra payments for refund."]},"$paymentIssue"]}]},
         },
-      },
-      { new: true, writeConcern: { w: "majority", j: true } },
+      }],
+      { new: true, updatePipeline:true, writeConcern: { w: "majority", j: true } },
     );
     if (dup) {
       if (localReturnScope()) await deliverAdminNotices(dup._id).catch(() => {});
@@ -2517,13 +2556,41 @@ async function flushStatus(id) {
     await Order.updateOne({_id:id},{$pull:{statusOutbox:{_id:event._id}}},durable);
   }
 }
+async function recoverShortage(id) {
+  const movement=await finishShortage(id);
+  if(!movement) throw httpError("Insufficient tracked stock. Restock the line and retry.",409);
+  await saleAlerts([movement]);
+  pushOrderToZoho(id).catch(()=>{});
+}
+export async function resolveShortage(id,actor,key) {
+  if(actor?.role!=="admin" || !auditIdentity(actor)) throw httpError("Access denied.",403);
+  if(!mongoose.isObjectIdOrHexString(id)||typeof key!=="string"||!key||key.length>500)
+    throw httpError("Choose an outstanding stock line.",400);
+  const guard={_id:id,paymentStatus:"paid",paidAt:{$type:"date"},stockDeducted:true,stockRestored:false,
+    stockWork:{$exists:false},stockRecoveryId:{$exists:false},...noOpenFailure,...reviewGuard(),
+    status:{$in:["pending","confirmed","processing"]},paymentIssue:{$in:[null,""]},
+    refundRequired:{$ne:true},stockShortLines:key};
+  const row=await Order.collection.findOne({...guard,_id:new mongoose.Types.ObjectId(id)});
+  const matches=row?.items.flatMap((i,n)=>(isSetLine(i)?shortLineId(i):shortPieceId(i,n))===key?[n]:[]);
+  if(matches?.length!==1 || row.stockShortLines.filter(s=>s===key).length!==1)
+    throw httpError("Order changed or line is ambiguous. Refresh and review.",409);
+  const stockWork={kind:"shortage",id:oid(),until:new Date(0),actor:auditIdentity(actor),key,
+    lines:[{index:matches[0],movementId:oid()}]};
+  const claimed=await Order.collection.updateOne({...guard,_id:row._id,updatedAt:row.updatedAt,
+    $expr:{$eq:["$items",{$literal:row.items}]}},{$set:{stockWork,updatedAt:new Date()}},durable);
+  if(!claimed.modifiedCount) throw httpError("Already processing. Refresh the order.",409);
+  await recoverShortage(id);
+}
 export async function retryOrderEffects() {
+  for(const counter of await Counter.find({_id:/^taxInvoice-/,ticket:{$exists:true}}).select("+ticket").lean())
+    await postTicket(counter).catch(()=>console.error("[orders] invoice reconciliation pending"));
   const unfinished=await Order.find({"stockWork.until":{$lte:new Date()}})
     .select("_id +stockWork").sort({updatedAt:1}).limit(100).lean();
   for(const pending of unfinished) {
     try {
       const work=pending.stockWork;
       if(work.kind==="sale") await markOrderPaid(pending._id);
+      else if(work.kind==="shortage") await recoverShortage(pending._id);
       else {
         const draft=await unwindHold(pending._id,work.id,true);
         if (draft?.stockWork.kind==="fresh" && draft.shipping?.quoteId)
@@ -2731,7 +2798,7 @@ export const updateOrderStatus = async (
   actor,
   review,
 ) => {
-  const order = await Order.findById(id).select("+setReservation +cancellation");
+  const order = await Order.findById(id).select("+setReservation +cancellation +review +confirmedAt +confirmedBy");
   if (!order) throw httpError("Order not found", 404);
 
   if (
@@ -2750,6 +2817,13 @@ export const updateOrderStatus = async (
     }
   }
 
+  const dispatchedReturn=["shipped","delivered"].includes(order.status) &&
+    order.cancellation?.state==="approved" && ["shipped","delivered"].includes(order.cancellation.stage) &&
+    (!status || status===order.status || status==="delivered");
+  const caseGuard=dispatchedReturn?{"cancellation.state":"approved",
+    "cancellation.stage":order.cancellation.stage,"cancellation.requestedAt":order.cancellation.requestedAt}:reviewGuard(review?.decision);
+  const reviewed=order.review?.revision>0 && order.review.amount===order.totalAmount &&
+    order.confirmedAt && order.confirmedBy;
   const decision = review?.decision;
   if ((status === "cancelled" && actor && actor.role !== "admin") || (decision && actor?.role !== "admin"))
     throw httpError("Administrator approval required.",403);
@@ -2758,7 +2832,7 @@ export const updateOrderStatus = async (
         order.paymentStatus !== review.row.paymentStatus ||
         order.cancellation?.state !== "requested" || +order.cancellation.requestedAt !== +decision.requestedAt)
       throw httpError("Order changed. Refresh before approving.",409);
-  } else if (["requested","approved"].includes(order.cancellation?.state) &&
+  } else if (!dispatchedReturn && ["requested","approved"].includes(order.cancellation?.state) &&
       !(status === "cancelled" && order.status === "cancelled" && order.cancellation.state === "approved")) {
     throw httpError("Resolve the cancellation before changing this order.",409);
   }
@@ -2775,6 +2849,7 @@ export const updateOrderStatus = async (
     stockRestored: { $ne: true }, "stockShortLines.0": { $exists: false },
     refundRequired: { $ne: true }, paymentIssue: { $in: ["", null] },
   };
+  if(dispatchedReturn) delete cleared.refundRequired;
   const confirming = status === "confirmed";
   if (confirming && (actor?.role !== "admin" || !auditIdentity(actor)))
     throw httpError("Only an administrator can confirm a paid order.", 403);
@@ -2805,6 +2880,7 @@ export const updateOrderStatus = async (
       order.setStockReserved && localReturnScope();
     const changes = status==="cancelled" ? cancellationChanges(order,actor,decision) : null;
     const push = {
+      ...(confirming && reviewed ? {issueHistory:{action:"fulfilment.confirmed",at:new Date(),actor:auditIdentity(actor)}}:{}),
       ...(changes ? {issueHistory:changes.history} : {}),
       ...(order.userId && !decision ? {statusOutbox:{_id:oid(),recipientId:order.userId,
         type:"order_status",title:confirming?"Order confirmed":"Order Status Updated",
@@ -2819,13 +2895,15 @@ export const updateOrderStatus = async (
         moved = await Order.findById(order._id).read("primary");
     } else {
       moved = await Order.findOneAndUpdate(
-        { _id: id, status: order.status, updatedAt:order.updatedAt, stockWork:{$exists:false}, ...noOpenFailure, ...reviewGuard(decision),
+        { _id: id, status: order.status, updatedAt:order.updatedAt, stockWork:{$exists:false}, ...noOpenFailure, ...caseGuard,
           ...(status !== "cancelled" ? cleared : {}),
           ...(confirming ? {
             paymentStatus: "paid", paidAt: { $type: "date" }, stockDeducted: true,
             stockRestored: false, stockShortLines: { $size: 0 }, refundRequired: { $ne: true },
-            paymentIssue: { $in: ["", null] }, confirmedAt: { $exists: false },
-            confirmedBy: { $exists: false },
+            paymentIssue: { $in: ["", null] },
+            ...(reviewed ? {confirmedAt:order.confirmedAt,confirmedBy:order.confirmedBy,
+              "review.amount":order.totalAmount,"review.revision":order.review.revision}
+              : {confirmedAt:{$exists:false},confirmedBy:{$exists:false},review:{$exists:false}}),
           } : {}),
           ...(status === "cancelled" && !localReturnScope() ? {
             paymentStatus: order.paymentStatus,
@@ -2839,7 +2917,7 @@ export const updateOrderStatus = async (
             stockDeducted: order.stockDeducted, updatedAt: order.updatedAt,
           } : {}) },
         { ...(Object.keys(push).length ? {$push:push} : {}), $set: confirming ? {
-          status, confirmedAt: new Date(), confirmedBy: auditIdentity(actor),
+          status, ...(reviewed?{}:{confirmedAt:new Date(),confirmedBy:auditIdentity(actor)}),
         } : { status, ...changes?.set, ...(decision ? { cancellation:decision } : {}),
           ...(status === "cancelled" && order.paymentStatus === "paid" ? {refundRequired:true} : {}) } },
         { new: true, writeConcern: { w: "majority", j: true } },
@@ -2866,8 +2944,8 @@ export const updateOrderStatus = async (
     {
       const tracking = awbNumber?.trim() || courierPartner?.trim();
       const current = status || order.status;
-      const updated = await Order.updateOne({ _id:id, status:current, ...reviewGuard(),
-        ...(tracking && ["confirmed","processing","shipped"].includes(current)
+      const updated = await Order.updateOne({ _id:id, status:current, ...caseGuard,
+        ...((dispatchedReturn || tracking && ["confirmed","processing","shipped"].includes(current))
           ? { ...noOpenFailure, ...cleared } : {}) }, { $set:set });
       if (!updated.matchedCount) throw httpError("Order changed. Refresh before updating tracking.",409);
     }

@@ -583,6 +583,14 @@ export const decideShippingQuote = (token, id, approve, revision) =>
     .then((r) => r.data);
 export const submitCancellation = (token, id, data) =>
   api.post("/orders/" + encodeURIComponent(id) + "/cancellation", data, withAuth(token)).then(r => r.data);
+const supportPath=id=>"/orders/support"+(id?"/"+encodeURIComponent(id):"");
+export const orderHelp=(token,id,params,signal)=>
+  api.get(supportPath(id),{...withAuth(token),params,signal}).then(r=>r.data);
+export const saveOrderHelp=(token,id,ticket,data)=>ticket
+  ? api.patch(supportPath(id)+"/"+encodeURIComponent(ticket),data,withAuth(token))
+  : api.post(supportPath(id),data,withAuth(token));
+export const resolveStockLine=(token,id,line)=>
+  api.post("/orders/"+encodeURIComponent(id)+"/shortage",{line},withAuth(token));
 export const resolveManualRefund = (token,id,references) =>
   api.post("/payments/refunds/"+encodeURIComponent(id)+"/resolve",{references},withAuth(token)).then(r=>r.data);
 export const fetchRefundStatus = (token, id) =>

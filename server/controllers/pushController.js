@@ -1,3 +1,4 @@
+import { validEndpoint } from "../utils/browserPush.js";
 // FILE: server/controllers/pushController.js
 
 import PushSubscription from "../models/PushSubscription.js";
@@ -57,7 +58,7 @@ export const subscribe = async (req, res) => {
     const auth = subscription?.keys?.auth;
     if (
       typeof endpoint !== "string" ||
-      !endpoint.startsWith("https://") || endpoint.length >= 1000 ||
+      !validEndpoint(endpoint) ||
       typeof p256dh !== "string" || !p256dh || p256dh.length > 256 ||
       typeof auth !== "string" || !auth || auth.length > 128
     ) {

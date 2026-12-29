@@ -39,6 +39,13 @@ export function saveBuyNow(item, email = "") {
   }
 }
 
+// A delayed response must never consume a newer Buy Now draft in this tab.
+export function buyNowVersion() {
+  try { return store()?.getItem(KEY) || ""; } catch {return "";}
+}
+export function consumeBuyNow(snapshot) {
+  if(snapshot && snapshot===buyNowVersion()) clearBuyNow();
+}
 export function clearBuyNow() {
   try {
     store()?.removeItem(KEY);

@@ -104,4 +104,66 @@ for(const repl of [false,true]) describe(repl?"replica set":"standalone",()=>{
     expect(await Order.countDocuments({userId:user})).toBe(0);
     expect((await Product.findById(p._id)).stock).toBe(28);
   });
+  for(const action of ["failed","expiry","cancel"]) it("normal recovery after interrupted "+action,async()=>{
+    expect(process.env.STOCK_RECOVERY_TEST_ENABLED).not.toBe("1");
+    const {markOrderFailed,releaseExpiredReservations}=await import("../services/orderService.js");
+    const p=await make(true),o=await sets(oid(),[p]);
+    if(action==="expiry") await Order.updateOne({_id:o._id},{$set:{setReservedUntil:new Date(0)}});
+    const run=()=>action==="failed"?markOrderFailed(o._id):action==="expiry"?releaseExpiredReservations():
+      updateOrderStatus(o._id,{status:"cancelled"});
+    await interrupt(Movement.collection,"updateOne",()=>true,run);
+    await Promise.all([retryOrderEffects(),retryOrderEffects()]);
+    await run();
+    const saved=await Order.collection.findOne({_id:o._id});
+    expect(saved.restoreJob).toBeUndefined();
+    expect(saved.setStockReserved).toBe(false);
+    expect((await Product.findById(p._id)).stock).toBe(28);
+    expect(await Movement.countDocuments({product:p._id,type:"order_release"})).toBe(1);
+  });
+  it("resumes an interrupted shortage debit, then restores just once",async()=>{
+    const {resolveShortage}=await import("../services/orderService.js");
+    const p=await make(),o=await pieces(p);
+    await Product.updateOne({_id:p._id},{$set:{stock:2}});
+    await markOrderPaid(o._id,{cfPaymentId:"short-paid"});
+    const row=await Order.findById(o._id);
+    expect(row.stockShortLines).toHaveLength(1);
+    const run=()=>resolveShortage(o._id,{role:"admin",id:String(oid())},row.stockShortLines[0]);
+    await expect(run()).rejects.toMatchObject({statusCode:409});
+    await Product.updateOne({_id:p._id},{$set:{stock:12}});
+    await interrupt(Movement.collection,"updateOne",()=>true,run);
+    await retryOrderEffects();
+    await expect(run()).rejects.toMatchObject({statusCode:409});
+    expect((await Product.findById(p._id)).stock).toBe(2);
+    await updateOrderStatus(o._id,{status:"cancelled"});
+    await retryOrderEffects();
+    expect((await Product.findById(p._id)).stock).toBe(12);
+  });
+  it("does not resolve a shortage from a different customer’s unexpired piece hold",async()=>{
+    const {resolveShortage}=await import("../services/orderService.js");
+    const p=await make(),o=await pieces(p),other=await pieces(p);
+    await Product.updateOne({_id:p._id},{$set:{stock:1}});
+    await markOrderPaid(o._id,{cfPaymentId:"paid-short"});
+    const key=(await Order.findById(o._id)).stockShortLines[0];
+    await Product.updateOne({_id:p._id},{$set:{stock:12}});
+    await Order.collection.updateOne({_id:other._id},{$set:{"review.pieceUntil":new Date(Date.now()+60000)}});
+    const run=()=>resolveShortage(o._id,{role:"admin",id:String(oid())},key);
+    await expect(run()).rejects.toMatchObject({statusCode:409});
+    expect((await Product.findById(p._id)).stock).toBe(12);
+    await Order.collection.updateOne({_id:other._id},{$set:{"review.pieceUntil":new Date(0)}});
+    await run();
+    expect((await Product.findById(p._id)).stock).toBe(2);
+  });
+  it("persists a single GST ticket after write failure and concurrent retry",async()=>{
+    const {ensureTaxInvoiceNumber}=await import("../services/orderService.js");
+    const {default:Counter}=await import("../models/Counter.js");
+    const [a,b]=await Promise.all([pieces(await make()),pieces(await make())]);
+    await Order.updateMany({_id:{$in:[a._id,b._id]}},{$set:{paymentStatus:"paid",paidAt:new Date()}});
+    await interrupt(Order.collection,"updateOne",u=>!!u.$set?.taxInvoiceNumber,()=>ensureTaxInvoiceNumber(a._id),false);
+    const ticket=(await Counter.collection.findOne({ticket:{$exists:true}})).ticket;
+    await retryOrderEffects();
+    const values=await Promise.all(Array.from({length:20},()=>ensureTaxInvoiceNumber(a._id)));
+    expect([...new Set(values)]).toEqual([ticket.number]);
+    const next=await ensureTaxInvoiceNumber(b._id);
+    expect(Number(next.split("/").pop())).toBe(Number(ticket.number.split("/").pop())+1);
+  });
 });

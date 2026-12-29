@@ -2,6 +2,7 @@
 "use client";
 
 import NextImage from "next/image";
+import OrderInquiries from "@/components/orders/OrderInquiries";
 import OrderReview from "@/components/orders/OrderReview";
 import { formatPhone } from "@/utils/formatPhone";
 
@@ -9,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  reviewOrderAmount, fetchOrderById, resolveManualRefund,
+  reviewOrderAmount, fetchOrderById, resolveManualRefund, resolveStockLine,
   updateAdminOrderStatus,
   downloadInvoicePdf,
 } from "@/lib/api";
@@ -86,6 +87,7 @@ function AdminDetail({ invited }) {
 
   const [refundBusy,setRefundBusy]=useState(false);
   const [refundRefs,setRefundRefs]=useState("");
+  const [resolving,setResolving]=useState(false);
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [newStatus, setNewStatus] = useState("");
@@ -284,6 +286,29 @@ function AdminDetail({ invited }) {
         )}
       </div>
 
+      {order.stockShortLines?.length>0 && <section className="mb-5 rounded-xl border border-amber-500 p-4">
+        <h2 className="font-semibold">Stock shortage · fulfilment on hold</h2>
+        <p>Restock the outstanding items first. Each action deducts the full missing line once.</p>
+        {order.stockShortLines.map((key,index)=>{
+          const item=order.items.find((i,n)=>key===(i.setId && i.colour
+            ? [i.product,i.setId,i.colour.toLowerCase()].join("|") : "pieces:"+n+":"+i.product));
+          return <div key={key+index} className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <span>{item ? [item.name,item.sku,item.setId,item.colour,
+              item.setId?item.sets+" sets":item.pieces+" pieces"].filter(Boolean).join(" · ") : "Manual review required · "+key}</span>
+            {isAdmin && item && ["pending","confirmed","processing"].includes(order.status) &&
+              <button type="button" className="underline disabled:opacity-50"
+                disabled={resolving || !!order.paymentIssue || order.refundRequired || order.cancellation?.state==="requested"}
+                onClick={async()=>{
+                  if(resolving || !window.confirm("Deduct the full missing quantity for "+item.name+"?")) return;
+                  setResolving(true);
+                  try {await resolveStockLine(token,order._id,key);showToast("Stock deducted.","success");}
+                  catch(e){showToast(e.response?.data?.message || "Check stock recovery before retrying.","error");}
+                  finally {await loadOrder();setResolving(false);}
+                }}>Resolve Shortage</button>}
+          </div>;
+        })}
+      </section>}
+      {isAdmin && <OrderInquiries key={order._id} order={order._id} token={token} admin/>}
       {isAdmin && order.review && order.paymentStatus!=="paid" && order.status==="pending" &&
         <AmountReview key={order._id+":"+order.review.revision} order={order} token={token} refresh={loadOrder} />}
       {isAdmin ? <OrderReview key={order._id + (order.cancellation?.state || "") + order.status}
@@ -402,7 +427,8 @@ function AdminDetail({ invited }) {
         <h2 className="font-sans text-[11px] uppercase tracking-widest text-brand-mud mb-4">
           {order.status === "pending" && order.paymentStatus === "paid" ? "Paid · Awaiting admin confirmation" : "Dispatch & Tracking Details"}
         </h2>
-        <fieldset disabled={["requested","approved"].includes(order.cancellation?.state)}
+        <fieldset disabled={order.cancellation?.state==="requested" ||
+          (order.cancellation?.state==="approved" && !["shipped","delivered"].includes(order.status))}
           className="flex flex-col sm:flex-row items-center gap-3 disabled:opacity-60">
           <select
             value={newStatus}

@@ -391,4 +391,24 @@ for (const replica of [false, true]) describe(replica ? "replica" : "standalone"
       await vi.waitFor(async () => expect((await User.findById(u.id)).name).toBe("Deleted User"), { timeout: 5000 });
     } finally { stop(); }
   });
+  it("dry-run is read-only and apply needs the exact DB, a due claim and no open case",async()=>{
+    const u=await seed();
+    await close(u);
+    await age(u);
+    const before=await User.findById(u._id).lean();
+    try{
+      process.env.ACCOUNT_ANONYMIZATION_MODE="dry-run";
+      expect(await sweepAccounts()).toBeGreaterThanOrEqual(1);
+      expect(await User.findById(u._id).lean()).toEqual(before);
+      process.env.ACCOUNT_ANONYMIZATION_MODE="apply";
+      await expect(sweepAccounts()).rejects.toThrow(/disabled/);
+      process.env.ACCOUNT_ANONYMIZATION_DB=User.db.name;
+      await Inquiry.collection.insertOne({userId:u._id,status:"pending"});
+      await sweepAccounts();
+      expect((await User.findById(u._id)).email).toBe(before.email);
+      await Inquiry.deleteOne({userId:u._id});
+      await sweepAccounts();
+      expect((await User.findById(u._id)).name).toBe("Deleted User");
+    } finally {delete process.env.ACCOUNT_ANONYMIZATION_MODE;delete process.env.ACCOUNT_ANONYMIZATION_DB;}
+  });
 });

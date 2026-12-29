@@ -883,6 +883,10 @@ export const createSession = async (req, res) => {
 
     if (order.review) {
       if (req.authUser.role !== "customer") return deny(res);
+      if (+order.review.dueAt<=Date.now()+350000 || (order.setStockReserved && +order.setReservedUntil<=Date.now()+350000) ||
+          (+order.review.pieceUntil>Date.now() && +order.review.pieceUntil<=Date.now()+350000))
+        return res.status(409).json({success:false,code:"PAYMENT_WINDOW",
+          message:"Too little time remains. Refresh My Orders or contact support before paying."});
       order = await orderService.openReviewedPayment(order, req.body);
       locked = { _id: order._id, "review.sessionKey": order.review.sessionKey };
     }
@@ -990,6 +994,8 @@ export const createSession = async (req, res) => {
     }
 
     const terminal = Symbol("terminal");
+    const tooLate=()=>res.status(409).json({success:false,code:"PAYMENT_WINDOW",
+      message:"Too little time remains. Refresh My Orders and ask support to review this order before paying."});
 
     async function resume(id, collision = false) {
       let cf;
@@ -1047,6 +1053,7 @@ export const createSession = async (req, res) => {
         return pause();
 
       if (!await eligibleAttempt(order,id,clientHints,cf)) return policyDenied();
+      if (!paymentService.enoughTime(order,shippingExpiry,cf.order_expiry_time)) return tooLate();
       const token = cf.payment_session_id;
 
       if (typeof token !== "string" || !token.trim()) return pause();
@@ -1062,6 +1069,7 @@ export const createSession = async (req, res) => {
         return pause();
 
       if (!await eligibleAttempt(order,id,clientHints,cf)) return policyDenied();
+      if (!paymentService.enoughTime(order,shippingExpiry,cf.order_expiry_time)) return tooLate();
       return res.json({
         success: true,
         paymentSessionId: token,
@@ -1111,20 +1119,6 @@ export const createSession = async (req, res) => {
 
       const cfId = previous || pass ? `${base}-R${attempt}` : base;
 
-      if (
-        locked &&
-        Math.min(
-          +order.review.dueAt,
-          +order.setReservedUntil || Infinity,
-          +order.review.pieceUntil || Infinity,
-        ) <=
-          Date.now() + 4 * 60000
-      )
-        return res.status(409).json({
-          success: false,
-          message:
-            "Too little time remains for a safe payment. Contact support.",
-        });
       const key=bindingFor(order,cfId,paymentPolicy);
       if (!key) return policyDenied();
       // A lost create response may already have opened the reserved attempt.
@@ -1135,6 +1129,7 @@ export const createSession = async (req, res) => {
         if(!await save({cfOrderId:cfId,paymentSessionId:""})) return pause();
         continue;
       }
+      if (!paymentService.enoughTime(order,shippingExpiry)) return tooLate();
       if (!(await save({ paymentAttempt: attempt, paymentPolicy:key }))) return pause();
 
       let session;
@@ -1142,7 +1137,7 @@ export const createSession = async (req, res) => {
       try {
         session = await paymentService.createPaymentSession(order, {
           cfOrderId: cfId,
-          clientHints,
+          clientHints, shippingExpiry,
         });
       } catch (e) {
         if (e?.code==="PAYMENT_RESTRICTIONS_UNVERIFIED") return policyDenied();
@@ -1179,6 +1174,7 @@ export const createSession = async (req, res) => {
         return pause();
 
       if (!await eligibleAttempt(order,cfId,clientHints)) return policyDenied();
+      if (!paymentService.enoughTime(order,shippingExpiry,session.expiresAt)) return tooLate();
       return res.json({
         success: true,
         paymentSessionId: token,
@@ -1234,12 +1230,19 @@ export async function resolveRefund(req,res) {
     const row=await orderService.getOrderById(req.params.orderId,req.authUser);
     if (!row.refundRequired || row.paymentStatus!=="paid") throw Error();
     const verified=await paymentService.readRefunds(row,refs);
+    const extras=row.duplicatePaymentIds || [];
+    const duplicateOnly=extras.length>0 && (row.paymentIssue===
+      "DUPLICATE PAYMENT received. Review the extra payments for refund." ||
+      extras.some(id=>row.paymentIssue==="DUPLICATE PAYMENT received (payment id "+id+
+        "). Refund the extra payment in Cashfree dashboard."));
     const result=await Order.updateOne({_id:row._id,updatedAt:row.updatedAt,status:row.status,
       paymentStatus:"paid",refundRequired:true,totalAmount:row.totalAmount,cfOrderId:row.cfOrderId,
-      cfPaymentId:row.cfPaymentId,duplicatePaymentIds:row.duplicatePaymentIds || [],
-      restoreJob:{$exists:false}},{$set:{refundRequired:false},
+      cfPaymentId:row.cfPaymentId,duplicatePaymentIds:row.duplicatePaymentIds ?? {$exists:false},
+      restoreJob:{$exists:false},paymentIssue:row.paymentIssue??null,
+      "cancellation.state":row.cancellation?.state??null},
+      {$set:{refundRequired:false,...(duplicateOnly?{paymentIssue:""}:{})},
         $push:{refundHistory:{actor:auditIdentity(req.authUser),at:new Date(),verified,
-          action:"refund.resolved",order:row.orderNumber}}},{writeConcern:{w:"majority",j:true}});
+          action:"refund.resolved",priorIssue:row.paymentIssue,extraPayments:extras,order:row.orderNumber}}},{writeConcern:{w:"majority",j:true}});
     if (result.modifiedCount!==1) throw Error();
     return res.json({success:true});
   } catch {

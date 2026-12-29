@@ -48,7 +48,7 @@ async function lineWork(row, line, owner, session, action) {
   const job = row.stockWork, item = row.items[line.index];
   const sets = isSet(item), unit = sets ? "sets" : "pieces";
   const amount = sets ? item.sets : item.pieces;
-  const credit = action === "credit", sale = job.kind === "sale";
+  const credit = action === "credit", sale = job.kind === "sale" || job.kind === "shortage";
   const id = credit ? line.reverseId : line.movementId;
   const change = credit ? amount : -amount;
   const type = credit ? "order_release" : sale ? "order_sale" : "order_reserve";
@@ -93,6 +93,21 @@ async function lineWork(row, line, owner, session, action) {
       if (!p || !Number.isSafeInteger(before) || before+change<0 || (!sets && p.setConfigs?.length)) {
         if (sale) return "short";
         throw conflict();
+      }
+      // An outstanding paid line must not consume a different buyer's piece hold.
+      // Prior movement or receipt recovery above never makes a second debit.
+      if(job.kind==="shortage" && !sets) {
+        const [held]=await Order.aggregate([
+          {$match:{_id:{$ne:row._id},"items.product":item.product,$or:[
+            {status:"pending",paymentStatus:{$in:["pending","failed"]},"review.pieceUntil":{$gt:new Date()}},
+            {paymentStatus:"paid","review.checkoutId":{$exists:true},stockDeducted:false}]}},
+          {$unwind:"$items"},{$match:{"items.product":item.product}},
+          {$group:{_id:null,quantity:{$sum:"$items.pieces"}}},
+        ]).session(session);
+        const reserved=held?.quantity??0;
+        check(Number.isSafeInteger(reserved)&&reserved>=0);
+        if(before-amount<reserved) return "short";
+        await line.guard();
       }
       const version = p.stockVersion ?? 0;
       check(Number.isSafeInteger(version) && version>=0 && Number.isSafeInteger(version+1)
@@ -165,6 +180,41 @@ export async function finishSale(id, shortId) {
       await Order.updateOne(owner,{$set:{"stockWork.until":new Date(0)}},durable).catch(()=>{});
       throw e;
     }
+  });
+}
+
+// The intent pins one outstanding line. A restart reuses its movement ID.
+export async function finishShortage(id) {
+  return queue("sale:"+id, async()=>{
+    const token=oid();
+    const eligible={_id:id,stockDeducted:true,stockRestored:false,paymentStatus:"paid",
+      status:{$in:["pending","confirmed","processing"]},"stockWork.kind":"shortage"};
+    const row=await Order.findOneAndUpdate({...eligible,"stockWork.until":{$lte:new Date()}},
+      {$set:{"stockWork.token":token,"stockWork.until":new Date(Date.now()+120000)}},
+      {new:true,...durable}).select("+stockWork").lean();
+    if (!row) throw conflict();
+    const {id:job,key,actor,lines:[line]}=row.stockWork;
+    const owner={...eligible,"stockWork.token":token,"stockWork.id":job,stockShortLines:key};
+    let lease;
+    try {
+      if(!isSet(row.items[line.index])) {
+        lease=await (await import("./importGuard.js")).reserveImport("review-pieces");
+        line.guard=lease.guard;
+      }
+      return await atomic(async session=>{
+        const move=await oneLine(row,line,owner,session,"debit");
+        const applied=move!=="short" && move!=="untracked";
+        const done=await Order.updateOne(owner,{$unset:{stockWork:1},
+          ...(applied?{$pull:{stockShortLines:key}}:{}),
+          $push:{issueHistory:{actor,at:new Date(),key,action:applied?"shortage.debited":"shortage.unavailable",
+            movementId:applied?line.movementId:null}}},session?{session}:durable);
+        check(done.modifiedCount===1);
+        return applied?move:null;
+      });
+    } catch(error) {
+      await Order.updateOne(owner,{$set:{"stockWork.until":new Date(0)}},durable).catch(()=>{});
+      throw error;
+    } finally {await lease?.release();}
   });
 }
 

@@ -198,6 +198,7 @@ export const syncStockFromZoho = async ({
 // even when no response or database acknowledgement survived.
 const durable = { writeConcern: { w: "majority", j: true } };
 const eligible = {
+  "stockShortLines.0":{$exists:false},
   paymentStatus: "paid", stockDeducted: true, stockRestored: { $ne: true },
   status: { $ne: "cancelled" }, zohoPushed: { $ne: true }, zohoNeedsReview: { $ne: true },
 };

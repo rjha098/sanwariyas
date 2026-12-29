@@ -101,10 +101,11 @@ mongoose.connection.once("open", () => {
   if (shuttingDown) return;
   resumeInterruptedCatalogues();
   startImportMaintenance();
-  if (!shuttingDown && process.env.NODE_ENV === "test" && process.env.ACCOUNT_CLEANUP_TEST_ENABLED === "1") {
+  if (!shuttingDown && ((process.env.NODE_ENV === "test" && process.env.ACCOUNT_CLEANUP_TEST_ENABLED === "1") ||
+      ["dry-run","apply"].includes(process.env.ACCOUNT_ANONYMIZATION_MODE))) {
     void import("./services/accountClosure.js").then(({ startAccountCleanup }) => {
       if (!shuttingDown) startAccountCleanup();
-    }).catch(() => console.warn("[account] Test cleanup disabled."));
+    }).catch(() => console.warn("[account] Cleanup disabled."));
   }
   // Do not load recovery models on a normal application boot.
   const c = mongoose.connection;

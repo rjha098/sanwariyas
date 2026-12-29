@@ -15,6 +15,8 @@ import {
 import rateLimit from "express-rate-limit";
 import { auditIdentity, requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
 
+import inquiryRoutes from "./orderInquiryRoutes.js";
+import { resolveShortage } from "../services/orderService.js";
 const router = express.Router();
 
 router.use((_req, res, next) => {
@@ -23,6 +25,7 @@ router.use((_req, res, next) => {
   next();
 });
 
+router.use("/support",inquiryRoutes);
 // Customer routes
 router.post(
   "/quote",
@@ -54,6 +57,17 @@ router.post("/:id/cancellation", requireAuth, rateLimit({
 // Admin routes (must come before /:id to avoid path collision)
 router.get("/analytics", requireStaff, getAnalytics);
 router.get("/", requireStaff, getAllOrdersAdmin);
+router.post("/:id/shortage",requireAdmin,rateLimit({
+  windowMs:60000,max:20,keyGenerator:req=>auditIdentity(req.authUser),
+}),async(req,res)=>{
+  try {
+    await resolveShortage(req.params.id,req.authUser,req.body?.line);
+    return res.json({success:true});
+  } catch(e) {
+    return res.status(e.statusCode||503).json({success:false,message:e.statusCode===409?
+      e.message:"Check the order and inventory recovery before retrying."});
+  }
+});
 router.post("/:id/amount",requireAdmin,confirmAmount);
 router.patch("/:id/status", requireStaff, updateOrderStatusAdmin);
 

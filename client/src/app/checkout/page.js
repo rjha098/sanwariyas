@@ -15,7 +15,7 @@ import {
   totalSetsOf,
 } from "@/lib/setRules";
 import { useProductPrices } from "@/hooks/useProductPrices";
-import { loadBuyNow, clearBuyNow, markBuyNowOrder, cartRevision, markCartOrder } from "@/lib/buyNow";
+import { loadBuyNow, buyNowVersion, consumeBuyNow, markBuyNowOrder, cartRevision, markCartOrder } from "@/lib/buyNow";
 
 import {
   placeOrder,
@@ -267,6 +267,12 @@ function Checkout({ mode, resumeId, replaces }) {
   }, [isAuthenticated, hydrated, items.length, mode, router, toastCtx]);
 
   const handlePlaceOrder = async () => {
+    if(placing) return;
+    const draft=mode==="buynow"?buyNowVersion():"";
+    if(mode==="buynow" && JSON.stringify(loadBuyNow(user?.email || ""))!==JSON.stringify(buyNowItem)) {
+      showToast("Buy Now changed or expired. Open the product and try again.","error");
+      return;
+    }
     if (!allQuantitiesValid) {
       showToast(
         minError ||
@@ -307,7 +313,10 @@ function Checkout({ mode, resumeId, replaces }) {
 
       const revision = mode === "cart" ? cartRevision(user?.id || user?._id) : "";
       const res = await placeOrder(token, {...payload,newPurchase:binding?.newPurchase===true});
-      try {sessionStorage.removeItem(await intentSlot(identity));} catch { /* optional storage */ }
+      try {
+        const slot=await intentSlot(identity);
+        if(JSON.parse(sessionStorage.getItem(slot))?.id===checkoutId) sessionStorage.removeItem(slot);
+      } catch { /* optional storage */ }
       // Cart is NOT cleared here. It is cleared only once payment is confirmed
       // (my-orders/[id]). Pressing "Place Order" again reuses the same unpaid order.
       const createdOrderId = res.order._id;
@@ -315,7 +324,7 @@ function Checkout({ mode, resumeId, replaces }) {
       if (mode === "buynow") {
         // The order exists now: consume the Buy Now data, and remember this order id
         // so the payment-return page does NOT empty the customer's normal cart.
-        clearBuyNow();
+        consumeBuyNow(draft);
         markBuyNowOrder(createdOrderId);
       } else if (revision) {
         markCartOrder(createdOrderId, revision);
@@ -501,9 +510,9 @@ function Checkout({ mode, resumeId, replaces }) {
                 </button>
               </p>
             )}
-            {mode!=="resume" && !resumeId && checkoutId && !binding?.newPurchase &&
-              <button type="button" className="sw-btn sw-btn--outline" onClick={()=>{
-                if(window.confirm("Start a separate purchase even if you have an unpaid order for these items?")){
+            {mode!=="resume" && !resumeId && !replaces && checkoutId && !binding?.newPurchase &&
+              <button type="button" disabled={placing} className="sw-btn sw-btn--outline" onClick={()=>{
+                if(!placing && window.confirm("Create a new checkout for the same items? Your earlier order will stay open. Choose Cancel to continue the existing purchase.")){
                   setBinding({key:cartKey,id:crypto.randomUUID(),newPurchase:true});
                   setApproval(null);
                 }

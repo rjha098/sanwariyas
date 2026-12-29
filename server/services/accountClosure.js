@@ -194,19 +194,42 @@ function testDatabaseOnly() {
     throw new Error("Account cleanup requires an isolated loopback test database.");
 }
 
-async function retire(user) {
+// Production activation needs both the mode and this database's exact name.
+function mode() {
+  if(process.env.NODE_ENV==="test") testDatabaseOnly();
+  const choice=process.env.ACCOUNT_ANONYMIZATION_MODE;
+  if(!choice && process.env.NODE_ENV==="test") return "fixture";
+  if(!["apply","dry-run"].includes(choice) || User.db.readyState!==1 ||
+      !User.db.name || (choice==="apply" && process.env.ACCOUNT_ANONYMIZATION_DB!==User.db.name))
+    throw Error("Account anonymization disabled.");
+  return choice;
+}
+async function retained(userId) {
+  const {default:OrderInquiry}=await import("../models/OrderInquiry.js");
+  return Boolean(await Order.exists({userId,$or:[
+    {status:{$nin:["delivered","cancelled"]}},{refundRequired:true},
+    {paymentIssue:{$nin:[null,""]}},{"cancellation.state":"requested"},
+    {stockWork:{$exists:true}},{restoreJob:{$exists:true}},{"stockShortLines.0":{$exists:true}},
+  ]}) || await OrderInquiry.exists({customer:userId,status:{$in:["open","in_progress"]}}) ||
+    await Inquiry.exists({userId,status:{$nin:["Closed","resolved"]}}));
+}
+async function retire(user,runMode) {
   const pending = PENDING.exec(user.currentSessionId);
   const lease = RECLAIM.exec(user.currentSessionId);
   if (!pending && (!lease || Number(lease[2]) + LEASE > Date.now())) return false;
   const id = (pending || lease)[1];
   const dueAt = await requestFor(user, id);
   if (+dueAt > Date.now()) return false;
+  if(runMode!=="fixture" && await retained(user._id)) return false;
+  if(runMode==="dry-run") return true;
+  if(mode()!==runMode) throw notEligible();
   const mark = "retiring:" + id + ":" + Date.now() + ":" + randomUUID();
   const won = await User.updateOne({ ...inactive(user), $expr: { $gte: ["$$NOW", dueAt] } },
     { $set: { currentSessionId: mark } });
   if (!won.modifiedCount) return false;
   const userId = user._id;
   const claim = { ...inactive(user), currentSessionId: mark };
+  await record(user,"anonymization.claimed",null,{request:id});
   await revokeExtras(userId, user.email);
   await Wishlist.deleteMany({ userId });
   await Notification.deleteMany({ recipientId: userId, isGlobalAdmin: { $ne: true } });
@@ -232,26 +255,27 @@ async function retire(user) {
   return !!done.modifiedCount;
 }
 export async function sweepAccounts() {
-  testDatabaseOnly();
+  const runMode=mode();
   const cursor = User.find({ role: "customer", isActive: false, currentSessionId: /^(closed|retiring):/ })
     .select("currentSessionId email").lean().cursor();
   let retired = 0, failed = 0;
   for await (const user of cursor) {
-    testDatabaseOnly();
-    try { if (await retire(user)) retired++; }
+    if(mode()!==runMode) throw notEligible();
+    try { if (await retire(user,runMode)) retired++; }
     catch { failed++; }
   }
+  if(runMode!=="fixture") console.info("[account] sweep",runMode,{eligibleOrCompleted:retired,failed});
   if (failed) throw new Error("Account cleanup pending review or retry.");
   return retired;
 }
 export function startAccountCleanup() {
-  testDatabaseOnly();
+  mode();
   let active = false;
   const run = async () => {
     if (active) return;
     active = true;
     try { await sweepAccounts(); }
-    catch { console.warn("[account] Isolated cleanup requires review."); }
+    catch { console.warn("[account] Cleanup requires review."); }
     finally { active = false; }
   };
   const timer = setInterval(run, 3600000);

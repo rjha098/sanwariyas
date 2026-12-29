@@ -43,6 +43,13 @@ const NAV_ITEMS = [
     icon: "M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
   },
   {
+    href: "/operations-center/order-inquiries",
+    label: "Order Inquiries",
+    title: "Order Inquiries",
+    adminOnly:true,
+    icon:"M4 4h16v12H9l-5 4V4Zm4 5h8m-8 3h4",
+  },
+  {
     href: ADMIN_ROUTES.orders,
     label: "Orders",
     title: "Orders Dashboard",
@@ -205,7 +212,7 @@ export default function AdminShell({ children }) {
               className="flex-1 min-h-0 overflow-y-auto space-y-1 py-4"
               aria-label="Dashboard sections"
             >
-              {NAV_ITEMS.map((item) => {
+              {NAV_ITEMS.filter(item=>!item.adminOnly || user?.role==="admin").map((item) => {
                 const isActive = isActivePath(pathname, item.href);
                 return (
                   <Link

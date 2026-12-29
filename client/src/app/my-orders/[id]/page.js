@@ -4,6 +4,7 @@ import NextImage from "next/image";
 import Link from "next/link";
 import OrderSummary from "@/components/orders/OrderSummary";
 import { orderSignIn } from "@/lib/tokenStorage";
+import OrderInquiries from "@/components/orders/OrderInquiries";
 import OrderReview from "@/components/orders/OrderReview";
 import { formatPhone } from "@/utils/formatPhone";
 
@@ -471,6 +472,7 @@ function OrderDetail() {
               {syncError}
             </p>
           )}
+          <OrderInquiries key={order._id} order={order._id} token={token}/>
           <OrderReview
             key={order._id + (order.cancellation?.state || "") + order.status}
             order={order}

@@ -32,7 +32,19 @@ export async function loginKey(req) {
   const users = lookup ? await User.find({...lookup,isActive:true}).select("_id").limit(2).lean() : [];
   return guardKey("password",users.length === 1 ? "id:"+users[0]._id : "input:"+(phone || key));
 }
-export const loginFailures = limit("auth-fail", 10, {
-  keyGenerator:loginKey, skipSuccessfulRequests:true,
+const counted={
+  skipSuccessfulRequests:true,
   requestWasSuccessful: (_req,res) => res.statusCode < 400 || res.statusCode >= 500,
-});
+};
+// Count the pair first. A saturated source cannot consume the shared recovery lane.
+const pair=limit("login-pair",10,{...counted,
+  keyGenerator:req=>req.loginIdentity+":"+ipKeyGenerator(req.ip)});
+const paced=limit("login-paced",1,{...counted,windowMs:300000,keyGenerator:req=>req.loginIdentity});
+const shared=limit("auth-fail",10,{...counted,keyGenerator:req=>req.loginIdentity,
+  handler:(req,res,next)=>paced(req,res,next)});
+export async function loginFailures(req,res,next) {
+  try {
+    req.loginIdentity=await loginKey(req);
+    return pair(req,res,error=>error?next(error):shared(req,res,next));
+  } catch(error) {return next(error);}
+}

@@ -128,25 +128,25 @@
 // describe("login: devices are linked to the signed-in session", () => {
 //   it("subscribes only with a live session and delivers to it", async () => {
 //     const a = await mkUser("a@x.com");
-//     expect((await doSubscribe(a, "https://push.example/a1")).code).toBe(201);
+//     expect((await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1")).code).toBe(201);
 //     expect(
 //       (
 //         await doSubscribe(
 //           { ...a, sessionId: "stale" },
-//           "https://push.example/a2",
+//           "https://fcm.googleapis.com/fcm/send/a2",
 //         )
 //       ).code,
 //     ).toBe(401);
 //     const result = await sendPushToUser(a.id, { title: "t" });
 //     expect(result.sent).toBe(1);
-//     expect(sent[0].endpoint).toBe("https://push.example/a1");
+//     expect(sent[0].endpoint).toBe("https://fcm.googleapis.com/fcm/send/a1");
 //   });
 // });
 
 // describe("logout", () => {
 //   it("stops delivery and removes the device when only the refresh cookie is present", async () => {
 //     const a = await mkUser("a@x.com");
-//     await doSubscribe(a, "https://push.example/a1");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
 //     await doLogout({
 //       cookie: createRefreshToken({
 //         id: a.id,
@@ -154,11 +154,11 @@
 //         role: a.role,
 //         sessionId: a.sessionId,
 //       }),
-//       pushEndpoint: "https://push.example/a1",
+//       pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
 //     });
 //     expect(
 //       await PushSubscription.countDocuments({
-//         endpoint: "https://push.example/a1",
+//         endpoint: "https://fcm.googleapis.com/fcm/send/a1",
 //       }),
 //     ).toBe(0);
 //     expect((await sendPushToUser(a.id, { title: "t" })).sent).toBe(0);
@@ -167,12 +167,12 @@
 
 //   it("STILL cleans up when the refresh cookie is missing and the access token has expired (the reported bug)", async () => {
 //     const a = await mkUser("a@x.com");
-//     await doSubscribe(a, "https://push.example/a1");
-//     await doSubscribe(a, "https://push.example/a-phone");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a-phone");
 //     const expired = accessToken(a, -600);
 //     await doLogout({
 //       bearer: expired,
-//       pushEndpoint: "https://push.example/a1",
+//       pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
 //     });
 //     expect(await PushSubscription.countDocuments({ userId: a.id })).toBe(0);
 //     expect(
@@ -184,14 +184,14 @@
 
 //   it("ignores a forged or garbage token and deletes nothing", async () => {
 //     const a = await mkUser("a@x.com");
-//     await doSubscribe(a, "https://push.example/a1");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
 //     const forged = jwt.sign(
 //       { id: a.id, sessionId: a.sessionId, type: "access" },
 //       "wrong-secret",
 //     );
 //     const r1 = await doLogout({
 //       bearer: forged,
-//       pushEndpoint: "https://push.example/a1",
+//       pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
 //     });
 //     const r2 = await doLogout({ bearer: "garbage" });
 //     expect(r1.code).toBe(200);
@@ -202,11 +202,11 @@
 //   it("never touches another user's valid subscriptions", async () => {
 //     const a = await mkUser("a@x.com");
 //     const b = await mkUser("b@x.com");
-//     await doSubscribe(a, "https://push.example/a1");
-//     await doSubscribe(b, "https://push.example/b1");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+//     await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/b1");
 //     await doLogout({
 //       bearer: accessToken(a, -60),
-//       pushEndpoint: "https://push.example/b1",
+//       pushEndpoint: "https://fcm.googleapis.com/fcm/send/b1",
 //     });
 //     expect(await PushSubscription.countDocuments({ userId: b.id })).toBe(1);
 //     expect((await sendPushToUser(b.id, { title: "b" })).sent).toBe(1);
@@ -217,10 +217,10 @@
 //   it("re-assigns the device: the previous account no longer receives, the new one does", async () => {
 //     const a = await mkUser("a@x.com");
 //     const b = await mkUser("b@x.com");
-//     await doSubscribe(a, "https://push.example/shared");
-//     await doSubscribe(b, "https://push.example/shared");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/shared");
+//     await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/shared");
 //     const row = await PushSubscription.findOne({
-//       endpoint: "https://push.example/shared",
+//       endpoint: "https://fcm.googleapis.com/fcm/send/shared",
 //     }).lean();
 //     expect(String(row.userId)).toBe(b.id);
 //     expect((await sendPushToUser(a.id, { title: "for A" })).sent).toBe(0);
@@ -230,7 +230,7 @@
 
 //   it("a new login elsewhere (new session id) silences the old device and prunes it", async () => {
 //     const a = await mkUser("a@x.com", "customer", "s1");
-//     await doSubscribe(a, "https://push.example/old");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/old");
 //     await User.collection.updateOne(
 //       { email: "a@x.com" },
 //       { $set: { currentSessionId: "s2" } },
@@ -244,24 +244,24 @@
 //   it("removes expired (410/404) endpoints only, leaving valid and other users' devices", async () => {
 //     const a = await mkUser("a@x.com");
 //     const b = await mkUser("b@x.com");
-//     await doSubscribe(a, "https://push.example/a-dead");
-//     await doSubscribe(a, "https://push.example/a-live");
-//     await doSubscribe(b, "https://push.example/b-live");
-//     failWith = { status: 410, endpoints: ["https://push.example/a-dead"] };
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a-dead");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a-live");
+//     await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/b-live");
+//     failWith = { status: 410, endpoints: ["https://fcm.googleapis.com/fcm/send/a-dead"] };
 //     const r = await sendPushToUser(a.id, { title: "t" });
 //     expect(r).toMatchObject({ sent: 1, removed: 1 });
 //     const left = (await PushSubscription.find({}).lean())
 //       .map((x) => x.endpoint)
 //       .sort();
 //     expect(left).toEqual([
-//       "https://push.example/a-live",
-//       "https://push.example/b-live",
+//       "https://fcm.googleapis.com/fcm/send/a-live",
+//       "https://fcm.googleapis.com/fcm/send/b-live",
 //     ]);
-//     failWith = { status: 404, endpoints: ["https://push.example/a-live"] };
+//     failWith = { status: 404, endpoints: ["https://fcm.googleapis.com/fcm/send/a-live"] };
 //     await sendPushToUser(a.id, { title: "t" });
 //     expect(
 //       await PushSubscription.countDocuments({
-//         endpoint: "https://push.example/b-live",
+//         endpoint: "https://fcm.googleapis.com/fcm/send/b-live",
 //       }),
 //     ).toBe(1);
 //   });
@@ -270,9 +270,9 @@
 //     const a = await mkUser("a@x.com");
 //     const b = await mkUser("b@x.com");
 //     const admin = await mkUser("boss@x.com", "admin");
-//     await doSubscribe(a, "https://push.example/a");
-//     await doSubscribe(b, "https://push.example/b");
-//     await doSubscribe(admin, "https://push.example/admin");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a");
+//     await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/b");
+//     await doSubscribe(admin, "https://fcm.googleapis.com/fcm/send/admin");
 //     await pushForNotification({
 //       _id: "n1",
 //       type: "order",
@@ -280,7 +280,7 @@
 //       message: "m",
 //       recipientId: a.id,
 //     });
-//     expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/a"]);
+//     expect(sent.map((s) => s.endpoint)).toEqual(["https://fcm.googleapis.com/fcm/send/a"]);
 //     expect(sent[0].payload.audience).toEqual({ userId: a.id });
 //     sent.length = 0;
 //     await pushForNotification({
@@ -290,21 +290,21 @@
 //       message: "m",
 //       isGlobalAdmin: true,
 //     });
-//     expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/admin"]);
+//     expect(sent.map((s) => s.endpoint)).toEqual(["https://fcm.googleapis.com/fcm/send/admin"]);
 //     expect(sent[0].payload.audience).toEqual({ role: "admin" });
 //     expect((await sendPushToAdmins({ title: "x" })).sent).toBe(1);
 //   });
 
 //   it("drop endpoint removes just that device", async () => {
 //     const a = await mkUser("a@x.com");
-//     await doSubscribe(a, "https://push.example/a1");
-//     await doSubscribe(a, "https://push.example/a2");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+//     await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a2");
 //     const r = res();
-//     await dropEndpoint({ body: { endpoint: "https://push.example/a1" } }, r);
+//     await dropEndpoint({ body: { endpoint: "https://fcm.googleapis.com/fcm/send/a1" } }, r);
 //     expect(r.code).toBe(200);
 //     expect(
 //       (await PushSubscription.find({}).lean()).map((x) => x.endpoint),
-//     ).toEqual(["https://push.example/a2"]);
+//     ).toEqual(["https://fcm.googleapis.com/fcm/send/a2"]);
 //     await dropEndpoint({ body: { endpoint: { $ne: "" } } }, res());
 //     expect(await PushSubscription.countDocuments({})).toBe(1);
 //   });
@@ -486,25 +486,25 @@ const doLogout = async ({ cookie, bearer, pushEndpoint }) => {
 describe("login: devices are linked to the signed-in session", () => {
   it("subscribes only with a live session and delivers to it", async () => {
     const a = await mkUser("a@x.com");
-    expect((await doSubscribe(a, "https://push.example/a1")).code).toBe(201);
+    expect((await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1")).code).toBe(201);
     expect(
       (
         await doSubscribe(
           { ...a, sessionId: "stale" },
-          "https://push.example/a2",
+          "https://fcm.googleapis.com/fcm/send/a2",
         )
       ).code,
     ).toBe(401);
     const result = await sendPushToUser(a.id, { title: "t" });
     expect(result.sent).toBe(1);
-    expect(sent[0].endpoint).toBe("https://push.example/a1");
+    expect(sent[0].endpoint).toBe("https://fcm.googleapis.com/fcm/send/a1");
   });
 });
 
 describe("logout", () => {
   it("stops delivery and removes the device when only the refresh cookie is present", async () => {
     const a = await mkUser("a@x.com");
-    await doSubscribe(a, "https://push.example/a1");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
     await doLogout({
       cookie: createRefreshToken({
         id: a.id,
@@ -512,11 +512,11 @@ describe("logout", () => {
         role: a.role,
         sessionId: a.sessionId,
       }),
-      pushEndpoint: "https://push.example/a1",
+      pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
     });
     expect(
       await PushSubscription.countDocuments({
-        endpoint: "https://push.example/a1",
+        endpoint: "https://fcm.googleapis.com/fcm/send/a1",
       }),
     ).toBe(0);
     expect((await sendPushToUser(a.id, { title: "t" })).sent).toBe(0);
@@ -525,12 +525,12 @@ describe("logout", () => {
 
   it("STILL cleans up when the refresh cookie is missing and the access token has expired (the reported bug)", async () => {
     const a = await mkUser("a@x.com");
-    await doSubscribe(a, "https://push.example/a1");
-    await doSubscribe(a, "https://push.example/a-phone");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a-phone");
     const expired = accessToken(a, -600);
     await doLogout({
       bearer: expired,
-      pushEndpoint: "https://push.example/a1",
+      pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
     });
     expect(await PushSubscription.countDocuments({ userId: a.id })).toBe(0);
     expect(
@@ -542,14 +542,14 @@ describe("logout", () => {
 
   it("ignores a forged or garbage token and deletes nothing", async () => {
     const a = await mkUser("a@x.com");
-    await doSubscribe(a, "https://push.example/a1");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
     const forged = jwt.sign(
       { id: a.id, sessionId: a.sessionId, type: "access" },
       "wrong-secret",
     );
     const r1 = await doLogout({
       bearer: forged,
-      pushEndpoint: "https://push.example/a1",
+      pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
     });
     const r2 = await doLogout({ bearer: "garbage" });
     expect(r1.code).toBe(200);
@@ -560,11 +560,11 @@ describe("logout", () => {
   it("never touches another user's valid subscriptions", async () => {
     const a = await mkUser("a@x.com");
     const b = await mkUser("b@x.com");
-    await doSubscribe(a, "https://push.example/a1");
-    await doSubscribe(b, "https://push.example/b1");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+    await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/b1");
     await doLogout({
       bearer: accessToken(a, -60),
-      pushEndpoint: "https://push.example/b1",
+      pushEndpoint: "https://fcm.googleapis.com/fcm/send/b1",
     });
     expect(await PushSubscription.countDocuments({ userId: b.id })).toBe(1);
     expect((await sendPushToUser(b.id, { title: "b" })).sent).toBe(1);
@@ -574,10 +574,10 @@ describe("logout", () => {
 describe("logout edge cases", () => {
   it("a still-valid access token without the refresh cookie also cleans up", async () => {
     const a = await mkUser("a@x.com");
-    await doSubscribe(a, "https://push.example/a1");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
     await doLogout({
       bearer: accessToken(a, 600),
-      pushEndpoint: "https://push.example/a1",
+      pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1",
     });
     expect(await PushSubscription.countDocuments({ userId: a.id })).toBe(0);
     expect(
@@ -587,7 +587,7 @@ describe("logout edge cases", () => {
 
   it("a stale token from an OLD session cannot sign out or unsubscribe the newer session", async () => {
     const a = await mkUser("a@x.com", "customer", "s-old");
-    await doSubscribe(a, "https://push.example/old-device");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/old-device");
     const staleToken = accessToken(a, -600); // issued for session s-old
     await User.collection.updateOne(
       { email: "a@x.com" },
@@ -595,15 +595,15 @@ describe("logout edge cases", () => {
     );
     await doSubscribe(
       { ...a, sessionId: "s-new" },
-      "https://push.example/new-device",
+      "https://fcm.googleapis.com/fcm/send/new-device",
     );
-    await doLogout({ bearer: staleToken, pushEndpoint: "https://push.example/new-device" });
+    await doLogout({ bearer: staleToken, pushEndpoint: "https://fcm.googleapis.com/fcm/send/new-device" });
     expect(
       (await User.collection.findOne({ email: "a@x.com" })).currentSessionId,
     ).toBe("s-new");
     expect(
       await PushSubscription.countDocuments({
-        endpoint: "https://push.example/new-device",
+        endpoint: "https://fcm.googleapis.com/fcm/send/new-device",
       }),
     ).toBe(1);
     expect((await sendPushToUser(a.id, { title: "t" })).sent).toBe(1);
@@ -614,14 +614,14 @@ describe("logout edge cases", () => {
       ownerEmail: "boss@x.com",
       role: "admin",
       sessionId: "adm-1",
-      endpoint: "https://push.example/admin-1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/admin-1",
       keys: { p256dh: "p", auth: "a" },
     });
     await PushSubscription.create({
       ownerEmail: "other-admin@x.com",
       role: "admin",
       sessionId: "adm-2",
-      endpoint: "https://push.example/admin-2",
+      endpoint: "https://fcm.googleapis.com/fcm/send/admin-2",
       keys: { p256dh: "p", auth: "a" },
     });
     const token = jwt.sign(
@@ -636,7 +636,7 @@ describe("logout edge cases", () => {
     );
     await doLogout({
       bearer: token,
-      pushEndpoint: "https://push.example/admin-1",
+      pushEndpoint: "https://fcm.googleapis.com/fcm/send/admin-1",
     });
     expect(
       await PushSubscription.countDocuments({ ownerEmail: "boss@x.com" }),
@@ -650,8 +650,8 @@ describe("logout edge cases", () => {
 
   it("a logout with no identifiable token still succeeds and deletes nothing", async () => {
     const a = await mkUser("a@x.com");
-    await doSubscribe(a, "https://push.example/a1");
-    const r = await doLogout({ pushEndpoint: "https://push.example/a1" });
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+    const r = await doLogout({ pushEndpoint: "https://fcm.googleapis.com/fcm/send/a1" });
     expect(r.code).toBe(200);
     expect(await PushSubscription.countDocuments({ userId: a.id })).toBe(1);
   });
@@ -661,10 +661,10 @@ describe("account switching on one browser", () => {
   it("re-assigns the device: the previous account no longer receives, the new one does", async () => {
     const a = await mkUser("a@x.com");
     const b = await mkUser("b@x.com");
-    await doSubscribe(a, "https://push.example/shared");
-    await doSubscribe(b, "https://push.example/shared");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/shared");
+    await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/shared");
     const row = await PushSubscription.findOne({
-      endpoint: "https://push.example/shared",
+      endpoint: "https://fcm.googleapis.com/fcm/send/shared",
     }).lean();
     expect(String(row.userId)).toBe(b.id);
     expect((await sendPushToUser(a.id, { title: "for A" })).sent).toBe(0);
@@ -674,7 +674,7 @@ describe("account switching on one browser", () => {
 
   it("a new login elsewhere (new session id) silences the old device and prunes it", async () => {
     const a = await mkUser("a@x.com", "customer", "s1");
-    await doSubscribe(a, "https://push.example/old");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/old");
     await User.collection.updateOne(
       { email: "a@x.com" },
       { $set: { currentSessionId: "s2" } },
@@ -688,24 +688,24 @@ describe("delivery safety", () => {
   it("removes expired (410/404) endpoints only, leaving valid and other users' devices", async () => {
     const a = await mkUser("a@x.com");
     const b = await mkUser("b@x.com");
-    await doSubscribe(a, "https://push.example/a-dead");
-    await doSubscribe(a, "https://push.example/a-live");
-    await doSubscribe(b, "https://push.example/b-live");
-    failWith = { status: 410, endpoints: ["https://push.example/a-dead"] };
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a-dead");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a-live");
+    await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/b-live");
+    failWith = { status: 410, endpoints: ["https://fcm.googleapis.com/fcm/send/a-dead"] };
     const r = await sendPushToUser(a.id, { title: "t" });
     expect(r).toMatchObject({ sent: 1, removed: 1 });
     const left = (await PushSubscription.find({}).lean())
       .map((x) => x.endpoint)
       .sort();
     expect(left).toEqual([
-      "https://push.example/a-live",
-      "https://push.example/b-live",
+      "https://fcm.googleapis.com/fcm/send/a-live",
+      "https://fcm.googleapis.com/fcm/send/b-live",
     ]);
-    failWith = { status: 404, endpoints: ["https://push.example/a-live"] };
+    failWith = { status: 404, endpoints: ["https://fcm.googleapis.com/fcm/send/a-live"] };
     await sendPushToUser(a.id, { title: "t" });
     expect(
       await PushSubscription.countDocuments({
-        endpoint: "https://push.example/b-live",
+        endpoint: "https://fcm.googleapis.com/fcm/send/b-live",
       }),
     ).toBe(1);
   });
@@ -714,9 +714,9 @@ describe("delivery safety", () => {
     const a = await mkUser("a@x.com");
     const b = await mkUser("b@x.com");
     const admin = await mkUser("boss@x.com", "admin");
-    await doSubscribe(a, "https://push.example/a");
-    await doSubscribe(b, "https://push.example/b");
-    await doSubscribe(admin, "https://push.example/admin");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a");
+    await doSubscribe(b, "https://fcm.googleapis.com/fcm/send/b");
+    await doSubscribe(admin, "https://fcm.googleapis.com/fcm/send/admin");
     await pushForNotification({
       _id: "n1",
       type: "order",
@@ -724,7 +724,7 @@ describe("delivery safety", () => {
       message: "m",
       recipientId: a.id,
     });
-    expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/a"]);
+    expect(sent.map((s) => s.endpoint)).toEqual(["https://fcm.googleapis.com/fcm/send/a"]);
     expect(sent[0].payload.audience).toEqual({ userId: a.id });
     sent.length = 0;
     await pushForNotification({
@@ -734,24 +734,24 @@ describe("delivery safety", () => {
       message: "m",
       isGlobalAdmin: true,
     });
-    expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/admin"]);
+    expect(sent.map((s) => s.endpoint)).toEqual(["https://fcm.googleapis.com/fcm/send/admin"]);
     expect(sent[0].payload.audience).toEqual({ role: "admin" });
     expect((await sendPushToAdmins({ title: "x" })).sent).toBe(1);
   });
 
   it("delayed drop ignores a live device and removes only its revoked binding", async () => {
     const a = await mkUser("a@x.com");
-    await doSubscribe(a, "https://push.example/a1");
-    await doSubscribe(a, "https://push.example/a2");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a1");
+    await doSubscribe(a, "https://fcm.googleapis.com/fcm/send/a2");
     const r = res();
-    await dropEndpoint({ body: { endpoint: "https://push.example/a1" } }, r);
+    await dropEndpoint({ body: { endpoint: "https://fcm.googleapis.com/fcm/send/a1" } }, r);
     expect(r.code).toBe(200);
     expect(await PushSubscription.countDocuments({})).toBe(2);
     await User.updateOne({ _id: a.id }, { $set: { currentSessionId: null } });
-    await dropEndpoint({ body: { endpoint: "https://push.example/a1" } }, r);
+    await dropEndpoint({ body: { endpoint: "https://fcm.googleapis.com/fcm/send/a1" } }, r);
     expect(
       (await PushSubscription.find({}).lean()).map((x) => x.endpoint),
-    ).toEqual(["https://push.example/a2"]);
+    ).toEqual(["https://fcm.googleapis.com/fcm/send/a2"]);
     await dropEndpoint({ body: { endpoint: { $ne: "" } } }, res());
     expect(await PushSubscription.countDocuments({})).toBe(1);
   });

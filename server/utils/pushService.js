@@ -1,3 +1,4 @@
+import { validEndpoint, pushAgent } from "./browserPush.js";
 // // FILE: server/utils/pushService.js
 // // Sends Web Push messages to phones / browsers that enabled notifications.
 // // Needs 3 env vars in server/.env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
@@ -302,6 +303,7 @@ const sendToSubscriptions = async (subs, payload) => {
 
   await Promise.allSettled(
     subs.map(async (s) => {
+      if (!validEndpoint(s.endpoint)) return;
       try {
         await webpush.sendNotification(
           {
@@ -309,7 +311,7 @@ const sendToSubscriptions = async (subs, payload) => {
             keys: { p256dh: s.keys.p256dh, auth: s.keys.auth },
           },
           body,
-          { TTL: 60 * 60 * 24, urgency: "high", timeout: 10000 },
+          { agent:pushAgent, TTL: 60 * 60 * 24, urgency: "high", timeout: 10000 },
         );
         sent += 1;
       } catch (err) {
