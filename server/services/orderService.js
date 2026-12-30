@@ -947,14 +947,81 @@ async function validateLines(row) {
     throw httpError("Products, prices or composition changed. Use a replacement checkout.",409);
 }
 
+// A short piece review should not reject an unrelated checkout. Queue locally
+// to avoid a polling storm. The existing MongoDB lease remains authoritative.
+const pieceTurns = new WeakMap();
+async function reservePieceReview() {
+  const db = Order.db.db;
+  const busy = () => httpError("Stock review is busy. Refresh My Orders.", 409);
+  if (!db || Order.db.readyState !== 1) throw busy();
+  // Bound the local backlog inside the 30s HTTP budget. A different
+  // process holding the lease gets at most two seconds of contention wait.
+  const maxQueueMs = 10000;
+  const started = performance.now();
+  const waiting = pieceTurns.get(db);
+  const queue = waiting || new Set();
+  if (!waiting) pieceTurns.set(db, queue);
+  else {
+    if (queue.size >= 100) throw busy();
+    await new Promise((resolve, reject) => {
+      const resume = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(() => { queue.delete(resume); reject(busy()); }, maxQueueMs);
+      queue.add(resume);
+    });
+  }
+  const next = () => {
+    const resume = queue.values().next().value;
+    if (resume) { queue.delete(resume); resume(); }
+    else pieceTurns.delete(db);
+  };
+  const deadline = Math.min(started + maxQueueMs, performance.now() + 2000);
+  const available = () => db === Order.db.db && Order.db.readyState === 1 && performance.now() < deadline;
+  try {
+    const { reserveImport } = await import("./importGuard.js");
+    let waited = Boolean(waiting);
+    while (available()) {
+      let lease;
+      try { lease = await reserveImport("review-pieces"); }
+      catch (err) {
+        if (err.statusCode !== 409 || !available()) throw err;
+        const lock = await db.collection("combinedImportLocks").findOne(
+          { _id: "catalogue-import" },
+          { projection: { jobId: 1 }, readPreference: "primary", maxTimeMS: 250 },
+        );
+        if (lock && lock.jobId !== "review-pieces") throw err;
+        waited = true;
+        await new Promise(resolve => setTimeout(resolve, 30 + Math.floor(Math.random() * 30)));
+        continue;
+      }
+      if (!available()) { await lease.release(); throw busy(); }
+      return { waited, guard: lease.guard, async release() {
+        try { await lease.release(); } finally { next(); }
+      }};
+    }
+    throw busy();
+  } catch (err) {
+    next();
+    throw err;
+  }
+}
+
 // Legacy piece lines are deducted only on settlement. Serialize their temporary
 // claims with the existing catalogue lease so standalone databases also work.
 async function commitReview(row,filter,fields) {
   await reserveForOrder(row);
   const pieces=row.items.filter(i=>!isSetLine(i));
-  const lease=pieces.length ? await (await import("./importGuard.js")).reserveImport("review-pieces") : null;
+  const started = Date.now();
+  const lease=pieces.length ? await reservePieceReview() : null;
   try {
     if (pieces.length) {
+      if (lease.waited) {
+        await requirePayableShipping(row);
+        await validateLines(row);
+        if (fields["review.dueAt"] && +fields["review.dueAt"] <= Date.now()) throw stale();
+        if (fields["review.sessionKey"] && (+row.review.dueAt <= Date.now()+350000 ||
+            (row.setStockReserved && +row.setReservedUntil <= Date.now()+350000) ||
+            (+row.review.pieceUntil > started && +row.review.pieceUntil <= Date.now()+350000))) throw stale();
+      }
       const ids=pieces.map(i=>i.product);
       const held=await heldPieces(ids,row._id);
       const products=await Product.find({_id:{$in:ids},isAvailable:true}).select("stock setConfigs").lean();

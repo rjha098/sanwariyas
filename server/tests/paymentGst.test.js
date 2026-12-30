@@ -606,3 +606,86 @@ it("shares matching signed deliveries, returns every failure, and permits redeli
   expect(await Order.findById(o._id)).toMatchObject({paymentStatus:"paid",cfPaymentId:"one-hook",stockDeducted:true});
   expect((await Product.findById(o.items[0].product)).stock).toBe(490);
 });
+describe("Piece review contention", () => {
+  const lock = async (job) => (await import("../services/importGuard.js")).reserveImport(job);
+  const active = async (o) => Order.collection.findOne({_id:o._id});
+  const revision = async (o) => decideAmount(o._id,{id:String(new mongoose.Types.ObjectId()),role:"admin"},
+    {revision:1,action:"confirm",charge:0,actualKg:2,note:"Review again",totalAmount:o.totalAmount});
+
+  it("waits for another process reviewing pieces without starting another attempt",async()=>{
+    const {o,userId}=await gstOrder();
+    const other=await lock("review-pieces");
+    const done=new Promise(resolve=>setTimeout(resolve,350)).then(()=>other.release());
+    try {
+      const result=await call(o,userId);
+      expect(result.code).toBe(200);
+      expect(cf.created).toHaveLength(1);
+      expect((await active(o)).paymentAttempt).toBe(1);
+    } finally { await done; }
+  });
+
+  it("allows independent reviews and first sessions to finish under contention",async()=>{
+    const rows=[];
+    for(let i=0;i<6;i++) rows.push(await gstOrder());
+    const edits=await Promise.all(rows.map(({o})=>revision(o)));
+    expect(edits.map(r=>r.revision)).toEqual(Array(6).fill(2));
+    const responses=await Promise.all(rows.map(({o,userId})=>call(o,userId,createSession,
+      {body:{revision:2,amount:o.totalAmount}})));
+    expect(responses.map(r=>r.code)).toEqual(Array(6).fill(200));
+    expect(new Set(cf.created.map(r=>r.order_id)).size).toBe(6);
+    expect(cf.created).toHaveLength(6);
+    for (const {o} of rows) expect((await active(o)).paymentAttempt).toBe(1);
+  });
+
+  it("refuses a real import, keeps its owner and makes no provider call",async()=>{
+    const {o,userId}=await gstOrder();
+    const other=await lock("inventory-import");
+    try {
+      expect((await call(o,userId)).code).toBe(409);
+      expect((await active(o)).paymentAttempt).toBe(0);
+      expect(cf.created).toHaveLength(0);
+      expect(await other.guard()).toBeInstanceOf(Date);
+    } finally { await other.release(); }
+  });
+
+  it("times out safely on a long review and permits a later clean request",async()=>{
+    const {o,userId}=await gstOrder();
+    const other=await lock("review-pieces");
+    try {
+      expect((await call(o,userId)).code).toBe(409);
+      expect((await active(o)).paymentAttempt).toBe(0);
+      expect(cf.created).toHaveLength(0);
+      expect(await other.guard()).toBeInstanceOf(Date);
+    } finally { await other.release(); }
+    expect((await call(o,userId)).code).toBe(200);
+    expect(cf.created).toHaveLength(1);
+  });
+
+  it("rejects an item repriced before the competing review releases",async()=>{
+    const {o,userId}=await gstOrder();
+    const other=await lock("review-pieces");
+    const done=new Promise(resolve=>setTimeout(resolve,250)).then(async()=>{
+      try {await Product.updateOne({_id:o.items[0].product},{$inc:{price:1}});}
+      finally {await other.release();}
+    });
+    try {
+      expect((await call(o,userId)).code).toBe(409);
+      expect((await active(o)).paymentAttempt).toBe(0);
+      expect(cf.created).toHaveLength(0);
+    } finally {await done;}
+  });
+});
+
+it("rechecks stock before renewing an expired piece hold after a short wait",async()=>{
+  const {o,userId}=await gstOrder();
+  await Order.updateOne({_id:o._id},{$set:{"review.pieceUntil":new Date(0)}});
+  const other=await (await import("../services/importGuard.js")).reserveImport("review-pieces");
+  const done=new Promise(resolve=>setTimeout(resolve,300)).then(()=>other.release());
+  try {
+    expect((await call(o,userId)).code).toBe(200);
+    const saved=await Order.collection.findOne({_id:o._id});
+    expect(+saved.review.pieceUntil).toBeGreaterThan(Date.now());
+    expect(saved.paymentAttempt).toBe(1);
+    expect(cf.created).toHaveLength(1);
+  } finally {await done;}
+});
