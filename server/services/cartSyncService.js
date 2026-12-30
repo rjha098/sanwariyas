@@ -1,6 +1,7 @@
 // Read-only comparison of a customer's cart against current product data.
+import { heldPieces } from "./heldPieces.js";
 import Product from "../models/Product.js";
-import {findColour,findSet,hasSetConfigs,normaliseSetId,toWholeNumber,resolveSetLine} from "../utils/setRules.js";
+import {colourKey,findColour,findSet,hasSetConfigs,normaliseSetId,toWholeNumber,resolveSetLine} from "../utils/setRules.js";
 
 const SIZE_KEY = sizes => sizes.map(s => String(s?.size)+":"+s?.qty).join("|");
 const inr = n => "₹"+Number(n).toLocaleString("en-IN");
@@ -12,6 +13,13 @@ export const syncCart = async lines => {
   const products=await Product.find({_id:{$in:[...new Set(lines.map(l=>l.productId))]}})
     .select("name image price isAvailable bulkDiscountTiers setConfigs stock").lean();
   const byId=new Map(products.map(p=>[String(p._id),p]));
+  const claims=await heldPieces(products.filter(p=>!hasSetConfigs(p) && p.stock!=null).map(p=>p._id));
+  const keyOf=line=>JSON.stringify([line.productId.toLowerCase(),normaliseSetId(line.setId),colourKey(line.colour)]);
+  const totals=new Map();
+  for(const line of lines){
+    const key=keyOf(line);
+    totals.set(key,(totals.get(key)||0)+(toWholeNumber(line.setId?line.sets:line.pieces)||0));
+  }
   const report=lines.map(line=>{
     const product=byId.get(line.productId.toLowerCase());
     const base={lineKey:line.lineKey||line.productId,productId:line.productId,
@@ -51,7 +59,9 @@ export const syncCart = async lines => {
       }
       Object.assign(current,{colour:c.colour,setId:set.setId,piecesPerSet:set.piecesPerSet,
         sizes:set.sizes.map(({size,qty})=>({size,qty}))});
-      if(!requested||requested>5000||requested>c.availableSets){
+      const combined=totals.get(keyOf(line));
+      current.canAddMore=combined<5000 && combined<c.availableSets;
+      if(!requested||combined>5000||combined>c.availableSets){
         flag(product.name+" ("+c.colour+"): requested quantity unavailable. Adjust it or apply updates to reset this line to one set.");
         current.suggestedSets=1;
       }
@@ -62,12 +72,15 @@ export const syncCart = async lines => {
       return {...base,current};
     }
     const pieces=toWholeNumber(line.pieces)||0;
-    if(line.setId||(product.stock!=null&&(!Number.isSafeInteger(product.stock)||product.stock<5))){
+    const free=product.stock==null ? Infinity : product.stock-(claims.get(String(product._id))??0);
+    if(line.setId||line.colour||(product.stock!=null&&(!Number.isSafeInteger(product.stock)||free<5))){
       flag(product.name+" is currently unavailable.","unavailable");
       return base;
     }
-    if(pieces<5||pieces%5||pieces>(Number(process.env.MAX_PIECES_PER_LINE)||50000)||
-      (product.stock!=null&&pieces>product.stock)){
+    const combined=totals.get(keyOf(line));
+    const limit=Math.min(free,Number(process.env.MAX_PIECES_PER_LINE)||50000);
+    current.canAddMore=combined+5<=limit;
+    if(pieces<5||pieces%5||combined>limit){
       flag(product.name+": requested quantity unavailable. Adjust it or apply updates to reset this line to five pieces.");
       current.suggestedPieces=5;
     }

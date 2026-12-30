@@ -80,16 +80,17 @@ export function CartProvider({ children }) {
     install(next,raw);
   },[install,owner]);
   const commit=useCallback(next=>{
-    if(current.current?.owner!==owner) return;
+    if(current.current?.owner!==owner) return false;
     let raw=null;
     try {
       // If another tab committed first, read its current state rather than
       // overwriting it with an edit calculated from an obsolete cart.
-      if(localStorage.getItem(STORAGE_KEY)!==current.current.raw) return sync();
+      if(localStorage.getItem(STORAGE_KEY)!==current.current.raw) { sync(); return false; }
       raw=JSON.stringify({owner,revision:crypto.randomUUID(),items:next.map(withoutPrices)});
       if(current.current.raw!==raw) localStorage.setItem(STORAGE_KEY,raw);
     } catch {raw=current.current.raw;}
     install(next,raw);
+    return true;
   },[owner,sync,install]);
   useEffect(()=>{
     if(authChecking) return;
@@ -120,8 +121,9 @@ export function CartProvider({ children }) {
 
       const total = current + parseQuantity(pieces);
 
+      let saved;
       if (existing) {
-        commit(
+        saved=commit(
           prev.map((i) =>
             i.productId === product._id
               ? {
@@ -134,7 +136,7 @@ export function CartProvider({ children }) {
           ),
         );
       } else {
-        commit([
+        saved=commit([
           ...prev,
           {
             productId: product._id,
@@ -147,6 +149,7 @@ export function CartProvider({ children }) {
           },
         ]);
       }
+      if (!saved) return {ok:false,message:"Your cart changed. Review it before adding again."};
       return { ok: true, total, merged: Boolean(existing) };
     },
     [commit],
@@ -174,6 +177,7 @@ export function CartProvider({ children }) {
       const existing = prev.find((i) => i.lineKey === key);
       const current = existing ? parseSets(existing.sets) || 0 : 0;
       const total = current + add;
+      if (total>5000) return {ok:false,message:"You can have up to 5,000 sets on this line."};
       if(!colourRow.canOrder || current!==expectedCurrent)return {ok:false,message:"Availability or cart changed. Please refresh."};
       const line = {
         lineKey: key,
@@ -194,11 +198,12 @@ export function CartProvider({ children }) {
         sizes: set.sizes.map((s) => ({ size: s.size, qty: s.qty })),
         pieces: total * set.piecesPerSet,
       };
-      commit(
+      const saved=commit(
         existing
           ? prev.map((i) => (i.lineKey === key ? line : i))
           : [...prev, line],
       );
+      if (!saved) return {ok:false,message:"Your cart changed. Review it before adding again."};
       return { ok: true, total, merged: Boolean(existing) };
     },
     [commit],
@@ -272,8 +277,9 @@ export function CartProvider({ children }) {
         }
         next.push(line);
       }
+      if (!commit(next)) return false;
       setRevision((n) => n + 1);
-      commit(next);
+      return true;
     },
     [commit],
   );
@@ -286,9 +292,8 @@ export function CartProvider({ children }) {
         (i) => (i.lineKey || i.productId) === key,
       );
       if (!target) return { ok: false };
-      commit(
-        itemsRef.current.filter((i) => (i.lineKey || i.productId) !== key),
-      );
+      if (!commit(itemsRef.current.filter((i) => (i.lineKey || i.productId) !== key)))
+        return {ok:false};
       return { ok: true, name: target.name };
     },
     [commit],
@@ -299,7 +304,7 @@ export function CartProvider({ children }) {
     (productId) => {
       const target = itemsRef.current.find((i) => i.productId === productId);
       if (!target) return { ok: false };
-      commit(itemsRef.current.filter((i) => i.productId !== productId));
+      if (!commit(itemsRef.current.filter((i) => i.productId !== productId))) return {ok:false};
       return { ok: true, name: target.name };
     },
     [commit],

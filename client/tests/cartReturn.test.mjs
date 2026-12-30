@@ -43,3 +43,27 @@ test("a delayed checkout cannot consume a superseding Buy Now draft",()=>{
     assert.equal(buyNowVersion(),"");
   } finally {delete globalThis.window;}
 });
+
+import {checkedCart,availability} from "../src/lib/cartCheck.mjs";
+import {readFileSync} from "node:fs";
+test("checkout never requests a separate purchase, even from a saved binding",()=>{
+  const page=readFileSync(new URL("../src/app/checkout/page.js",import.meta.url),"utf8");
+  assert.doesNotMatch(page,/newPurchase|start a separate purchase/i);
+  assert.match(page,/shippingAddressId: selectedAddressId, checkoutId/);
+  assert.match(page,/placeOrder\(token, payload\)/);
+});
+test("cart checks require every line and variant in the same sequence",()=>{
+  const items=[{productId:"one",lineKey:"blue"},{productId:"one",lineKey:"red"}];
+  const lines=items.map(l=>({...l,status:"ok",messages:[],current:{price:100}}));
+  const good={success:true,lines};
+  assert.equal(checkedCart(good,items),good);
+  for(const broken of [null,{success:true,lines:lines.map(l=>({...l,messages:undefined}))},{success:false,lines},...[[],lines.slice(1),[...lines].reverse(),
+    [lines[0],lines[0]],[lines[0],{...lines[1],status:"unknown"}]].map(lines=>({success:true,lines}))])
+    assert.throws(()=>checkedCart(broken,items));
+});
+test("stock feedback respects holds and never offers extras on a changed line",()=>{
+  assert.match(availability({status:"ok",current:{canAddMore:false}}),/No more sets/);
+  assert.match(availability({status:"ok",current:{canAddMore:true}}),/can add more/);
+  assert.equal(availability({status:"changed",current:{canAddMore:true}}),"Review changes");
+  assert.equal(availability({status:"unavailable"}),"Unavailable");
+});

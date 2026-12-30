@@ -1,3 +1,4 @@
+import { checkedCart } from "./cartCheck.mjs";
 // FILE: client/src/lib/api.js
 
 import axios from "axios";
@@ -330,7 +331,7 @@ export const addToWishlist = (token, productId) =>
 export const removeFromWishlist = (token, productId) =>
   api.delete(`/wishlist/${productId}`, withAuth(token)).then((r) => r.data);
 export const syncCartLines = (token, items) =>
-  api.post("/cart/sync", { items }, withAuth(token)).then((r) => r.data);
+  api.post("/cart/sync", { items }, withAuth(token)).then((r) => checkedCart(r.data,items));
 export const fetchOrderByLink = (linkToken, token) =>
   api.get(`/orders/view/${encodeURIComponent(linkToken)}`, token ? withAuth(token) : {}).then((r) => r.data);
 export const downloadInventoryExport = (token) =>

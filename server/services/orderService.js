@@ -1,3 +1,4 @@
+import { heldPieces } from "./heldPieces.js";
 import { auditIdentity } from "../utils/authUtils.js";
 import { isOrderNumber } from "../utils/validators.js";
 // FILE: server/services/orderService.js
@@ -460,7 +461,7 @@ const heldForQuote = (userId, quoteId) =>
       }).select("items").lean()
     : null;
 
-const buildOrderItems = async (cartItems, held = null) => {
+const buildOrderItems = async (cartItems, held = null, checkHolds = false) => {
   if (!Array.isArray(cartItems) || cartItems.length === 0) {
     throw httpError("Cart is empty.");
   }
@@ -489,6 +490,9 @@ const buildOrderItems = async (cartItems, held = null) => {
     });
   }
 
+  const claims = checkHolds ? await heldPieces([...new Set([...merged.values()]
+    .filter(line=>!line.isSetLine).map(line=>line.productId))]
+    .map(id=>new mongoose.Types.ObjectId(id)),held?._id) : new Map();
   const productCache = new Map();
   const loadProduct = async (productId) => {
     if (!productCache.has(productId)) {
@@ -529,6 +533,10 @@ const buildOrderItems = async (cartItems, held = null) => {
       throw httpError(
         `Quantity too large. Maximum ${MAX_PIECES_PER_LINE} pieces per product.`,
       );
+    }
+    if (typeof product.stock === "number" && claims.has(line.productId) &&
+        product.stock - claims.get(line.productId) < pieces) {
+      throw httpError("This quantity is unavailable. Check My Orders for pending reservations.",409);
     }
     if (typeof product.stock === "number" && product.stock < pieces) {
       throw httpError(
@@ -789,7 +797,7 @@ const quoteRequiredError = () => {
 
 export const quoteOrder = async (cartItems, shippingAddress, options = {}) => {
   const held = await heldForQuote(options.userId, options.shippingQuoteId);
-  const built = await buildOrderItems(cartItems, held);
+  const built = await buildOrderItems(cartItems, held, true);
   const address = {
     state: shippingAddress.state,
     country: shippingAddress.country || "India",
@@ -948,17 +956,11 @@ async function commitReview(row,filter,fields) {
   try {
     if (pieces.length) {
       const ids=pieces.map(i=>i.product);
-      const held=await Order.aggregate([
-        {$match:{_id:{$ne:row._id},"items.product":{$in:ids},
-          $or:[{status:"pending",paymentStatus:{$in:["pending","failed"]},"review.pieceUntil":{$gt:new Date()}},
-            {paymentStatus:"paid","review.checkoutId":{$exists:true},$or:[{stockDeducted:false},{stockShortLines:{$exists:false}}]}]}},
-        {$unwind:"$items"},{$match:{"items.product":{$in:ids}}},
-        {$group:{_id:"$items.product",pieces:{$sum:"$items.pieces"}}},
-      ]).read("primary");
+      const held=await heldPieces(ids,row._id);
       const products=await Product.find({_id:{$in:ids},isAvailable:true}).select("stock setConfigs").lean();
       for (const item of pieces) {
         const p=products.find(x=>x._id.equals(item.product));
-        const used=held.find(x=>x._id.equals(item.product))?.pieces || 0;
+        const used=held.get(String(item.product)) ?? 0;
         if (!p || hasSetConfigs(p) || (p.stock!=null && (!Number.isSafeInteger(p.stock) || p.stock < item.pieces+used)))
           throw httpError("Stock needs review. Please contact support.",409);
       }
@@ -1059,7 +1061,7 @@ export const createOrder = async (
   // Free any expired holds first so their stock is visible to this order.
   await sweepForCheckout().catch(() => {});
   const held = await heldForQuote(userId, options.shippingQuoteId);
-  const builtItems = await buildOrderItems(cartItems, held);
+  const builtItems = await buildOrderItems(cartItems, held, true);
   const totalPieces = builtItems.reduce((sum, i) => sum + i.pieces, 0);
   const totalSets = builtItems.reduce((sum, i) => sum + i.sets, 0);
 

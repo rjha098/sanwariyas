@@ -592,6 +592,12 @@ const customerPhoneFor = (order) => {
   });
 };
 
+// Validate local prerequisites before allocating a new attempt. No network request.
+export function checkSessionInputs(order) {
+  customerPhoneFor(order);
+  getClient();
+}
+
 // Only an issued attempt or the exact reserved retry can settle an order.
 export function attemptNumber(order, id = order.cfOrderId) {
   const base = order.orderNumber;

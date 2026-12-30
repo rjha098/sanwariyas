@@ -62,12 +62,13 @@ export default function SetOrderBox({ product }) {
       ? `Buy Now needs at least ${MIN_SETS} sets. Use Add to Cart to combine with other products.`
       : "");
 
+  const addLimit=!error && sets+inCart>5000;
   const pieces = (sets ?? 0) * set.piecesPerSet;
   const totals = sizeTotals(set.sizes, sets ?? 0);
   const step = (delta) => setQty(String(Math.max(0, (sets ?? 0) + delta)));
 
   const handleAdd = async () => {
-    if (added || error || !(await check({...line,sets:sets+inCart})))return;
+    if (added || error || addLimit || !(await check({...line,sets:sets+inCart})))return;
     const result = addSetItem(product, {setId,colour,sets,expectedCurrent:inCart});
     if (!result.ok) {
       toast.error(result.message);
@@ -205,9 +206,10 @@ export default function SetOrderBox({ product }) {
       </div>
 
       {inCart > 0 && (
-        <p className="sw-badge sw-badge--gold so-incart">
-          You already have {inCart} set{inCart === 1 ? "" : "s"} of {colour} in
-          your cart.
+        <p className="sw-calc__hint">
+          Already in cart · {inCart} set{inCart === 1 ? "" : "s"} of {colour}.
+          {addLimit ? " This line allows up to 5,000 sets." : !error && !added && <> Add to Cart brings this to {sets+inCart} sets.</>}
+          {!buyNowError && <> Buy Now orders only {sets} sets and leaves your cart unchanged.</>}
         </p>
       )}
 
@@ -296,7 +298,7 @@ export default function SetOrderBox({ product }) {
         <button
           type="button"
           onClick={handleAdd}
-          disabled={checking || Boolean(error) || added}
+          disabled={checking || Boolean(error) || addLimit || added}
           className="sw-btn sw-btn--outline"
         >
           {added ? "Added ✓" : "Add to Cart"}

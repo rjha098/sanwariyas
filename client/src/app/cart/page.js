@@ -20,6 +20,7 @@ import { getImageUrl } from "@/lib/imageUrl";
 import { parseQuantity } from "@/lib/quantityRules";
 import { lineKeyOf, parseSets } from "@/lib/setRules";
 import { clearBuyNow } from "@/lib/buyNow";
+import { availability } from "@/lib/cartCheck.mjs";
 import { syncCartLines } from "@/lib/api";
 import CartSyncPanel from "@/components/cart/CartSyncPanel";
 import { SHOP_ENABLED } from "@/lib/shopConfig";
@@ -92,6 +93,7 @@ export default function CartPage() {
   const snapshot = JSON.stringify(items.map(({ lineKey,productId,name,price,bulkDiscountTiers,setId,colour,sets,piecesPerSet,sizes,pieces }) => ({
     lineKey:lineKey||productId,productId,name,price,bulkDiscountTiers,setId,colour,sets,piecesPerSet,sizes,pieces
   })));
+  const [refresh,setRefresh]=useState(0);
   const [checked,setChecked]=useState(null);
   const [syncing,setSyncing]=useState(false);
   const version=useRef(null);
@@ -111,8 +113,21 @@ export default function CartPage() {
         if(id===version.current)setChecked({token,snapshot,failed:true});
       }
     },400);
-    return ()=>{clearTimeout(timer); version.current=null;};
-  },[ready,token,snapshot]);
+    const onFocus=()=>{
+      if (document.hidden) return;
+      version.current=null;
+      setChecked(null);
+      setRefresh(n=>n+1);
+    };
+    window.addEventListener("focus",onFocus);
+    document.addEventListener("visibilitychange",onFocus);
+    return ()=>{
+      clearTimeout(timer);
+      version.current=null;
+      window.removeEventListener("focus",onFocus);
+      document.removeEventListener("visibilitychange",onFocus);
+    };
+  },[ready,token,snapshot,refresh]);
   const runSync=async()=>{
     if(!ready || syncing)return null;
     setSyncing(true);
@@ -190,7 +205,7 @@ export default function CartPage() {
           <CartSyncPanel
             report={current?.auto && syncReport?.lines.every(l=>l.status==="ok") ? null : syncReport}
             onApply={() => {
-              applySync(syncReport);
+              if (!applySync(syncReport)) return toast.info("Your cart changed. Refresh and review it.");
               setChecked(null);
               toast.success("Your cart has been updated.");
             }}
@@ -198,7 +213,7 @@ export default function CartPage() {
           />
           <p>
             Minimum order is {MIN_SETS} sets in total across your cart. You can
-            combine different products and colours.
+            combine different products and colours. Pending orders can hold stock. Check My Orders before placing the same order again.
           </p>
         </div>
 
@@ -261,7 +276,7 @@ export default function CartPage() {
                           <p className="cart-item__hint">
                             ₹{item.unitPrice.toLocaleString("en-IN")} / piece
                           </p>
-                          <p className="cart-item__hint" role="status">{current?.failed ? "Availability unverified. Refresh cart." : ({ok:"In stock",unavailable:"Unavailable",changed:"Review changes"})[syncReport?.lines.find(l=>l.lineKey===(item.lineKey||item.productId))?.status] || "Check availability at checkout"}</p>
+                          <p className="cart-item__hint" role="status">{current?.failed ? "Availability unverified. Refresh cart." : availability(syncReport?.lines.find(l=>l.lineKey===(item.lineKey||item.productId)))}</p>
 {isSetLine && item.sizes?.length > 0 && (
                             <p className="cart-item__hint">
                               1 set ({item.piecesPerSet} pieces):{" "}

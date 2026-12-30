@@ -160,21 +160,20 @@ function Checkout({ mode, resumeId, replaces }) {
         slot=await intentSlot(identity);
         if(cancelled) return;
         if(checkoutId) {
-          sessionStorage.setItem(slot,JSON.stringify({id:checkoutId,until:Date.now()+24*3600000,
-            newPurchase:binding?.newPurchase===true}));
+          sessionStorage.setItem(slot,JSON.stringify({id:checkoutId,until:Date.now()+24*3600000}));
           return;
         }
         const saved=JSON.parse(sessionStorage.getItem(slot));
         if(saved?.until>Date.now() && saved.until<=Date.now()+24*3600000 &&
           /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(saved.id)){
-          setBinding({key:cartKey,id:saved.id,newPurchase:saved.newPurchase===true});
+          setBinding({key:cartKey,id:saved.id});
           return;
         }
       } catch { /* Storage may be disabled. Server uniqueness still applies. */ }
       if(!cancelled && !checkoutId) setBinding({key:cartKey,id:crypto.randomUUID()});
     })();
     return ()=>{cancelled=true;};
-  },[identity,isAuthenticated,cartKey,checkoutId,selectedAddressId,binding?.newPurchase]);
+  },[identity,isAuthenticated,cartKey,checkoutId,selectedAddressId]);
   const quoteKey = JSON.stringify([cartKey, checkoutId]);
   const restart = () => {
     setBinding({ key: cartKey, id: crypto.randomUUID() });
@@ -312,7 +311,7 @@ function Checkout({ mode, resumeId, replaces }) {
       };
 
       const revision = mode === "cart" ? cartRevision(user?.id || user?._id) : "";
-      const res = await placeOrder(token, {...payload,newPurchase:binding?.newPurchase===true});
+      const res = await placeOrder(token, payload);
       try {
         const slot=await intentSlot(identity);
         if(JSON.parse(sessionStorage.getItem(slot))?.id===checkoutId) sessionStorage.removeItem(slot);
@@ -510,13 +509,6 @@ function Checkout({ mode, resumeId, replaces }) {
                 </button>
               </p>
             )}
-            {mode!=="resume" && !resumeId && !replaces && checkoutId && !binding?.newPurchase &&
-              <button type="button" disabled={placing} className="sw-btn sw-btn--outline" onClick={()=>{
-                if(!placing && window.confirm("Create a new checkout for the same items? Your earlier order will stay open. Choose Cancel to continue the existing purchase.")){
-                  setBinding({key:cartKey,id:crypto.randomUUID(),newPurchase:true});
-                  setApproval(null);
-                }
-              }}>Start a separate purchase</button>}
             <div className="co-summary__total">
               <span>{quote ? (quote.shipping?.estimateUnavailable ? "Subtotal before shipping adjustment" : "Estimated total") : "Total (excl. GST)"}</span>
               <strong>

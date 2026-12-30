@@ -699,6 +699,7 @@ import { isOrderNumber } from "../utils/validators.js";
 //   GET  /api/payments/verify/:orderId   -> server-to-server status check
 //   POST /api/payments/webhook           -> Cashfree -> us (signed, source of truth)
 
+import { createHash } from "node:crypto";
 import * as orderService from "../services/orderService.js";
 import { requirePayableShipping } from "../services/shippingService.js";
 import * as paymentService from "../services/paymentService.js";
@@ -1130,6 +1131,7 @@ export const createSession = async (req, res) => {
         continue;
       }
       if (!paymentService.enoughTime(order,shippingExpiry)) return tooLate();
+      paymentService.checkSessionInputs(order);
       if (!(await save({ paymentAttempt: attempt, paymentPolicy:key }))) return pause();
 
       let session;
@@ -1280,7 +1282,26 @@ export const refundStatus = async (req, res) => {
   }
 };
 
+// Retry one transient provider GET within a shared time budget. Never retry
+// order creation, settlement, a missing order, or a contradictory response.
+function paymentReader() {
+  const started=Date.now();
+  let retried=false;
+  return async read=>{
+    try { return await read(); }
+    catch (error) {
+      const transient=error?.response ? [502,503,504].includes(error.response.status) :
+        ["ECONNRESET","EAI_AGAIN","ETIMEDOUT","ECONNABORTED"].includes(error?.code);
+      if (!transient || retried || Date.now()-started>3000) throw error;
+      retried=true;
+      await new Promise(resolve=>setTimeout(resolve,180));
+      return read();
+    }
+  };
+}
+
 export const verifyPayment = async (req, res) => {
+  const statusRead=paymentReader();
   try {
     const order = await orderService.getOrderById(req.params.orderId);
     if (
@@ -1310,10 +1331,10 @@ export const verifyPayment = async (req, res) => {
       });
     }
 
-    const unavailable = () =>
+    const unavailable = (code="PAYMENT_REVIEW") =>
       res.status(503).json({
-        success: false,
-        message: "Could not verify the payment right now.",
+        success: false, code,
+        message: "Payment is not confirmed. Do not pay again. Check My Orders or contact support.",
       });
     const reserved = order.paymentAttempt ?? 0;
     const current = paymentService.attemptNumber(order);
@@ -1322,12 +1343,16 @@ export const verifyPayment = async (req, res) => {
       !reserved &&
       !order.paymentSessionId &&
       !order.paymentIssue
-    )
+    ) {
+      const saved=orderService.customerOrder(order);
       return res.json({
         success: true,
         paymentStatus: order.paymentStatus,
-        order: orderService.customerOrder(order),
+        order: saved,
+        canResume: Boolean(saved.review?.canPay && !order.cfPaymentId && !order.paidAt &&
+          !order.stockDeducted && !order.stockRestored && !order.review.sessionKey),
       });
+    }
     const id =
       reserved > current
         ? reserved === 1
@@ -1335,7 +1360,13 @@ export const verifyPayment = async (req, res) => {
           : order.orderNumber + "-R" + reserved
         : order.cfOrderId;
     if (!paymentService.issuedAttempt(order, id)) return unavailable();
-    const cfOrder = await paymentService.fetchCashfreeOrder(id);
+    let cfOrder;
+    try {
+      cfOrder = await statusRead(() => paymentService.fetchCashfreeOrder(id));
+    } catch (error) {
+      logFailure(req,"payment.verify",error);
+      return unavailable(error?.response?.status===404 ? "PAYMENT_LOOKUP_MISSING" : "PAYMENT_CHECK_UNAVAILABLE");
+    }
     if (
       cfOrder?.order_id !== id ||
       !paymentService.matchesBuyer(cfOrder, order, true)
@@ -1357,7 +1388,7 @@ export const verifyPayment = async (req, res) => {
       const updated = await settle(
         order,
         id,
-        await paymentService.paymentEvidence(order, cfOrder),
+        await statusRead(() => paymentService.paymentEvidence(order, cfOrder)),
       );
       return res.json({
         success: true,
@@ -1372,7 +1403,7 @@ export const verifyPayment = async (req, res) => {
       !["ACTIVE", "EXPIRED", "TERMINATED"].includes(cfOrder.order_status)
     )
       return unavailable();
-    const clear = (await paymentService.paymentEvidence(order, cfOrder))?.clear;
+    const clear = (await statusRead(() => paymentService.paymentEvidence(order, cfOrder)))?.clear;
     if (cfOrder.order_status !== "ACTIVE") {
       if (!clear || !matchesFailure(cfOrder, order)) return unavailable();
       const updated = await orderService.markOrderFailed(order._id, {
@@ -1410,8 +1441,12 @@ export const verifyPayment = async (req, res) => {
       canResume: Boolean(
         fresh.cancellation?.state !== "requested" &&
         clear &&
-        id === fresh.cfOrderId && fresh.paymentSessionId && !fresh.refundRequired &&
-        fresh.status === "pending" && cfOrder.payment_session_id &&
+        // A lost create reply can leave only the reserved attempt. The session
+        // endpoint rechecks this exact provider ID before returning any token.
+        ((id === fresh.cfOrderId && fresh.paymentSessionId) || reserved === current+1) &&
+        !fresh.refundRequired && fresh.status === "pending" &&
+        typeof cfOrder.payment_session_id === "string" && cfOrder.payment_session_id.trim() &&
+        paymentService.enoughTime(fresh,await requirePayableShipping(fresh),cfOrder.order_expiry_time) &&
         await eligibleAttempt(fresh,id,{applePaySupported:req.query?.applePaySupported==="true"},cfOrder),
       ),
     });
@@ -1419,7 +1454,8 @@ export const verifyPayment = async (req, res) => {
     if(!(error.statusCode<500)) logFailure(req,"payment.verify",error);
     return res.status(error.statusCode === 404 ? 404 : 503).json({
       success: false,
-      message: "Could not verify the payment right now.",
+      code: "PAYMENT_CHECK_UNAVAILABLE",
+      message: "We could not confirm payment. Do not pay again until the status is clear.",
     });
   }
 };
@@ -1527,6 +1563,20 @@ async function ignoreFailure(order, event, keys) {
 
 // Called directly by Cashfree's servers — no user is logged in. Authenticity
 // comes ONLY from the signature check. 2xx once processed/ignored, 5xx when WE failed.
+// Share only simultaneous, byte-identical successes after each delivery passes
+// signature, order, buyer and payment checks. MongoDB remains authoritative.
+const settling = new Map();
+async function settleWebhook(order, id, evidence, rawBody) {
+  const key=String(order._id)+":"+createHash("sha256").update(rawBody).digest("hex");
+  const active=settling.get(key);
+  if (active) return active;
+  if (settling.size>=256) return settle(order,id,evidence);
+  const work=settle(order,id,evidence);
+  settling.set(key,work);
+  try { return await work; }
+  finally { settling.delete(key); }
+}
+
 export const handleWebhook = async (req, res) => {
   try {
     const signature = req.headers["x-webhook-signature"];
@@ -1591,7 +1641,7 @@ export const handleWebhook = async (req, res) => {
         return res.status(200).json({ success: true });
       }
 
-      await settle(order, cfOrderId, evidence);
+      await settleWebhook(order, cfOrderId, evidence, rawBody);
     } else if (
       eventType === "PAYMENT_FAILED_WEBHOOK" ||
       eventType === "PAYMENT_USER_DROPPED_WEBHOOK"

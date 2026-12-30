@@ -69,7 +69,7 @@ function MyOrderDetailPageInner() {
 
 function OrderDetail() {
   const { token, user } = useAuth();
-  const { loadItems, clearCart, items: currentCart } = useCart();
+  const { loadItems, clearCart, hydrated, items: currentCart } = useCart();
   const toast = useToast();
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const router = useRouter();
@@ -88,6 +88,7 @@ function OrderDetail() {
   const [readVersion, setReadVersion] = useState(0);
   const [syncError, setSyncError] = useState("");
 
+  const [payError,setPayError]=useState("");
   const [uncertain, setUncertain] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
@@ -101,6 +102,7 @@ function OrderDetail() {
         if (cancelled) return;
         if (!data.success || data.order?._id !== params.id || data.order.paymentStatus!==data.paymentStatus)
           throw Error("Unconfirmed payment");
+        setPayError("");
         setOrder((last) =>
           data.order.cancellation || !last?.cancellation
             ? data.order
@@ -119,8 +121,13 @@ function OrderDetail() {
           data.paymentStatus === data.order.paymentStatus &&
           ["paid", "failed"].includes(data.paymentStatus);
         setUncertain(!settled && data.canResume !== true);
-      } catch {
-        if (!cancelled) setUncertain(true);
+      } catch (err) {
+        if (!cancelled) {
+          setUncertain(true);
+          const missing=err.response?.data?.code==="PAYMENT_LOOKUP_MISSING";
+          setPayError(missing ? "We could not find this payment at the provider. Do not pay again. Contact support." :
+            "We could not confirm the payment. Do not pay again while the status is unknown.");
+        }
       }
       if (!cancelled) setVerifyingPayment(false);
     };
@@ -228,20 +235,19 @@ function OrderDetail() {
   // A repeat read of a paid Buy Now order must not empty the normal cart.
   const handledReturn = useRef(false);
   const paidReturn =
-    returningFromPayment &&
+    hydrated &&
     order?._id === params.id &&
     order.paymentStatus === "paid" &&
     order.status !== "cancelled";
   useEffect(() => {
-    if (!paidReturn || handledReturn.current) return;
-    handledReturn.current = true;
+    if (!paidReturn || handledReturn.current === params.id) return;
     // A delayed payment must never erase a different cart.
     const lines = (items) =>
       JSON.stringify(
         items
           .map((i) =>
             JSON.stringify([
-              String(i.productId || i.product),
+              String(i.productId || i.product?._id || i.product),
               i.setId || "",
               i.colour || "",
               i.setId ? i.sets : i.pieces,
@@ -252,11 +258,11 @@ function OrderDetail() {
     if (
       mayClearCart(params.id, user?.id || user?._id) &&
       lines(currentCart) === lines(order.items)
-    )
-      clearCart();
+    ) {
+      if (clearCart()) handledReturn.current = params.id;
+    }
   }, [paidReturn, params.id, clearCart, currentCart, order, user]);
 
-  const [payError,setPayError]=useState("");
   const [pay, setPay] = useState(null);
 
   const handleRetryPayment = async () => {
@@ -611,8 +617,7 @@ function OrderDetail() {
             order.status !== "cancelled" &&
             order.paymentStatus !== "paid" && (
               <div role="status" className="sw-card p-6 mb-6">
-                Payment confirmation is pending. Check the status before paying
-                again.
+                Payment confirmation is pending. Check the status before you continue.
                 <button
                   type="button"
                   className="sw-btn sw-btn--outline"

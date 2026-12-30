@@ -31,7 +31,10 @@ vi.mock("cashfree-pg", () => ({
       if (cf.duringRead) await cf.duringRead();
       return { data: cf.payments };
     };
-    PGFetchOrder = async (id) => ({
+    PGFetchOrder = async (id) => {
+      cf.lookups++;
+      if (cf.lookupErrors?.length) throw cf.lookupErrors.shift();
+      return ({
       data: {
         order_id: id,
         order_status: cf.fetchStatus,
@@ -41,7 +44,7 @@ vi.mock("cashfree-pg", () => ({
         customer_details: cf.created.at(-1)?.customer_details,
         ...cf.override,
       },
-    });
+    }); };
   },
 }));
 
@@ -70,6 +73,7 @@ beforeEach(() => {
   cf.fetchStatus = "ACTIVE";
   cf.override = {};
   cf.duringRead = null;
+  cf.lookups=0; cf.lookupErrors=[];
   cf.lost = false;
   cf.payments = [];
 });
@@ -457,4 +461,148 @@ describe("Cashfree + GST", () => {
     expect(String(fresh._id)).not.toBe(String(old._id));
     expect(fresh.tax.treatment).toBe("domestic");
   });
+});
+
+describe("Payment and cart handoff", () => {
+  const verify = async (o,u) => call(o,u,(await import("../controllers/paymentController.js")).verifyPayment);
+  const lookupError = status => Object.assign(new Error("private gateway detail"),{response:{status}});
+  it("offers the same active attempt after a lost create and a failed first lookup",async()=>{
+    const {o,userId}=await gstOrder();
+    cf.lost=true;
+    cf.lookupErrors=[lookupError(503)];
+    expect((await call(o,userId)).code).toBe(503);
+    const before=await Order.collection.findOne({_id:o._id});
+    expect(before.paymentAttempt).toBe(1);
+    expect(before.paymentSessionId).toBe("");
+    const result=await verify(o,userId);
+    expect(result.body).toMatchObject({paymentStatus:"pending",canResume:true});
+    expect(result.body.paymentSessionId).toBeUndefined();
+    expect(await Order.collection.findOne({_id:o._id})).toEqual(before);
+    expect((await call(o,userId)).body.resumed).toBe(true);
+    expect(cf.created).toHaveLength(1);
+  });
+  it("never resumes a lost session with a pending payment or changed policy",async()=>{
+    const {o,userId}=await gstOrder();
+    cf.lost=true;cf.lookupErrors=[lookupError(503)];
+    await call(o,userId);
+    cf.payments=[{order_id:o.orderNumber,payment_status:"PENDING"}];
+    expect((await verify(o,userId)).body.canResume).toBe(false);
+    cf.payments=[];
+    await Order.updateOne({_id:o._id},{$unset:{paymentPolicy:1}});
+    expect((await verify(o,userId)).body.canResume).toBe(false);
+    expect(cf.created).toHaveLength(1);
+  });
+  it("recovers one transient read failure without repeating create",async()=>{
+    const {o,userId}=await gstOrder();
+    await call(o,userId);
+    cf.lookupErrors=[lookupError(502)];
+    expect((await verify(o,userId)).body.canResume).toBe(true);
+    expect(cf.lookups).toBe(2);
+    expect(cf.created).toHaveLength(1);
+  });
+  it("keeps a provider 404 on hold without a second create or leaking details",async()=>{
+    const {o,userId}=await gstOrder();
+    await call(o,userId);
+    const before=await Order.collection.findOne({_id:o._id});
+    cf.lookupErrors=[lookupError(404),lookupError(404)];
+    const result=await verify(o,userId);
+    expect(result.code).toBe(503);
+    expect(result.body.code).toBe("PAYMENT_LOOKUP_MISSING");
+    expect(JSON.stringify(result.body)).not.toContain("private gateway detail");
+    expect(cf.lookups).toBe(1);
+    expect((await call(o,userId)).code).toBe(503);
+    expect(cf.created).toHaveLength(1);
+    expect(await Order.collection.findOne({_id:o._id})).toEqual(before);
+  });
+  it("does not offer an active token after its safe window",async()=>{
+    const {o,userId}=await gstOrder();
+    await call(o,userId);
+    cf.override={order_expiry_time:new Date(Date.now()+30000).toISOString()};
+    expect((await verify(o,userId)).body.canResume).toBe(false);
+  });
+  it("rejects invalid phone before consuming a gateway attempt",async()=>{
+    const {o,userId}=await gstOrder();
+    await Order.collection.updateOne({_id:o._id},{$set:{buyerPhone:"", "shippingAddress.alternatePhone":""}});
+    expect((await call(o,userId)).code).toBe(400);
+    expect((await Order.findById(o._id)).paymentAttempt).toBe(0);
+    expect(cf.created).toHaveLength(0);
+  });
+  it("an approved order without an issued attempt can still start after a status check",async()=>{
+    const {o,userId}=await gstOrder();
+    expect((await verify(o,userId)).body.canResume).toBe(true);
+    expect(cf.lookups).toBe(0);
+    expect(cf.created).toHaveLength(0);
+  });
+  it("resolves a paid lost create once and never creates another order",async()=>{
+    const {o,userId}=await gstOrder();
+    cf.lost=true;cf.lookupErrors=[lookupError(503)];
+    await call(o,userId);
+    cf.fetchStatus="PAID";
+    cf.payments=[{order_id:o.orderNumber,payment_status:"SUCCESS",cf_payment_id:"one",payment_amount:o.totalAmount,payment_currency:"INR"}];
+    expect((await verify(o,userId)).body.paymentStatus).toBe("paid");
+    expect((await verify(o,userId)).body.paymentStatus).toBe("paid");
+    expect((await Product.findById(o.items[0].product)).stock).toBe(490);
+    expect(cf.created).toHaveLength(1);
+  });
+  it("excludes held pieces once from free stock and releases on expiry",async()=>{
+    const {syncCart}=await import("../services/cartSyncService.js");
+    const {o}=await gstOrder();
+    const productId=String(o.items[0].product);
+    const lines=[{productId,pieces:10}];
+    await Product.collection.updateOne({_id:o.items[0].product},{$set:{stock:15}});
+    const r=await syncCart(lines);
+    expect(r.lines[0].status).toBe("changed");
+    expect(JSON.stringify(r)).not.toMatch(/"stock"|"availableSets"/);
+    expect((await syncCart([{productId,pieces:5}])).lines[0].status).toBe("ok");
+    await Order.collection.updateOne({_id:o._id},{$set:{"review.pieceUntil":new Date(0)}});
+    expect((await syncCart(lines)).lines[0].status).toBe("ok");
+  });
+  it("does not pass a second cart line for the same product as independent stock",async()=>{
+    const {syncCart}=await import("../services/cartSyncService.js");
+    const {o}=await gstOrder();
+    const productId=String(o.items[0].product);
+    const r=await syncCart([{productId,pieces:300},{productId:productId.toUpperCase(),pieces:300}]);
+    expect(r.lines.every(x=>x.status!=="ok")).toBe(true);
+  });
+});
+
+it("shares matching signed deliveries, returns every failure, and permits redelivery",async()=>{
+  const {handleWebhook}=await import("../controllers/paymentController.js");
+  const service=await import("../services/orderService.js");
+  const {createHmac}=await import("node:crypto");
+  const {o,userId}=await gstOrder();
+  await call(o,userId);
+  const timestamp=String(Date.now());
+  const rawBody=JSON.stringify({type:"PAYMENT_SUCCESS_WEBHOOK",data:{
+    order:cf.created[0],payment:{order_id:o.orderNumber,payment_status:"SUCCESS",
+      cf_payment_id:"one-hook",payment_amount:o.totalAmount,payment_currency:"INR"},
+  }});
+  const signature=createHmac("sha256",process.env.CASHFREE_SECRET_KEY).update(timestamp+rawBody).digest("base64");
+  const send=(sig=signature)=>call(o,userId,handleWebhook,{rawBody,headers:{
+    "x-webhook-timestamp":timestamp,"x-webhook-signature":sig,
+  }});
+  const gate=Promise.withResolvers(),ready=Promise.withResolvers();
+  const snapshot=await service.getOrderByCfOrderId(o.orderNumber);
+  const find=vi.spyOn(service,"getOrderByCfOrderId").mockResolvedValue(snapshot);
+  const fault=vi.spyOn(service,"markOrderPaid").mockImplementation(async()=>{
+    ready.resolve();
+    await gate.promise;
+    throw Error("simulated write outage");
+  });
+  const first=send();
+  try {
+    await ready.promise;
+    expect((await send("invalid")).code).toBe(400);
+    const second=send();
+    // Both reads use the same resolved snapshot. Finish queued continuations.
+    await new Promise(resolve=>setImmediate(resolve));
+    expect(find).toHaveBeenCalledTimes(2);
+    gate.resolve();
+    expect((await Promise.all([first,second])).map(r=>r.code)).toEqual([500,500]);
+    expect(fault).toHaveBeenCalledTimes(1);
+    expect((await Order.findById(o._id)).paymentStatus).toBe("pending");
+  } finally {gate.resolve();fault.mockRestore();find.mockRestore();}
+  expect((await send()).code).toBe(200);
+  expect(await Order.findById(o._id)).toMatchObject({paymentStatus:"paid",cfPaymentId:"one-hook",stockDeducted:true});
+  expect((await Product.findById(o.items[0].product)).stock).toBe(490);
 });

@@ -79,7 +79,7 @@ export default function AddToCartBox({ product: initial }) {
       </div>
 
       <div className="w-full">
-        {hasSets(product) ? <SetOrderBox product={product} /> :
+        {hasSets(product) ? <SetOrderBox key={JSON.stringify([product._id,variant?.setId,variant?.colour])} product={product} /> :
           <LegacyAddToCartBox product={product} />}
       </div>
     </>
@@ -205,7 +205,9 @@ function LegacyAddToCartBox({ product }) {
       <p className="sw-calc__intro">
         Enter the number of pieces in multiples of {SET_SIZE} for this product.
       </p>
-      {inCart>0 && <p>You already have {inCart} pieces in your cart.</p>}
+      {inCart>0 && <p>Already in cart · {inCart} pieces.
+        {!addError && !added && <> Add to Cart brings this to {inCart+qtyNumber} pieces.</>}
+        {!buyNowError && <> Buy Now orders only {qtyNumber} pieces and leaves your cart unchanged.</>}</p>}
       <MinimumOrderNote piecesPerSet={SET_SIZE} />
       <div className="sw-calc__qtyrow">
         <div className={`sw-qty ${addError ? "is-invalid" : ""}`}>
