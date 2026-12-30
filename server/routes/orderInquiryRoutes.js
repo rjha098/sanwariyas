@@ -68,16 +68,39 @@ router.post("/:order",requireAuth,submit,handle(async(req,res)=>{
   const scope=[order.userId,order._id];
   const _id=digest([...scope,requestId]).slice(0,24);
   const fingerprint=digest([...scope,category,...[subject,message].map(s=>s.toLowerCase().replace(/\s+/g," "))]);
-  let record;
+  // Claim the scoped request key before competing on the open fingerprint.
+  // A replay during closure must not slip in before the loser saves its key.
+  const keys=Inquiry.db.collection("orderinquiryretrykeys");
+  const writeConcern={w:"majority",j:true};
+  const claim=await keys.insertOne({_id,startedAt:new Date()},{writeConcern});
+  if(!claim.acknowledged) return fail(res,503);
+  let record,release=false;
   try {
     record=await Inquiry.create({_id,order:order._id,customer:order.userId,requestKeys:[_id],
-      orderNumber:order.orderNumber,category,subject,message,fingerprint});
+        orderNumber:order.orderNumber,category,subject,message,fingerprint});
+    release=true;
   } catch(error) {
-    if(error.code!==11000) throw error;
-    // Remember the losing tab key too, so a delayed retry cannot reopen a resolved issue.
-    await Inquiry.updateOne({fingerprint,status:{$in:["open","in_progress"]},"requestKeys.99":{$exists:false}},
-      {$addToSet:{requestKeys:_id}},{timestamps:false,writeConcern:{w:"majority",j:true}});
+    if(error.code!==11000) {
+      release=true;
+      throw error;
+    }
+    if(await Inquiry.exists({requestKeys:_id})) {
+      release=true;
+      return fail(res,409);
+    }
+    const winner=await Inquiry.findOne({fingerprint}).sort({createdAt:-1,_id:-1}).select("_id").lean();
+    if(!winner) return fail(res,503);
+    const saved=await Inquiry.updateOne({_id:winner._id,fingerprint,"requestKeys.99":{$exists:false}},
+      {$addToSet:{requestKeys:_id}},{timestamps:false,writeConcern});
+    if(saved.matchedCount===1) release=true;
+    else {
+      // Keep an overflow receipt when all 100 inline slots are used.
+      const receipt=await keys.updateOne({_id},{$set:{inquiry:winner._id}},{writeConcern});
+      if(receipt.matchedCount!==1) return fail(res,503);
+    }
     return fail(res,409);
+  } finally {
+    if(release) await keys.deleteOne({_id},{writeConcern});
   }
   return res.status(201).json({success:true,item:view(record,false)});
 }));

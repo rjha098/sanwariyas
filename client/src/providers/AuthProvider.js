@@ -18,7 +18,7 @@ import api, {
   authLogout,
 } from "@/lib/api";
 
-import { tokenStorage } from "@/lib/tokenStorage";
+import { activeRole, tokenStorage } from "@/lib/tokenStorage";
 import {
   releaseThisDevice,
   syncPushSession,
@@ -79,6 +79,14 @@ export function AuthProvider({ children }) {
       try { savedUserStr = savedToken && localStorage.getItem(USER_KEY); }
       catch { setAuthChecking(false); return; }
 
+      if (savedToken && !activeRole(decodeJWTPayload(savedToken)?.role)) {
+        tokenStorage.clear();
+        try { localStorage.removeItem(USER_KEY); } catch {}
+        try { sessionStorage.removeItem(CACHE_KEY); } catch {}
+        syncPushSession(null);
+        setAuthChecking(false);
+        return;
+      }
       if (!savedToken) {
         syncPushSession(null);
         if (isMounted) setAuthChecking(false);
@@ -137,7 +145,7 @@ export function AuthProvider({ children }) {
         .then((data) => {
           if (!isMounted || tokenStorage.get() !== savedToken) return;
           const sid = decodeJWTPayload(savedToken)?.sessionId;
-          if (data?.success && data.user && sid && sid === decodeJWTPayload(data.token)?.sessionId) {
+          if (data?.success && activeRole(data.user?.role) && sid && sid === decodeJWTPayload(data.token)?.sessionId) {
             tokenStorage.set(data.token);
             localStorage.setItem(USER_KEY, JSON.stringify(data.user));
             try { sessionStorage.setItem(CACHE_KEY, Date.now().toString()); } catch {}
@@ -177,9 +185,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const handleTokenRefresh = (e) => {
-      setToken(e.detail);
-      // The refreshed token carries the CURRENT email/name from the DB.
       const claims = decodeJWTPayload(e.detail);
+      if (!activeRole(claims?.role)) {
+        if (tokenStorage.get() === e.detail) tokenStorage.clear();
+        return;
+      }
+      setToken(e.detail);
       if (claims?.email) {
         setUser((prev) => {
           if (
@@ -227,7 +238,7 @@ export function AuthProvider({ children }) {
       const claims = decodeJWTPayload(current);
       let stored;
       try { stored = JSON.parse(localStorage.getItem(USER_KEY)); } catch {}
-      if (!claims?.sessionId || !stored || claims.email !== stored.email ||
+      if (!claims?.sessionId || !activeRole(claims.role) || !stored || claims.email !== stored.email ||
           claims.role !== stored.role || (claims.id || null) !== (stored.id || stored._id || null))
         return endSession();
       if (token && decodeJWTPayload(token)?.sessionId !== claims.sessionId) endSession();

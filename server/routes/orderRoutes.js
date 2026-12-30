@@ -13,7 +13,7 @@ import {
   cancellation, confirmAmount,
 } from "../controllers/orderController.js";
 import rateLimit from "express-rate-limit";
-import { auditIdentity, requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
+import { auditIdentity, requireRole, requireAuth, requireStaff, requireAdmin } from "../utils/authUtils.js";
 
 import inquiryRoutes from "./orderInquiryRoutes.js";
 import { resolveShortage } from "../services/orderService.js";
@@ -72,7 +72,7 @@ router.post("/:id/amount",requireAdmin,confirmAmount);
 router.patch("/:id/status", requireStaff, updateOrderStatusAdmin);
 
 // Shared (ownership-checked inside controller)
-router.get("/:id/invoice", requireAuth, downloadInvoice);
+router.get("/:id/invoice", requireRole(["admin", "customer"]), downloadInvoice);
 // Only tighten access for an admin invitation. Normal staff fulfillment stays unchanged.
 router.get("/:id", (req, res, next) =>
   (Object.hasOwn(req.query, "admin") ? requireAdmin : requireAuth)(req, res, next),

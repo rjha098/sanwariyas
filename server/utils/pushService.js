@@ -260,7 +260,7 @@ const keepOwnedSubscriptions = async (subs, allowedRoles) => {
         superseded.push(subscriptionMatch(s));
         continue;
       }
-      if (owner.isActive === false) continue;
+      if (owner.isActive === false || (owner.role === "staff" && !staffAccessEnabled())) continue;
       if (allowedRoles && !allowedRoles.includes(owner.role)) continue;
       keep.push(s);
     }
@@ -295,6 +295,7 @@ function subscriptionMatch(s) {
     userId: s.userId ?? null, ownerEmail: s.ownerEmail ?? null };
 }
 
+import { staffAccessEnabled } from "../config/staffAccess.js";
 const sendToSubscriptions = async (subs, payload) => {
   if (!init().configured || !subs.length) return { sent: 0, removed: 0 };
   const body = JSON.stringify(payload);
@@ -303,6 +304,7 @@ const sendToSubscriptions = async (subs, payload) => {
 
   await Promise.allSettled(
     subs.map(async (s) => {
+      if (s.role === "staff" && !staffAccessEnabled()) return;
       if (!validEndpoint(s.endpoint)) return;
       try {
         await webpush.sendNotification(

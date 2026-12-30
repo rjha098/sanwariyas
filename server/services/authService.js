@@ -2,6 +2,7 @@
 
 //usage---->>>> controllers/authController.js & services/authService.js: Handles the heavy lifting of user identity. It processes customer signups, issues HTTP-only cookies, triggers Resend OTP emails for staff/admin 2FA, and seamlessly merges old "guest" inquiries into new accounts based on matching phone/email data.
 
+import { staffAccessEnabled } from "../config/staffAccess.js";
 import crypto from "crypto";
 import {
   guardKey,
@@ -10,7 +11,7 @@ import {
   countAttempt,
   failAttempt,
   clearAttempts,
-  guardStatus, hmac, saveCode, OTP_POLICY,
+  guardStatus, hmac, saveCode, OTP_POLICY, reserveSignInAttempt,
 } from "../utils/otpGuard.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
@@ -179,12 +180,15 @@ export const verifyUserEmail = async (token) => {
 // ADMIN LOGIN (shared, expiring OTP challenges)
 // ═════════════════════════════════════════════════════════════════
 
+const teamLoginAllowed = role => role === "admin" || (role === "staff" && staffAccessEnabled());
+const resetRoles = () => ({ $in: staffAccessEnabled() ? ["admin","customer","staff"] : ["admin","customer"] });
+
 export const initiateAdminLogin = async (adminEmail) => {
   const otp = generateOtp();
   adminEmail=normalizeEmail(adminEmail);
   const key=guardKey("admin-login",adminEmail);
   const user=await User.findOne({email:adminEmail}).select("_id isActive role").lean();
-  if (user ? !user.isActive || !["admin","staff"].includes(user.role) :
+  if (user ? !user.isActive || !teamLoginAllowed(user.role) :
       !adminEmail || adminEmail!==normalizeEmail(process.env.ADMIN_EMAIL)) throw httpError(403,"Access denied.");
   await assertNotLocked(key);
   await claimSend(key);
@@ -215,17 +219,16 @@ export const initiateAdminLogin = async (adminEmail) => {
 export const verifyAdminOtp = async (adminEmail, otp) => {
   adminEmail=normalizeEmail(adminEmail);
   const key=guardKey("admin-login",adminEmail);
-  await assertNotLocked(key);
-  const attempts=await countAttempt(key);
+  const {attempts,match}=await reserveSignInAttempt(key);
   const user=await User.findOne({email:adminEmail}).select("role isActive").lean();
-  if(user ? !user.isActive || !["admin","staff"].includes(user.role) :
-    !adminEmail || adminEmail!==normalizeEmail(process.env.ADMIN_EMAIL)) await failAttempt(key,attempts);
+  if(user ? !user.isActive || !teamLoginAllowed(user.role) :
+    !adminEmail || adminEmail!==normalizeEmail(process.env.ADMIN_EMAIL)) await failAttempt(key,attempts,undefined,match);
   const identity={id:user?String(user._id):null,role:user?.role||"admin"};
   const result=await OtpGuard.updateOne({key,codeHash:hmac(key+":"+String(otp).trim()),
-    "meta.id":identity.id,"meta.role":identity.role,codeExpiry:{$gt:new Date()},lockedUntil:null,
+    "meta.id":identity.id,"meta.role":identity.role,codeExpiry:{$eq:match.codeExpiry,$gt:new Date()},lockedUntil:null,
     attempts:{$lte:OTP_POLICY.MAX_ATTEMPTS}},
     {$set:{attempts:0,codeHash:null,codeExpiry:null,meta:null}},{writeConcern:{w:"majority"}});
-  if(result.modifiedCount!==1) await failAttempt(key,attempts);
+  if(result.modifiedCount!==1) await failAttempt(key,attempts,undefined,match);
   return identity;
 };
 
@@ -259,7 +262,7 @@ export const loginUser = async (identifier, password) => {
     const passwordOk = candidate.password
       ? await bcrypt.compare(password, candidate.password)
       : (await bcrypt.compare(password, DUMMY_HASH), false);
-    if (passwordOk) {
+    if (passwordOk && (candidate.role !== "staff" || staffAccessEnabled())) {
       user = candidate;
       break;
     }
@@ -341,13 +344,13 @@ export const initiateForgotPassword = async (identifier) => {
     resendAfterSeconds,
   };
 
-  const user = await User.findOne({ email: cleanEmail, isActive: true });
+  const user = await User.findOne({ email: cleanEmail, isActive: true, role: resetRoles() });
   if (!user) return GENERIC_RESPONSE;
 
   const otp = generateOtp();
 
   const issued = await User.updateOne(
-    { _id: user._id, isActive: true, email: cleanEmail, currentSessionId: user.currentSessionId ?? null },
+    { _id: user._id, isActive: true, email: cleanEmail, role: resetRoles(), currentSessionId: user.currentSessionId ?? null },
     {
       $set: {
         resetOtpHash: resetHash(otp),
@@ -404,6 +407,7 @@ export const verifyResetCode = async (email, otp) => {
   const user = await User.findOne({
     email: cleanEmail,
     isActive: true,
+    role: resetRoles(),
     resetOtpHash: { $ne: null },
     resetOtpExpiry: { $gt: new Date() },
   });
@@ -416,7 +420,7 @@ export const verifyResetCode = async (email, otp) => {
   // same correct code is submitted twice at the same moment.
   const resetToken = crypto.randomBytes(32).toString("hex");
   const consumed = await User.updateOne(
-    { _id: user._id, email: cleanEmail, isActive: true, resetOtpHash: user.resetOtpHash,
+    { _id: user._id, email: cleanEmail, isActive: true, role: resetRoles(), resetOtpHash: user.resetOtpHash,
       resetOtpExpiry: { $gt: new Date() } },
     {
       $set: {
@@ -471,7 +475,7 @@ export const resetUserPassword = async (
     "Your reset session is invalid or has expired. Please request a new code.",
   );
   if (typeof resetToken !== "string" || !/^[a-f0-9]{64}$/.test(resetToken)) throw invalid();
-  const grant = { email: cleanEmail, isActive: true, resetTokenHash: resetHash(resetToken) };
+  const grant = { email: cleanEmail, isActive: true, role: resetRoles(), resetTokenHash: resetHash(resetToken) };
   const user = await User.exists({ ...grant, resetTokenExpiry: { $gt: new Date() } });
   if (!user) throw invalid();
   const password = await bcrypt.hash(newPassword, 12);

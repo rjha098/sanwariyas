@@ -12,6 +12,7 @@ import Presence from "../models/Presence.js";
 import Notification from "../models/Notification.js";
 import Wishlist from "../models/Wishlist.js";
 import ShippingQuote from "../models/ShippingQuote.js";
+import OrderInquiry from "../models/OrderInquiry.js";
 import Inquiry from "../models/Inquiry.js";
 import { sendEmail } from "./authService.js";
 import { codeEmailHtml, httpError } from "./accountService.js";
@@ -204,13 +205,28 @@ function mode() {
     throw Error("Account anonymization disabled.");
   return choice;
 }
+import { activeIssue } from "../utils/refundIssue.js";
+
+// An exact sweep note is informational only on a settled, never-paid order.
+function expiredUnpaid(row) {
+  return row.status==="cancelled" && ["pending","failed"].includes(row.paymentStatus) &&
+    !row.paidAt && !row.cfPaymentId && row.cfPaymentAmount==null && !row.cfPaymentCurrency &&
+    !row.cfInternational && !row.duplicatePaymentIds?.length &&
+    row.stockDeducted===false && row.stockRestored===false &&
+    /^Auto-cancelled: (?:unpaid after [1-9][0-9]*h|review or payment deadline passed)\.$/.test(row.paymentIssue);
+}
 async function retained(userId) {
-  const {default:OrderInquiry}=await import("../models/OrderInquiry.js");
-  return Boolean(await Order.exists({userId,$or:[
+  if(await Order.exists({userId,$or:[
     {status:{$nin:["delivered","cancelled"]}},{refundRequired:true},
-    {paymentIssue:{$nin:[null,""]}},{"cancellation.state":"requested"},
+    {"cancellation.state":"requested"},{setStockReserved:true},{setReservedUntil:{$ne:null}},
+    {paidReturnKey:{$exists:true}},{"setReservation.releaseKey":{$exists:true}},
     {stockWork:{$exists:true}},{restoreJob:{$exists:true}},{"stockShortLines.0":{$exists:true}},
-  ]}) || await OrderInquiry.exists({customer:userId,status:{$in:["open","in_progress"]}}) ||
+  ]})) return true;
+  const issues=Order.find({userId,paymentIssue:{$nin:[null,""]}}).select("+refundHistory").lean().cursor();
+  for await (const row of issues) {
+    if(!expiredUnpaid(row) && activeIssue(row)) return true;
+  }
+  return Boolean(await OrderInquiry.exists({customer:userId,status:{$in:["open","in_progress"]}}) ||
     await Inquiry.exists({userId,status:{$nin:["Closed","resolved"]}}));
 }
 async function retire(user,runMode) {
@@ -237,8 +253,12 @@ async function retire(user,runMode) {
   await Inquiry.deleteMany({ userId, status: { $in: ["Closed", "resolved"] },
     "sampleImages.0": { $exists: false }, "replies.0": { $exists: false },
     "contactLogs.0": { $exists: false }, adminNotes: { $in: [null, ""] } });
+  // Both collections can retain support records. Log presence only, never their contents.
+  const retainedGeneralInquiries = Boolean(await Inquiry.exists({ userId }));
+  const retainedOrderInquiries = Boolean(await OrderInquiry.exists({ customer: userId }));
   const review = {
-    request: id, inquiriesOrFiles: Boolean(await Inquiry.exists({ userId })),
+    request: id, inquiriesOrFiles: retainedGeneralInquiries || retainedOrderInquiries,
+    retainedGeneralInquiries, retainedOrderInquiries,
     retainedQuotes: Boolean(await ShippingQuote.exists({ userId })),
     retainedOrders: Boolean(await Order.exists({ userId })),
   };

@@ -40,7 +40,7 @@
     "mongodb-memory-server-core": { "mongodb": "7.9.0" },
     "cashfree-pg": { "axios": "1.23.0" },
     "exceljs": { "unzipper": "0.12.5", "uuid": "11.1.1" },
-    "nodemon": { "minimatch": "11.0.10" }
+    "nodemon": { "minimatch": "11.0.25" }
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.4.0",

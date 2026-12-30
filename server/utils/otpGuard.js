@@ -194,11 +194,32 @@ export const countAttempt = async (key) => {
 };
 
 // Call after a WRONG code. Locks when the maximum is reached.
-export const failAttempt = async (key, attempts, message) => {
+// Only a live staff sign-in challenge can spend attempts or lock a later send.
+// Tie both the reservation and any lock to the same issuance, including on resend.
+export async function reserveSignInAttempt(key) {
+  await requireOtpKeyIndex();
+  const challenge = await assertNotLocked(key);
+  if (!challenge?.codeHash || !challenge.codeExpiry)
+    throw new OtpError(400, "Invalid or expired code.");
+  const match = {key, codeHash:challenge.codeHash, codeExpiry:challenge.codeExpiry, lockedUntil:null};
+  const now = new Date();
+  const result = await OtpGuard.findOneAndUpdate(
+    {...match, $expr:{$gt:["$codeExpiry",now]}, attempts:{$lt:OTP_POLICY.MAX_ATTEMPTS}},
+    {$inc:{attempts:1}, $set:{expireAt:ttlDate(GUARD_TTL_MS)}}, {returnDocument:"after"});
+  if (!result) {
+    // Limit verification of an exhausted or expired code without locking a fresh one.
+    if ((challenge.attempts || 0) >= OTP_POLICY.MAX_ATTEMPTS - 1)
+      throw new OtpError(429, "This code is no longer available. Request a new code.");
+    throw new OtpError(400, "Invalid or expired code.");
+  }
+  return {attempts:result.attempts, match};
+}
+
+export const failAttempt = async (key, attempts, message, challenge) => {
   if (attempts >= OTP_POLICY.MAX_ATTEMPTS) {
     const until = ttlDate(OTP_POLICY.LOCK_MS);
     await OtpGuard.updateOne(
-      { key },
+      challenge ? {...challenge, attempts:{$gte:OTP_POLICY.MAX_ATTEMPTS}, $expr:{$gt:["$codeExpiry",new Date()]}} : { key },
       {
         $set: {
           lockedUntil: until,

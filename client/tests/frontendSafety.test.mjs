@@ -2,7 +2,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { loginTarget, tokenStorage } from "../src/lib/tokenStorage.js";
+import { activeRole, loginTarget, tokenStorage } from "../src/lib/tokenStorage.js";
 import { canResizePublicImage, productPhotos } from "../src/lib/imageUrl.js";
 
 // Resolve the same extensionless import as Next in this Node-only test process.
@@ -154,4 +154,13 @@ test("M4 return paths are role- and parameter-specific",async()=>{
  for(const p of ["//invalid.com","/dashboard?next=https://invalid.com","/checkout?replace=..","/my-orders/"+id+"?payment=return%26x"])
    assert.equal(loginTarget(p,"customer"),"/");
  assert.equal(orderSignIn("/my-orders/"+id,"?payment=return"),"/login?mode=signin&redirect="+encodeURIComponent("/my-orders/"+id+"?payment=return"));
+});
+
+test("cached sessions allow customer and admin only and never route disabled staff", () => {
+  for (const role of ["admin", "customer"]) assert.equal(activeRole(role), true);
+  for (const role of ["staff", "unknown", null, undefined]) assert.equal(activeRole(role), false);
+  assert.equal(loginTarget("/operations-center", "staff"), null);
+  assert.equal(loginTarget("/cart", "staff"), null);
+  assert.equal(loginTarget("", "admin"), "/operations-center");
+  assert.equal(loginTarget("/cart", "customer"), "/cart");
 });

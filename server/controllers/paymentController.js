@@ -1220,6 +1220,7 @@ function matchesFailure(data, order) {
 }
 
 import { auditIdentity } from "../utils/authUtils.js";
+import { afterVerifiedRefund } from "../utils/refundIssue.js";
 export async function resolveRefund(req,res) {
   if (req.authUser?.role!=="admin" || !auditIdentity(req.authUser)) return deny(res);
   const refs=req.body?.references;
@@ -1235,12 +1236,13 @@ export async function resolveRefund(req,res) {
       "DUPLICATE PAYMENT received. Review the extra payments for refund." ||
       extras.some(id=>row.paymentIssue==="DUPLICATE PAYMENT received (payment id "+id+
         "). Refund the extra payment in Cashfree dashboard."));
+    const remaining=duplicateOnly?"":afterVerifiedRefund(row);
     const result=await Order.updateOne({_id:row._id,updatedAt:row.updatedAt,status:row.status,
       paymentStatus:"paid",refundRequired:true,totalAmount:row.totalAmount,cfOrderId:row.cfOrderId,
       cfPaymentId:row.cfPaymentId,duplicatePaymentIds:row.duplicatePaymentIds ?? {$exists:false},
       restoreJob:{$exists:false},paymentIssue:row.paymentIssue??null,
       "cancellation.state":row.cancellation?.state??null},
-      {$set:{refundRequired:false,...(duplicateOnly?{paymentIssue:""}:{})},
+      {$set:{refundRequired:false,...(remaining!==row.paymentIssue?{paymentIssue:remaining}:{})},
         $push:{refundHistory:{actor:auditIdentity(req.authUser),at:new Date(),verified,
           action:"refund.resolved",priorIssue:row.paymentIssue,extraPayments:extras,order:row.orderNumber}}},{writeConcern:{w:"majority",j:true}});
     if (result.modifiedCount!==1) throw Error();

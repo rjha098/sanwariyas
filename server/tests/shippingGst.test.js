@@ -32,7 +32,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await mongoose.disconnect();
-  await mem.stop();
+  await mem?.stop();
 });
 beforeEach(async () => {
   Object.assign(process.env, {

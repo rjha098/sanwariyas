@@ -235,4 +235,135 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     expect(enoughTime({...o,setReservedUntil:null})).toBe(false);
     expect(enoughTime({...o,review:{dueAt:near}})).toBe(false);
   });
+
+  it("final batch preserves a losing request key when the winning inquiry closes",async()=>{
+    const {default:I}=await import("../models/OrderInquiry.js");
+    const f=await fixture(),url="/orders/support/"+f.row._id;
+    const body={subject:"Package",category:"delivery",message:"Please check",requestId:randomUUID()};
+    const first=await call(url,owner,body);
+    expect(first.code).toBe(201);
+    const id=new mongoose.Types.ObjectId(first.data.item._id);
+    const tab={...body,requestId:randomUUID()};
+    const original=I.updateOne;
+    let changed=false;
+    I.updateOne=async function(query,...args){
+      if(query.fingerprint && !changed){
+        changed=true;
+        await I.collection.updateOne({_id:id},{$set:{status:"resolved"},$inc:{__v:1}});
+      }
+      return original.call(this,query,...args);
+    };
+    try{expect((await call(url,owner,tab)).code).toBe(409);}
+    finally {I.updateOne=original;}
+    expect(changed).toBe(true);
+    expect((await call(url,owner,tab)).code).toBe(409);
+    expect(await I.countDocuments({order:f.row._id})).toBe(1);
+    expect((await call(url,owner,{...body,requestId:randomUUID()})).code).toBe(201);
+  });
+  it("final batch rejects a replay while the losing key is still being linked",async()=>{
+    const {default:I}=await import("../models/OrderInquiry.js");
+    const who=await user("customer"),f=await fixture({userId:who._id}),url="/orders/support/"+f.row._id;
+    const body={subject:"Parcel",category:"other",message:"Delivery",requestId:randomUUID()};
+    const first=await call(url,who,body);
+    expect(first.code).toBe(201);
+    const id=new mongoose.Types.ObjectId(first.data.item._id);
+    const tab={...body,requestId:randomUUID()};
+    const original=I.updateOne;
+    let overlap;
+    I.updateOne=async function(query,...args){
+      if(query.fingerprint && overlap===undefined){
+        overlap=null;
+        await I.collection.updateOne({_id:id},{$set:{status:"closed"},$inc:{__v:1}});
+        overlap=await call(url,who,tab);
+      }
+      return original.call(this,query,...args);
+    };
+    try{expect((await call(url,who,tab)).code).toBe(409);}
+    finally {I.updateOne=original;}
+    expect(overlap?.code).toBe(409);
+    expect((await call(url,who,tab)).code).toBe(409);
+    expect(await I.countDocuments({order:f.row._id})).toBe(1);
+    expect((await I.collection.findOne({_id:id})).requestKeys).toHaveLength(2);
+  });
+  it("final batch protects a delayed retry when the inline alias list is full",async()=>{
+    const {default:I}=await import("../models/OrderInquiry.js");
+    const who=await user("customer"),f=await fixture({userId:who._id}),url="/orders/support/"+f.row._id;
+    const body={subject:"Parcel",category:"other",message:"Receipt",requestId:randomUUID()};
+    const saved=await call(url,who,body);
+    expect(saved.code).toBe(201);
+    const _id=new mongoose.Types.ObjectId(saved.data.item._id);
+    await I.collection.updateOne({_id},{$push:{requestKeys:{$each:Array.from({length:99},()=>String(oid()))}}});
+    const tab={...body,requestId:randomUUID()};
+    expect((await call(url,who,tab)).code).toBe(409);
+    await I.collection.updateOne({_id},{$set:{status:"closed"}});
+    expect((await call(url,who,tab)).code).toBe(409);
+    expect((await I.collection.findOne({_id})).requestKeys).toHaveLength(100);
+    expect(await I.countDocuments({order:f.row._id})).toBe(1);
+  });
+  it("final batch blocks an old status version and a repeated admin reply ID",async()=>{
+    const who=await user("customer"),f=await fixture({userId:who._id}),url="/orders/support/"+f.row._id;
+    const {data:{item}}=await call(url,who,{subject:"Order",message:"Help",category:"other",requestId:randomUUID()});
+    const patch=b=>call(url+"/"+item._id,admin,b,"PATCH");
+    const reply={kind:"reply",text:"Received",version:0,requestId:randomUUID()};
+    expect((await patch(reply)).code).toBe(200);
+    expect((await patch({...reply,version:1})).code).toBe(409);
+    const action={kind:"status",status:"closed",version:1,requestId:randomUUID()};
+    expect((await patch(action)).code).toBe(200);
+    expect((await patch({...action,requestId:randomUUID(),status:"in_progress"})).code).toBe(409);
+    const check=(await call(url,who)).data.items[0];
+    expect(check.status).toBe("closed");
+    expect(check.replies).toHaveLength(1);
+  });
+  for(const extra of [""," Zoho adjustment was already pushed - reverse it manually in Zoho."])
+    it("final batch removes only the completed refund instruction"+extra,async()=>{
+      const issue="Stock restored. REFUND REQUIRED: order was cancelled after payment - refund in Cashfree dashboard."+extra;
+      const f=await fixture({status:"cancelled",stockRestored:true,paymentIssue:issue,refundRequired:true});
+      // These cases must not spend the eight-per-minute budget of the earlier refund tests.
+      const reviewer=await user("admin");
+      const resolve=()=>call("/payments/refunds/"+f.row._id+"/resolve",reviewer,{references:["ref"]});
+      evidence(f.row.orderNumber,"p1",999);
+      expect((await resolve()).code).toBe(409);
+      expect((await f.read()).paymentIssue).toBe(issue);
+      evidence(f.row.orderNumber,"p1");
+      expect((await resolve()).code).toBe(200);
+      const row=await f.read();
+      expect(row.refundRequired).toBe(false);
+      expect(row.refundHistory[0].priorIssue).toBe(issue);
+      expect(row.paymentIssue).toBe(extra.trim());
+    });
+  it("final batch throttled requests do not count as password failures for a fresh pair",async()=>{
+    const identifier=randomUUID()+"@example.test";
+    const login=async ip=>(await fetch(base+"/login",{method:"POST",headers:{
+      "Content-Type":"application/json","X-Forwarded-For":ip},body:JSON.stringify({identifier})})).status;
+    for(let i=0;i<10;i++) expect(await login("192.0.2.11")).toBe(401);
+    expect(await login("192.0.2.12")).toBe(401);
+    for(let i=0;i<10;i++) expect(await login("192.0.2.13")).toBe(429);
+    const {loginKey}=await import("../middlewares/authLimits.js");
+    const key=await loginKey({body:{identifier}});
+    const limits=mongoose.connection.collection("ratelimits");
+    await limits.updateOne({_id:"login-paced:"+key},{$set:{expiresAt:new Date(0)}});
+    expect(await login("192.0.2.13")).toBe(401);
+    expect(await login("192.0.2.11")).toBe(429);
+    // The limiter releases rejected requests on the response finish event.
+    // Observe completion before closing the local MongoDB connection.
+    await vi.waitFor(async()=>{
+      expect((await limits.findOne({_id:"login-pair:"+key+":192.0.2.11"})).hits).toBe(10);
+      expect((await limits.findOne({_id:"login-pair:"+key+":192.0.2.13"})).hits).toBe(1);
+    });
+  });
+  it("final batch reads a legacy resolution without leaking history or changing the order",async()=>{
+    const issue="REFUND REQUIRED: order was cancelled after payment — refund in Cashfree dashboard.";
+    const f=await fixture({status:"cancelled",stockRestored:true,paymentIssue:issue,
+      refundRequired:false,duplicatePaymentIds:[]});
+    const history={order:f.row.orderNumber,actor:"admin",action:"refund.resolved",priorIssue:issue,
+      extraPayments:[],at:new Date(),verified:[{amount:1000,reference:"ref",status:"SUCCESS",currency:"INR"}]};
+    await Order.collection.updateOne({_id:f.row._id},{$set:{refundHistory:[history]}});
+    const result=await call(f.path,admin);
+    expect(result.code).toBe(200);
+    expect(result.data.order.paymentIssue).toBe("");
+    expect(result.data.order.refundHistory).toBeUndefined();
+    expect((await f.read()).paymentIssue).toBe(issue);
+    await Order.collection.updateOne({_id:f.row._id},{$set:{"refundHistory.0.verified.0.amount":999}});
+    expect((await call(f.path,admin)).data.order.paymentIssue).toBe(issue);
+  });
 });

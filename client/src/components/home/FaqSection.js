@@ -231,7 +231,7 @@ export default function FaqSection({ faqs, injectSchema = false }) {
                   text: faq.acceptedAnswer.text,
                 },
               })),
-            }),
+            }).replace(/</g, "\\u003c"),
           }}
         />
       )}

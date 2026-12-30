@@ -166,4 +166,20 @@ for(const repl of [false,true]) describe(repl?"replica set":"standalone",()=>{
     const next=await ensureTaxInvoiceNumber(b._id);
     expect(Number(next.split("/").pop())).toBe(Number(ticket.number.split("/").pop())+1);
   });
+
+  it("final batch flag off recovers a lost cancellation credit with competing retries",async()=>{
+    expect(process.env.STOCK_RECOVERY_TEST_ENABLED).not.toBe("1");
+    const p=await make(),o=await pieces(p);
+    await markOrderPaid(o._id,{cfPaymentId:"verified-local"});
+    expect((await Product.findById(p._id)).stock).toBe(40);
+    await interrupt(Product.collection,"findOneAndUpdate",u=>u.$inc?.stock===10,
+      ()=>updateOrderStatus(o._id,{status:"cancelled"}));
+    await Promise.all([retryOrderEffects(),retryOrderEffects()]);
+    await retryOrderEffects();
+    const row=await Order.collection.findOne({_id:o._id});
+    expect(row).toMatchObject({status:"cancelled",stockRestored:true,refundRequired:true});
+    expect(row.restoreJob).toBeUndefined();
+    expect((await Product.findById(p._id)).stock).toBe(50);
+    expect(await Movement.countDocuments({product:p._id,type:"order_cancel"})).toBe(1);
+  });
 });

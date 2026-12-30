@@ -98,7 +98,10 @@ const customerOrder = /^\/my-orders(?:\/[a-f0-9]{24}(?:\?(?:view=summary|payment
 const customerPage=/^\/(?:dashboard|my-inquiries|checkout\?replace=[a-f0-9]{24})$/;
 const resumeLink = /^\/order-view\/resume-[a-f0-9-]{36}$/;
 
+export const activeRole = role => role === "admin" || role === "customer";
+
 export function loginTarget(path, role) {
+  if (role === "staff" && !activeRole(role)) return null;
   if (typeof path !== "string" || path.length > 512 || /[\s\\%]/.test(path)) path = "";
   if (adminMail.test(path)) return role === "admin" ? path : null;
   if (resumeLink.test(path)) return role === "admin" || role === "customer" ? path : null;

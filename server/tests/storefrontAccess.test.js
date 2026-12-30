@@ -1,5 +1,7 @@
 // Local fixtures only. No service credentials or application startup.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as rolePolicy from "../config/staffAccess.js";
+import { onTestFinished, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import mongoose from "mongoose";
@@ -173,6 +175,9 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
     expect((await Presence.collection.indexes()).some(i => i.expireAfterSeconds === 0)).toBe(true);
   });
   it("allows only one admin confirmation after settlement and leaves stock and paid orders intact", async () => {
+    // Preserve the original staff-enabled scenario in this test only.
+    const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+    onTestFinished(() => future.mockRestore());
     const key = { _id: id() };
     await Order.collection.insertOne({ ...key, userId: buyer._id, orderNumber: "ORD-QA",
       status: "pending", paymentStatus: "pending", stockDeducted: false, stockRestored: false,

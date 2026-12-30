@@ -1,6 +1,7 @@
 // FILE: server/controllers/authController.js
 //usage --->>>>  controllers/authController.js & services/authService.js: Handles the heavy lifting of user identity. It processes customer signups, issues HTTP-only cookies, triggers Resend OTP emails for staff/admin 2FA, and seamlessly merges old "guest" inquiries into new accounts based on matching phone/email data.
 
+import { staffAccessEnabled } from "../config/staffAccess.js";
 import crypto from "crypto";
 import {
   validatePassword,
@@ -231,7 +232,7 @@ export const verifyOtp = async (req, res) => {
 
     const sessionId = crypto.randomUUID();
 
-    if (role === "admin" || role === "staff") {
+    if (role === "admin" || (role === "staff" && staffAccessEnabled())) {
       let emailForOtp = identifier.trim().toLowerCase();
       const adminUsername = (process.env.ADMIN_USERNAME || "admin")
         .trim()
@@ -548,7 +549,8 @@ export const session = async (req, res) => {
     }
 
     const payload = verifyRefreshToken(refreshToken);
-    if (typeof payload.sessionId !== "string" || !payload.sessionId ||
+    if ((payload.role === "staff" && !staffAccessEnabled()) ||
+        typeof payload.sessionId !== "string" || !payload.sessionId ||
         (!payload.id && (!payload.email || payload.email !== process.env.ADMIN_EMAIL?.trim().toLowerCase()))) {
       clearRefreshTokenCookie(res);
       return res.status(401).json({ success: false, message: "Invalid session." });
@@ -911,7 +913,7 @@ export const isAdminCurrentlyOnline = async () => {
 
   const twoMinsAgo = new Date(Date.now() - 120 * 1000);
   const activeStaff = await User.findOne({
-    role: { $in: ["admin", "staff"] },
+    role: staffAccessEnabled() ? { $in: ["admin", "staff"] } : "admin",
     isVisible: { $ne: false },
     lastActiveAt: { $gte: twoMinsAgo },
   })
@@ -984,6 +986,7 @@ export const setOffline = async (req, res) => {
 };
 
 export const createStaffAccount = async (req, res) => {
+  if (!staffAccessEnabled()) return res.status(403).json({success:false, message:"Staff access is disabled."});
   try {
     if (req.authUser.role !== "admin") {
       return res
@@ -1098,9 +1101,11 @@ export const updateStaffStatus = async (req, res) => {
 
     const { id } = req.params;
     const { isActive, department } = req.body || {};
+    if (isActive !== undefined && typeof isActive !== "boolean")
+      return res.status(400).json({ success: false, message: "Account status must be a boolean." });
 
     // Prevent an admin from locking themselves out.
-    if (isActive === false && String(id) === String(req.authUser.id)) {
+    if (isActive === false && String(id).toLowerCase() === String(req.authUser.id).toLowerCase()) {
       return res.status(400).json({
         success: false,
         message: "You cannot deactivate your own account.",
@@ -1123,6 +1128,8 @@ export const updateStaffStatus = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Staff not found." });
 
+    if (staff.role === "staff" && isActive === true && !staffAccessEnabled())
+      return res.status(403).json({success:false, message:"Staff access is disabled."});
     if (isActive !== undefined) staff.isActive = isActive;
     if (department) staff.department = department;
 
@@ -1165,7 +1172,7 @@ export const deleteStaffAccount = async (req, res) => {
 
     const { id } = req.params;
 
-    if (String(id) === String(req.authUser.id)) {
+    if (String(id).toLowerCase() === String(req.authUser.id).toLowerCase()) {
       return res.status(400).json({
         success: false,
         message: "You cannot delete your own account.",

@@ -1,5 +1,7 @@
 // Batch C. No application startup, provider traffic or real customer records.
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
+import * as rolePolicy from "../config/staffAccess.js";
+import { onTestFinished } from "vitest";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
@@ -220,6 +222,9 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     expect((await f.read()).cancellation).toBeUndefined();
   });
   it("one request holds confirmation, limits staff access and supports a reasoned rejection",async()=>{
+    // Preserve the original staff-enabled scenario in this test only.
+    const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+    onTestFinished(() => future.mockRestore());
     const f=await fixture();
     const results=await Promise.all([f.act(owner),f.act(owner)]);
     expect(results.map(r=>r.code).sort()).toEqual([200,409]);
@@ -298,6 +303,9 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     expect(await f.stock()).toBe(20);
   });
   it("after confirmation only admins can record a support case, and staff cannot dispatch it",async()=>{
+    // Preserve the original staff-enabled scenario in this test only.
+    const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+    onTestFinished(() => future.mockRestore());
     const f=await fixture({status:"processing"});
     expect((await f.act(owner)).code).toBe(409);
     expect((await f.act(owner,"support")).code).toBe(403);

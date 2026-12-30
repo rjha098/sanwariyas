@@ -34,7 +34,9 @@ export async function loginKey(req) {
 }
 const counted={
   skipSuccessfulRequests:true,
-  requestWasSuccessful: (_req,res) => res.statusCode < 400 || res.statusCode >= 500,
+  requestWasSuccessful: (_req,res) => res.statusCode < 400 || res.statusCode >= 500 ||
+    // A limiter refused the request before checking the password. Keep the network cap.
+    res.statusCode === 429,
 };
 // Count the pair first. A saturated source cannot consume the shared recovery lane.
 const pair=limit("login-pair",10,{...counted,

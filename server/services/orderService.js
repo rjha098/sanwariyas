@@ -2308,6 +2308,7 @@ export const getUserOrders = async (userId) => {
   return Order.find({ userId, "stockWork.kind":{$ne:"fresh"} }).select("-paymentSessionId -adminNotes +cancellation +review").sort({ createdAt: -1 }).lean();
 };
 
+import { activeIssue } from "../utils/refundIssue.js";
 export const getOrderById = async (id, viewer) => {
   if (!mongoose.isValidObjectId(id)) throw httpError("Order not found", 404);
   const filter = { _id: id };
@@ -2316,6 +2317,12 @@ export const getOrderById = async (id, viewer) => {
     filter.userId = viewer.id;
   }
   const order = await Order.findOne({...filter,"stockWork.kind":{$ne:"fresh"}}).select("+setReservation +cancellation +review").lean();
+  if (order?.status==="cancelled" && order.refundRequired===false && order.paymentIssue?.includes("REFUND REQUIRED:")) {
+    // Old resolutions kept the instruction in paymentIssue. Never expose private history.
+    const evidence=await Order.findOne({_id:order._id,updatedAt:order.updatedAt,refundRequired:false})
+      .select("refundHistory").lean();
+    order.paymentIssue=activeIssue({...order,refundHistory:evidence?.refundHistory});
+  }
   if (order?.review && viewer?.role==="staff") order.review=publicReview(order);
   if (order?.review && viewer?.role==="admin") {
     const {history}=order.review;

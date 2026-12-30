@@ -167,7 +167,7 @@ export default function CookieSettings({ path }) {
   }
   return <>
     {choice.analytics && <PublicAnalytics path={path} />}
-    <OptionalFonts href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,600;1,700&family=Jost:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap" />
+    <OptionalFonts href={"https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,600;1,700&family=Jost:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap"} />
     {visible && (
       <aside ref={banner} aria-label="Cookie settings" tabIndex={-1}
         className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-[99998] mx-auto flex max-h-[65dvh] max-w-[40rem] flex-col gap-3 overflow-auto rounded-2xl border border-[#d6c3a7] bg-[#fffcf6] p-3 text-[#432f23] shadow-xl sm:flex-row sm:items-center sm:px-4">

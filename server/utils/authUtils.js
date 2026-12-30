@@ -214,9 +214,12 @@ export const verifyRefreshToken = (token) => {
 };
 
 // ── Route protection middlewares ─────────────────────────────
+import { staffAccessEnabled } from "../config/staffAccess.js";
 export async function verifyLiveAccess(token) {
   const payload = verifyAccessToken(token);
   const { id, email, role, sessionId } = payload;
+  if (role === "staff" && !staffAccessEnabled())
+    throw Object.assign(new Error("Access denied."), { statusCode: 403 });
   const revoked = () => Object.assign(new Error("Session revoked."), { statusCode: 401 });
   if (typeof sessionId !== "string" || !sessionId) throw revoked();
   if (!id) {
@@ -256,6 +259,7 @@ export const requireRole = (allowedRoles) => async (req, res, next) => {
     req.authUser = payload;
     next();
   } catch (error) {
+    if (error.statusCode === 403) return res.status(403).json({ success: false, message: "Access denied." });
     if (error.statusCode !== 401 && !(error instanceof jwt.JsonWebTokenError))
       return res.status(503).json({ success: false, message: "Session check unavailable." });
     return res.status(401).json({ success: false,

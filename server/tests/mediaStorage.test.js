@@ -1,4 +1,6 @@
 import { beforeAll,afterAll,expect,it,vi } from "vitest";
+import * as rolePolicy from "../config/staffAccess.js";
+import { onTestFinished } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import fs from "node:fs";
@@ -121,6 +123,9 @@ it("writes originals to private R2 only, returns API paths and skips duplicate u
   }
 });
 it("blocks guest, staff, another account and invalid indexes before storage reads",async()=>{
+  // Preserve the original staff-enabled scenario in this test only.
+  const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+  onTestFinished(() => future.mockRestore());
   expect((await call(endpoint)).status).toBe(401);
   for(const actor of [staff,other])expect((await call(endpoint,actor)).status).toBe(404);
   expect((await call(endpoint+"2",owner)).status).toBe(404);

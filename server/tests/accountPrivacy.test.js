@@ -1,5 +1,7 @@
 // Synthetic fixtures only. No application boot, live Google, SMTP or vendor calls.
 import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
+import * as rolePolicy from "../config/staffAccess.js";
+import { onTestFinished } from "vitest";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import cookieParser from "cookie-parser";
@@ -11,6 +13,7 @@ import Audit from "../models/AuditLog.js";
 import Otp from "../models/OtpGuard.js";
 import Push from "../models/PushSubscription.js";
 import Wishlist from "../models/Wishlist.js";
+import OrderInquiry from "../models/OrderInquiry.js";
 import Inquiry from "../models/Inquiry.js";
 import Order from "../models/Order.js";
 import Link from "../models/OrderAccessToken.js";
@@ -375,6 +378,71 @@ for (const replica of [false, true]) describe(replica ? "replica" : "standalone"
     expect(await Inquiry.exists({ email: u.email, userId: null })).toBeTruthy();
     expect((await Audit.findOne({ entityId: u.id, action: "account.retention.review" })).meta.inquiriesOrFiles).toBe(true);
   });
+  for (const [label, general, support] of [
+    ["neither", false, false], ["ordinary only", true, false],
+    ["closed support only", false, true], ["both", true, true],
+  ]) it("retention audit covers " + label + " without exposing messages", async () => {
+    const u = await seed(), userId = u._id;
+    const order = { _id: id(), userId, status: "delivered", orderNumber: randomUUID(),
+      invoiceNumber: randomUUID(), paymentStatus: "paid", totalAmount: 500 };
+    await Order.collection.insertOne(order);
+    const thread = await OrderInquiry.create({
+      customer: support ? userId : id(), order: order._id, orderNumber: order.orderNumber,
+      category: "other", status: "closed", subject: "Private subject", message: "Private support message",
+      fingerprint: randomUUID(), requestKeys: [randomUUID()],
+    });
+    if (general) await Inquiry.collection.insertOne({ userId, status: "Closed", sampleImages: ["private.png"] });
+    await close(u);
+    await age(u);
+    try {
+      process.env.ACCOUNT_ANONYMIZATION_MODE = "apply";
+      process.env.ACCOUNT_ANONYMIZATION_DB = User.db.name;
+      await sweepAccounts();
+      const rows = await Audit.find({ entityId: u.id, action: "account.retention.review" }).lean();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].meta).toEqual({
+        request: expect.any(String), retainedOrders: true, retainedQuotes: false,
+        inquiriesOrFiles: general || support, retainedGeneralInquiries: general, retainedOrderInquiries: support,
+      });
+      expect(await OrderInquiry.findById(thread._id).lean()).toMatchObject({
+        status: "closed", customer: thread.customer, message: "Private support message",
+      });
+      expect(await Inquiry.countDocuments({ userId })).toBe(general ? 1 : 0);
+      expect(await User.findById(userId).lean()).toMatchObject({ name: "Deleted User" });
+    } finally {
+      delete process.env.ACCOUNT_ANONYMIZATION_MODE;
+      delete process.env.ACCOUNT_ANONYMIZATION_DB;
+    }
+  });
+
+  it("open and in-progress support hold retirement until resolution", async () => {
+    const u = await seed();
+    const thread = await OrderInquiry.create({
+      customer: u._id, order: id(), orderNumber: randomUUID(), category: "other",
+      status: "open", subject: "Test", message: "Synthetic question",
+      fingerprint: randomUUID(), requestKeys: [randomUUID()],
+    });
+    await close(u);
+    await age(u);
+    const review = { entityId: u.id, action: "account.retention.review" };
+    try {
+      process.env.ACCOUNT_ANONYMIZATION_MODE = "apply";
+      process.env.ACCOUNT_ANONYMIZATION_DB = User.db.name;
+      for (const status of ["open", "in_progress"]) {
+        await OrderInquiry.updateOne({ _id: thread._id }, { $set: { status } });
+        await sweepAccounts();
+        expect((await User.findById(u._id)).email).toBe(u.email);
+        expect(await Audit.exists(review)).toBeNull();
+      }
+      await OrderInquiry.updateOne({ _id: thread._id }, { $set: { status: "resolved" } });
+      await sweepAccounts();
+      expect((await Audit.findOne(review)).meta).toMatchObject({ inquiriesOrFiles: true, retainedOrderInquiries: true });
+    } finally {
+      delete process.env.ACCOUNT_ANONYMIZATION_MODE;
+      delete process.env.ACCOUNT_ANONYMIZATION_DB;
+    }
+  });
+
   it("retries a crashed claim automatically, never starting a duplicate while leased", async () => {
     const u = await seed();
     await close(u);
@@ -410,5 +478,82 @@ for (const replica of [false, true]) describe(replica ? "replica" : "standalone"
       await sweepAccounts();
       expect((await User.findById(u._id)).name).toBe("Deleted User");
     } finally {delete process.env.ACCOUNT_ANONYMIZATION_MODE;delete process.env.ACCOUNT_ANONYMIZATION_DB;}
+  });
+
+  for(const scenario of ["unpaid","review","refunded"]) it("final batch retirement after "+scenario+" with no open work",async()=>{
+    const u=await seed();
+    await close(u);
+    await age(u);
+    const orderNumber=randomUUID(),userId=u._id;
+    const paid=scenario==="refunded";
+    const paymentIssue=paid?"REFUND REQUIRED: order was cancelled after payment — refund in Cashfree dashboard.":
+      scenario==="unpaid"?"Auto-cancelled: unpaid after 48h.":"Auto-cancelled: review or payment deadline passed.";
+    const row={_id:id(),userId,orderNumber,status:"cancelled",invoiceNumber:randomUUID(),paymentIssue,
+      totalAmount:1000,paymentStatus:paid?"paid":"failed",refundRequired:false,
+      stockDeducted:paid,stockRestored:paid,setStockReserved:false,duplicatePaymentIds:[],
+      ...(paid?{cfPaymentId:"p1",refundHistory:[{verified:[{status:"SUCCESS",reference:"verified",currency:"INR",amount:1000}],
+        action:"refund.resolved",order:orderNumber,at:new Date(),actor:"admin",extraPayments:[],priorIssue:paymentIssue}]}:{})};
+    await Order.collection.insertOne(row);
+    try {
+      process.env.ACCOUNT_ANONYMIZATION_MODE="apply";
+      process.env.ACCOUNT_ANONYMIZATION_DB=User.db.name;
+      for(const changes of [{refundRequired:true},{setStockReserved:true},{paymentIssue:paymentIssue+" Review pending."},
+          paid?{"refundHistory.0.verified.0.amount":999}:{cfPaymentId:"unexpected"}]){
+        await Order.collection.updateOne({_id:row._id},{$set:changes});
+        await sweepAccounts();
+        expect((await User.findById(userId)).name).not.toBe("Deleted User");
+        await Order.collection.replaceOne({_id:row._id},row);
+      }
+      await sweepAccounts();
+      expect((await User.findById(userId)).name).toBe("Deleted User");
+      expect(await Order.collection.findOne({_id:row._id})).toEqual(row);
+    } finally {delete process.env.ACCOUNT_ANONYMIZATION_DB;delete process.env.ACCOUNT_ANONYMIZATION_MODE;}
+  });
+
+  it("session check rejects both token paths after logout",async()=>{
+    const who=await seed();
+    expect((await call("/order-check",who,{})).status).toBe(200);
+    expect((await call("/logout",who,{})).status).toBe(200);
+    expect((await call("/order-check",{token:who.token},{})).status).toBe(401);
+    expect((await call("/session",{cookie:who.cookie})).status).toBe(401);
+  });
+  it("session check does not charge missing or consumed challenges against a new code",async()=>{
+    // Preserve the original staff-enabled scenario in this test only.
+    const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+    onTestFinished(() => future.mockRestore());
+    const {initiateAdminLogin,verifyAdminOtp}=await import("../services/authService.js");
+    const {email}=await seed("staff"),key=guardKey("admin-login",email);
+    await expect(verifyAdminOtp(email,"000000")).rejects.toMatchObject({statusCode:400});
+    expect((await Otp.findOne({key}))?.attempts??0).toBe(0);
+    await initiateAdminLogin(email);
+    const code=mail.get(email);
+    await verifyAdminOtp(email,code);
+    await expect(verifyAdminOtp(email,code)).rejects.toMatchObject({statusCode:400});
+    expect((await Otp.findOne({key})).attempts).toBe(0);
+  });
+  it("session check keeps an expired challenge from locking the next send",async()=>{
+    // Preserve the original staff-enabled scenario in this test only.
+    const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+    onTestFinished(() => future.mockRestore());
+    const {initiateAdminLogin,verifyAdminOtp}=await import("../services/authService.js");
+    const {email}=await seed("staff"),key=guardKey("admin-login",email);
+    await initiateAdminLogin(email);
+    await Otp.updateOne({key},{$set:{attempts:4,codeExpiry:new Date(0),lastSentAt:new Date(0)}});
+    await expect(verifyAdminOtp(email,mail.get(email))).rejects.toMatchObject({statusCode:429});
+    await expect(initiateAdminLogin(email)).resolves.toBeTruthy();
+    await expect(verifyAdminOtp(email,mail.get(email))).resolves.toMatchObject({role:"staff"});
+  });
+  it("session check enforces the failed-attempt limit for an active code",async()=>{
+    // Preserve the original staff-enabled scenario in this test only.
+    const future = vi.spyOn(rolePolicy, "staffAccessEnabled").mockReturnValue(true);
+    onTestFinished(() => future.mockRestore());
+    const {initiateAdminLogin,verifyAdminOtp}=await import("../services/authService.js");
+    const {email}=await seed("staff"),key=guardKey("admin-login",email);
+    await initiateAdminLogin(email);
+    await Otp.updateOne({key},{$set:{attempts:4}});
+    const code=mail.get(email);
+    await expect(verifyAdminOtp(email,code==="000000"?"000001":"000000")).rejects.toMatchObject({statusCode:429});
+    await expect(verifyAdminOtp(email,code)).rejects.toMatchObject({statusCode:429});
+    await expect(initiateAdminLogin(email)).rejects.toMatchObject({statusCode:429});
   });
 });

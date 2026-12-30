@@ -4,6 +4,8 @@ import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {orderHelp,saveOrderHelp} from "@/lib/api";
 
+import {draftChanged,prepareInquiry} from "@/lib/inquiryDraft.mjs";
+
 const statuses=["open","in_progress","resolved","closed"];
 const categories=["delivery","payment","product","cancellation","return","other"];
 const button="rounded-lg border border-current px-4 py-2 text-sm font-semibold disabled:opacity-50";
@@ -17,29 +19,39 @@ function MessageForm({token,order,item,refresh}) {
   const [kind,setKind]=useState(item?.status==="closed"?"note":"reply");
   const lock=useRef(false);
   const request=useRef(null);
+  const [base,setBase]=useState(null);
+  const stale=draftChanged(base,item?.version);
+  const reset=form=>{
+    form.reset();
+    request.current=null;
+    setBase(null);
+    setError("");
+  };
   async function submit(event) {
     event.preventDefault();
     if(lock.current) return;
     const form=event.currentTarget;
     const fields=Object.fromEntries(new FormData(form));
-    const body=item?{...fields,kind,version:item.version}:fields;
-    const key=JSON.stringify(body);
-    if(request.current?.key!==key) request.current={key,id:crypto.randomUUID()};
+    const next=prepareInquiry(request.current,order,item,kind,fields,base);
+    if(!next) return;
+    request.current=next;
+    if(item) setBase(next.body.version);
     lock.current=true;
     setBusy(true);
     setError("");
     try {
-      await saveOrderHelp(token,order,item?._id,{...body,requestId:request.current.id});
-      request.current=null;
-      form.reset();
+      await saveOrderHelp(token,order,item?._id,next.body);
+      reset(form);
       refresh(true);
     } catch(err) {
       setError(failure(err));
       if(err.response?.status===409) refresh(false);
     } finally {lock.current=false;setBusy(false);}
   }
-  return <form onSubmit={submit}>
-    <fieldset disabled={busy} className="grid min-w-0 gap-3 pt-3">
+  return <form onSubmit={submit} onChangeCapture={()=>{
+    if(item && base===null) setBase(item.version);
+  }}>
+    <fieldset disabled={busy||stale} className="grid min-w-0 gap-3 pt-3">
       {item?<label>Admin action
         <select className={input} value={kind} onChange={e=>setKind(e.target.value)}>
           <option value="reply" disabled={item.status==="closed"}>Reply to customer</option>
@@ -49,7 +61,7 @@ function MessageForm({token,order,item,refresh}) {
         <label>Issue category<select className={input} name="category">{categories.map(x=><option key={x}>{x}</option>)}</select></label>
         <label>Subject<input required name="subject" maxLength={120} className={input}/></label>
       </>}
-      {item && kind==="status"?<label>New status<select defaultValue={item.status} className={input} name="status">
+      {item && kind==="status"?<label>New status<select key={base??item.version} defaultValue={item.status} className={input} name="status">
         {statuses.map(s=><option value={s} key={s}>{label(s)}</option>)}</select></label>:
         <label key={kind}>{!item?"Message":kind==="note"?"Private note · only administrators can see this":"Customer-visible reply"}
           <textarea name={item?"text":"message"} required rows={3} maxLength={2000} className={input}/>
@@ -58,7 +70,13 @@ function MessageForm({token,order,item,refresh}) {
         {busy?"Saving…":!item?"Send inquiry":kind==="note"?"Save private note":kind==="reply"?"Send reply":"Save status"}
       </button>
     </fieldset>
-    {error && <p role="alert">{error}</p>}
+    {stale?<div role="alert" className="mt-2">
+      This inquiry changed. Check the latest messages and status before starting another action.
+      <button type="button" disabled={busy} className="block underline" onClick={e=>{
+        reset(e.currentTarget.form);
+        setKind(item.status==="closed"?"note":"reply");
+      }}>Discard draft and review</button>
+    </div>:error && <p role="alert">{error}</p>}
   </form>;
 }
 
