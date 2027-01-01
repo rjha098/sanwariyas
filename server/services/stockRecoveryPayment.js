@@ -332,7 +332,10 @@ export async function claimVerifiedPayment(
         $and: guards,
       },
     },
-    { $set: paid, ...(queue.length || extraIds.length ? { $addToSet: {
+    // A worker can exit after provider acceptance, before its finally block.
+    // Retire only the handoff fields in the same verified paid transition.
+    { $set: paid, $unset: { "review.sessionKey": 1, "review.sessionUntil": 1 },
+      ...(queue.length || extraIds.length ? { $addToSet: {
       ...(queue.length ? { pendingAdminNotices: { $each: queue } } : {}),
       ...(extraIds.length ? { duplicatePaymentIds: { $each: extraIds } } : {}),
     } } : {}) },

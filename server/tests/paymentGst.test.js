@@ -689,3 +689,149 @@ it("rechecks stock before renewing an expired piece hold after a short wait",asy
     expect(cf.created).toHaveLength(1);
   } finally {await done;}
 });
+
+describe("Review lease and settlement recovery", () => {
+  it("claims an idle review lock in one durable write", async () => {
+    const { acquireLease, collections } = await import("../services/combinedImportStore.js");
+    const { locks } = collections(mongoose.connection.db);
+    const start = vi.spyOn(locks, "insertOne");
+    const update = vi.spyOn(locks, "updateOne");
+    let lease;
+    try {
+      lease = await acquireLease({ locks }, "review-pieces");
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(start.mock.calls[0][1].writeConcern).toEqual({ w: "majority", j: true });
+      expect(update).not.toHaveBeenCalled();
+      expect(await lease.guard()).toBeInstanceOf(Date);
+    } finally {
+      await lease?.release();
+      start.mockRestore();
+      update.mockRestore();
+    }
+  });
+
+  it("never takes a live import and only reclaims an expired lease", async () => {
+    const { acquireLease, collections } = await import("../services/combinedImportStore.js");
+    const store = collections(mongoose.connection.db);
+    const old = await acquireLease(store, "inventory-import");
+    let next;
+    try {
+      await expect(acquireLease(store, "review-pieces")).rejects.toThrow(/running/);
+      expect(await old.guard()).toBeInstanceOf(Date);
+      await store.locks.updateOne({ owner: old.owner }, { $set: { until: new Date(0) } });
+      next = await acquireLease(store, "review-pieces");
+      await old.release();
+      expect(next.owner).not.toBe(old.owner);
+      expect(await next.guard()).toBeInstanceOf(Date);
+    } finally {
+      await old.release();
+      await next?.release();
+    }
+  });
+
+  it("never retries an uncertain first lock write as a takeover", async () => {
+    const { acquireLease } = await import("../services/combinedImportStore.js");
+    const locks = {
+      insertOne: vi.fn().mockRejectedValue(Error("unknown write outcome")),
+      updateOne: vi.fn(),
+    };
+    await expect(acquireLease({ locks }, "review-pieces")).rejects.toThrow(/unknown write outcome/);
+    expect(locks.insertOne).toHaveBeenCalledTimes(1);
+    expect(locks.updateOne).not.toHaveBeenCalled();
+  });
+
+  for (const age of ["active", "expired"]) {
+    it("clears the " + age + " handoff only on a verified paid write after worker loss", async () => {
+      const { createHmac } = await import("node:crypto");
+      const { handleWebhook } = await import("../controllers/paymentController.js");
+      const { o, userId } = await gstOrder();
+      expect((await call(o, userId)).code).toBe(200);
+      const key = crypto.randomUUID();
+      await Order.collection.updateOne({ _id: o._id }, { $set: {
+        "review.sessionKey": key, "review.sessionUntil": new Date(age === "active" ? Date.now() + 120000 : 0),
+        paymentSessionId: "",
+      } });
+      const read = () => Order.collection.findOne({ _id: o._id });
+      const timestamp = String(Date.now());
+      const rawBody = JSON.stringify({ type: "PAYMENT_SUCCESS_WEBHOOK", data: {
+        order: cf.created[0],
+        payment: { order_id: o.orderNumber, payment_status: "SUCCESS", payment_amount: o.totalAmount,
+          payment_currency: "INR", cf_payment_id: "settled" + o.orderNumber },
+      } });
+      const signature = createHmac("sha256", process.env.CASHFREE_SECRET_KEY)
+        .update(timestamp + rawBody).digest("base64");
+      const send = sig => call(o, userId, handleWebhook, { rawBody, headers: {
+        "x-webhook-timestamp": timestamp, "x-webhook-signature": sig,
+      } });
+      expect((await send("invalid")).code).toBe(400);
+      expect((await read()).review.sessionKey).toBe(key);
+      expect((await send(signature)).code).toBe(200);
+      const paid = await read();
+      expect(paid.paymentStatus).toBe("paid");
+      expect(paid.review).not.toHaveProperty("sessionKey");
+      expect(paid.review).not.toHaveProperty("sessionUntil");
+      expect(paid.stockDeducted).toBe(true);
+      expect(paid.taxInvoiceNumber).toBeTruthy();
+      expect((await send(signature)).code).toBe(200);
+      expect((await read()).taxInvoiceNumber).toBe(paid.taxInvoiceNumber);
+      expect((await read()).paymentAttempt).toBe(1);
+      expect((await Product.findById(o.items[0].product)).stock).toBe(490);
+      expect(cf.created).toHaveLength(1);
+    });
+  }
+});
+
+describe("Review write acknowledgement", () => {
+  async function delayed(ms, task, afterInsert = async () => {}) {
+    const locks = mongoose.connection.db.collection("combinedImportLocks");
+    const prototype = Object.getPrototypeOf(locks);
+    const insert = prototype.insertOne;
+    let calls = 0;
+    const hook = vi.spyOn(prototype, "insertOne").mockImplementation(async function (doc, ...args) {
+      const result = await insert.call(this, doc, ...args);
+      if (this.collectionName === "combinedImportLocks" && doc.jobId === "review-pieces") {
+        calls++;
+        await afterInsert();
+        await new Promise(resolve => setTimeout(resolve, ms));
+      }
+      return result;
+    });
+    try {
+      return await task();
+    } finally {
+      hook.mockRestore();
+      expect(calls).toBe(1);
+      expect(await locks.countDocuments()).toBe(0);
+    }
+  }
+  it("accepts a slow uncontested approval after validating its own lease", async () => {
+    const { o } = await gstOrder();
+    const edit = await delayed(2250, () => decideAmount(o._id,
+      { id: String(new mongoose.Types.ObjectId()), role: "admin" },
+      { revision: 1, action: "confirm", charge: 0, actualKg: 2, note: "Confirmed", totalAmount: o.totalAmount }));
+    expect(edit.revision).toBe(2);
+    expect(cf.created).toHaveLength(0);
+  });
+  it("starts one payment after a slow uncontested acknowledgement", async () => {
+    const { o, userId } = await gstOrder();
+    const reply = await delayed(2250, () => call(o, userId));
+    expect(reply.code).toBe(200);
+    expect(cf.created).toHaveLength(1);
+    expect((await Order.collection.findOne({ _id: o._id })).paymentAttempt).toBe(1);
+  });
+  it("rejects a price change during that write without contacting the gateway", async () => {
+    const { o, userId } = await gstOrder();
+    const reply = await delayed(2250, () => call(o, userId),
+      () => Product.updateOne({ _id: o.items[0].product }, { $inc: { price: 1 } }));
+    expect(reply.code).toBe(409);
+    expect(cf.created).toHaveLength(0);
+    expect((await Order.collection.findOne({ _id: o._id })).paymentAttempt).toBe(0);
+  });
+  it("refuses a successful write acknowledged beyond the overall queue budget", async () => {
+    const { o, userId } = await gstOrder();
+    const reply = await delayed(10200, () => call(o, userId));
+    expect(reply.code).toBe(409);
+    expect(cf.created).toHaveLength(0);
+    expect((await Order.collection.findOne({ _id: o._id })).paymentAttempt).toBe(0);
+  });
+});

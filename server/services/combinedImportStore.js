@@ -66,26 +66,28 @@ export async function acquireLease(store, jobId) {
   const renewal = [
     { $set: { owner, jobId, until: { $add: ["$$NOW", leaseMs] } } },
   ];
+  const insert = () => locks.insertOne(
+    { _id: lockId, owner, jobId, until: new Date(Date.now() + leaseMs) },
+    durable,
+  );
+  const replaceExpired = () => locks.updateOne(
+    { _id: lockId, $expr: { $lte: ["$until", "$$NOW"] } },
+    renewal,
+    { ...durable, upsert: false },
+  );
   try {
-    await locks
-      .updateOne(
-        { _id: lockId, $expr: { $lte: ["$until", "$$NOW"] } },
-        renewal,
-        { ...durable, upsert: false },
-      )
-      .then(async (result) => {
-        if (!result.matchedCount) {
-          await locks.insertOne(
-            {
-              _id: lockId,
-              owner,
-              jobId,
-              until: new Date(Date.now() + leaseMs),
-            },
-            durable,
-          );
-        }
-      });
+    if (jobId === "review-pieces") {
+      // An idle review can claim the unique lock in one majority write.
+      // Only an actual duplicate allows an atomic, server-timed expiry check.
+      try {
+        await insert();
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        if (!(await replaceExpired()).matchedCount) throw new ImportError(busy);
+      }
+    } else if (!(await replaceExpired()).matchedCount) {
+      await insert();
+    }
   } catch (error) {
     if (error.code === 11000) throw new ImportError(busy);
     throw error;

@@ -974,26 +974,33 @@ async function reservePieceReview() {
     if (resume) { queue.delete(resume); resume(); }
     else pieceTurns.delete(db);
   };
-  const deadline = Math.min(started + maxQueueMs, performance.now() + 2000);
-  const available = () => db === Order.db.db && Order.db.readyState === 1 && performance.now() < deadline;
+  const queueDeadline = started + maxQueueMs;
+  const contentionDeadline = Math.min(queueDeadline, performance.now() + 2000);
+  const available = (until) => db === Order.db.db && Order.db.readyState === 1 && performance.now() < until;
   try {
     const { reserveImport } = await import("./importGuard.js");
-    let waited = Boolean(waiting);
-    while (available()) {
+    let contended = false;
+    while (available(contentionDeadline)) {
       let lease;
       try { lease = await reserveImport("review-pieces"); }
       catch (err) {
-        if (err.statusCode !== 409 || !available()) throw err;
+        if (err.statusCode !== 409 || !available(contentionDeadline)) throw err;
         const lock = await db.collection("combinedImportLocks").findOne(
           { _id: "catalogue-import" },
           { projection: { jobId: 1 }, readPreference: "primary", maxTimeMS: 250 },
         );
         if (lock && lock.jobId !== "review-pieces") throw err;
-        waited = true;
+        contended = true;
         await new Promise(resolve => setTimeout(resolve, 30 + Math.floor(Math.random() * 30)));
         continue;
       }
-      if (!available()) { await lease.release(); throw busy(); }
+      // A slow first majority acknowledgement is not a competing owner.
+      // Revalidate the order after that delay. Never extend a contention wait.
+      if (!available(contended ? contentionDeadline : queueDeadline)) {
+        await lease.release();
+        throw busy();
+      }
+      const waited = Boolean(waiting) || contended || performance.now() >= contentionDeadline;
       return { waited, guard: lease.guard, async release() {
         try { await lease.release(); } finally { next(); }
       }};
