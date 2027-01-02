@@ -954,6 +954,8 @@ describe("order controller: Indian and international checkout", () => {
   });
 
   it("international order is refused while international payments are not switched on", async () => {
+    const { updateSettings } = await import("../services/shippingService.js");
+    await updateSettings({ internationalEnabled: true }, "test");
     const p = await makeProduct();
     const u = await makeUser("us", US_ADDR);
     const r = await place(u, p);
@@ -978,6 +980,10 @@ describe("order controller: Indian and international checkout", () => {
     process.env.CASHFREE_INTL_CARDS_APPROVED = "true";
     const p = await makeProduct();
     const u = await makeUser("us", US_ADDR);
+    const { updateSettings } = await import("../services/shippingService.js");
+    await updateSettings({ internationalEnabled: false }, "test");
+    expect((await place(u, p, {}, true)).code).toBe(400);
+    await updateSettings({ internationalEnabled: true }, "test");
     const quote = await place(u, p, {}, true);
     expect(quote.body.quote.treatment).toBe("export_lut");
     expect(quote.body.quote.totalAmount).toBeNull();

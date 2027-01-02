@@ -37,9 +37,7 @@ function SettingsTab({ token, notify }) {
     try {
       const res = await saveShippingSettings(token, {
         enabled: form.enabled,
-        defaultPieceWeightGrams: Number(form.defaultPieceWeightGrams),
-        slabKg: Number(form.slabKg),
-        quoteValidityDays: Number(form.quoteValidityDays),
+        internationalEnabled: form.internationalEnabled,
       });
       setForm(res.settings);
       notify("Shipping settings saved.", false);
@@ -51,49 +49,16 @@ function SettingsTab({ token, notify }) {
   };
   return (
     <div className="sa-form">
-      <p className="ci-msg is-warn">
-        Check and activate each destination before use. This switch controls
-        domestic shipping only. International orders always require a new
-        quote using a live per-kg rate.
-      </p>
-      <label className="ci-check">
-        <input
-          type="checkbox"
-          checked={form.enabled}
-          onChange={(e) => set({ enabled: e.target.checked })}
-        />
-        <span>
-          <strong>Charge shipping in India</strong> — destinations without a
-          live rate will show “Contact for Shipping Quote” and cannot be paid
-          until the quote is approved.
-        </span>
-      </label>
-      <div className="sa-grid">
-        <label>
-          Default weight of one piece (grams)
-          <input
-            value={form.defaultPieceWeightGrams}
-            inputMode="decimal"
-            onChange={(e) => set({ defaultPieceWeightGrams: e.target.value })}
-          />
-        </label>
-        <label>
-          Default display increment (kg). Set charge increments per destination.
-          <input
-            value={form.slabKg}
-            inputMode="decimal"
-            onChange={(e) => set({ slabKg: e.target.value })}
-          />
-        </label>
-        <label>
-          Quote validity (days)
-          <input
-            value={form.quoteValidityDays}
-            inputMode="numeric"
-            onChange={(e) => set({ quoteValidityDays: e.target.value })}
-          />
-        </label>
-      </div>
+      {[["enabled", "India Shipping"], ["internationalEnabled", "International Shipping"]].map(
+        ([key, title]) => (
+          <label className="ci-check" key={key}>
+            <input type="checkbox" disabled={busy} checked={!!form[key]}
+              onChange={(e) => set({ [key]: e.target.checked })} />
+            <span><strong>{title}</strong> · {form[key] ? "ON" : "OFF"}</span>
+          </label>
+        ),
+      )}
+      <p className="ci-note">International checkout needs separate approval. Confirm every order before payment.</p>
       <button
         type="button"
         className="ci-btn ci-btn--primary"
@@ -111,9 +76,8 @@ function RateRow({ token, rate, notify, onSaved }) {
   const original = {
     byWeight: !intl && rate.mode === "rate" && rate.perPieceCharge === 0 && rate.incrementKg > 0 && rate.currency === "INR",
     currency: rate.currency || "",
-    perKgCharge: rate.incrementKg ? String(rate.perKgCharge) : "",
-    incrementKg: String(rate.incrementKg ?? ""),
-    volumetricDivisor: String(rate.volumetricDivisor ?? ""),
+    perKgCharge: !rate.isDemo && rate.incrementKg ? String(rate.perKgCharge ?? "") : "",
+    incrementKg: rate.isDemo ? "" : String(rate.incrementKg ?? ""),
   };
   const [v, setV] = useState({
     ...original,
@@ -122,7 +86,7 @@ function RateRow({ token, rate, notify, onSaved }) {
 
     perPieceCharge: String(rate.perPieceCharge ?? ""),
 
-    estimatedDays: rate.estimatedDays || "",
+    estimatedDays: rate.isDemo ? "" : rate.estimatedDays || "",
   });
   const [busy, setBusy] = useState(false);
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
@@ -131,7 +95,7 @@ function RateRow({ token, rate, notify, onSaved }) {
     v.mode !== rate.mode ||
     v.active !== rate.active ||
     v.perPieceCharge !== String(rate.perPieceCharge ?? "") ||
-    v.estimatedDays !== (rate.estimatedDays || "");
+    v.estimatedDays !== (rate.isDemo ? "" : rate.estimatedDays || "");
   const save = async () => {
     setBusy(true);
     try {
@@ -142,7 +106,6 @@ function RateRow({ token, rate, notify, onSaved }) {
           currency: v.currency,
           perKgCharge: v.perKgCharge,
           incrementKg: v.incrementKg,
-          volumetricDivisor: v.volumetricDivisor,
         } : v.byWeight && v.mode === "rate" ? {
           byWeight:true, perKgCharge:v.perKgCharge, incrementKg:v.incrementKg
         } : { perPieceCharge: Number(v.perPieceCharge) }),
@@ -161,7 +124,7 @@ function RateRow({ token, rate, notify, onSaved }) {
       <td data-label="Destination">
         <strong>{rate.name}</strong>
         {rate.isDemo && (
-          <span className="ci-badge ci-badge--low sa-demo">Demo values</span>
+          <span className="ci-badge ci-badge--low sa-demo">Unconfigured</span>
         )}
       </td>
       <td data-label="Mode">
@@ -190,7 +153,6 @@ function RateRow({ token, rate, notify, onSaved }) {
             currency: "Currency code",
             perKgCharge: "Rate per kg",
             incrementKg: "Round up to (kg)",
-            volumetricDivisor: "Divisor (cm³/kg, optional)",
           }).filter(([field]) => intl || ["incrementKg","perKgCharge"].includes(field)).map(([field, title]) => (
             <label key={field} style={{display:"grid", gap:3}}>
               {title}
@@ -266,7 +228,7 @@ function RatesTab({ token, scope, notify }) {
         />
       </div>
       <p className="ci-note">
-        Live Indian rates estimate shipping by piece or by rounded weight. International destinations require a fresh quote. Confirm final shipping before payment.
+        India uses the active destination rate per piece or by weight. Missing rates or required weights need a quote. International destinations require a fresh quote. Confirm final shipping before payment.
       </p>
       <div className="ci-tablewrap">
         <table className="ci-table sa-table">
@@ -322,33 +284,10 @@ function RatesTab({ token, scope, notify }) {
   );
 }
 
-function ParcelSummary({ value: v, label }) {
-  return (
-    <div className="ci-msg" role="status">
-      <strong>{label} · {v.currency} {v.amount.toFixed(2)}</strong>
-      <p>Actual {v.actualKg} kg
-        {v.volumetricDivisor && <> · Volumetric {v.lengthCm} × {v.widthCm} × {v.heightCm} cm
-          {" "}÷ {v.volumetricDivisor} ≈ {Number(v.volumetricKg.toPrecision(6))} kg</>}
-      </p>
-      Higher weight rounded up in {v.incrementKg} kg steps.
-      {" "}{v.chargeableKg} kg × {v.currency} {v.perKgCharge.toFixed(2)}/kg
-    </div>
-  );
-}
-
 function QuoteCard({ token, quote, notify, onSaved }) {
-  const intl = quote.international;
-  const [reviewed, setReviewed] = useState(null);
-  const [parcel, setParcel] = useState(() => ({
-    actualKg: quote.calculation?.actualKg ?? "",
-    lengthCm: quote.calculation?.lengthCm ?? "",
-    widthCm: quote.calculation?.widthCm ?? "",
-    heightCm: quote.calculation?.heightCm ?? "",
-  }));
   const [f, setF] = useState({
-    amount: quote.amount ?? "",
-    currency: quote.currency || "INR",
-    amountInr: quote.amountInr ?? "",
+    actualKg: quote.calculation?.actualKg ?? "",
+    perKgCharge: quote.calculation?.currency === "INR" ? quote.calculation.perKgCharge : "",
     estimatedDays: quote.estimatedDays || "",
     validDays: "",
     adminNote: quote.adminNote || "",
@@ -356,33 +295,12 @@ function QuoteCard({ token, quote, notify, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const editable = ["requested", "quoted"].includes(quote.status);
-  const currency = intl ? reviewed?.currency : f.currency.toUpperCase();
-  const preview = async () => {
-    setBusy(true);
-    setReviewed(null);
-    set({ amountInr: "" });
-    try {
-      const result = await respondShippingQuote(token, quote._id, {
-        ...parcel, revision: quote.revision, preview: true,
-      });
-      setReviewed(result.preview);
-    } catch (e) {
-      notify(errorText(e), true);
-    } finally { setBusy(false); }
-  };
-  const send = async () => {
+  const send = async (event) => {
+    event.preventDefault();
+    if (busy) return;
     setBusy(true);
     try {
-      await respondShippingQuote(token, quote._id, {
-        revision: quote.revision,
-        ...(intl ? { ...parcel, reviewed } : { amount: Number(f.amount), currency }),
-        ...(currency !== "INR"
-          ? { amountInr: Number(f.amountInr) }
-          : {}),
-        estimatedDays: f.estimatedDays,
-        ...(f.validDays ? { validDays: Number(f.validDays) } : {}),
-        adminNote: f.adminNote,
-      });
+      await respondShippingQuote(token, quote._id, { ...f, revision: quote.revision });
       notify("Quote sent to the customer.", false);
       onSaved();
     } catch (e) {
@@ -424,63 +342,24 @@ function QuoteCard({ token, quote, notify, onSaved }) {
       {quote.customerNote && (
         <p className="ci-note">Customer note: {quote.customerNote}</p>
       )}
-      {quote.calculation && <ParcelSummary value={quote.calculation} label="Last sent" />}
+      {quote.amountInr > 0 && <p className="ci-note">Last sent · ₹{quote.amountInr}</p>}
       {editable ? (
-        <div className="sa-form">
-          {intl && <>
-            <p className="ci-note">Weigh the packed parcel. For volumetric pricing, enter all three dimensions in cm.</p>
-            <div className="sa-grid">
-              {Object.entries({
-                actualKg: "Actual weight (kg)", lengthCm: "Length (cm)",
-                widthCm: "Width (cm)", heightCm: "Height (cm)",
-              }).map(([field, label]) => (
-                <label key={field}>{label}
-                  <input value={parcel[field]} disabled={busy} inputMode="decimal"
-                    onChange={e => {
-                      setReviewed(null);
-                      setParcel({ ...parcel, [field]: e.target.value });
-                    }}/>
-                </label>
-              ))}
-            </div>
-            <button type="button" className="ci-btn ci-btn--ghost"
-              disabled={busy || !parcel.actualKg} onClick={preview}>Preview charge</button>
-            {reviewed && <ParcelSummary value={reviewed} label="Review before sending" />}
-          </>}
+        <form className="sa-form" onSubmit={send}>
           <div className="sa-grid">
-            {!intl && <>
             <label>
-              Shipping charge
-              <input
-                value={f.amount}
-                inputMode="decimal"
-                onChange={(e) => set({ amount: e.target.value })}
-              />
+              Actual weight (kg)
+              <input type="number" min="0.001" max="100000" step="0.001" required
+                value={f.actualKg} onChange={(e) => set({ actualKg: e.target.value })} />
             </label>
             <label>
-              Currency
-              <input
-                value={f.currency}
-                maxLength={3}
-                onChange={(e) =>
-                  set({ currency: e.target.value.toUpperCase() })
-                }
-              />
+              Rate (₹/kg)
+              <input type="number" min="0.01" max="10000000" step="0.01" required
+                value={f.perKgCharge} onChange={(e) => set({ perKgCharge: e.target.value })} />
             </label>
-            </>}
-            {currency && currency !== "INR" && (
-              <label>
-                Amount the customer pays in INR
-                <input
-                  value={f.amountInr}
-                  inputMode="decimal"
-                  onChange={(e) => set({ amountInr: e.target.value })}
-                />
-              </label>
-            )}
             <label>
               Estimated delivery
               <input
+                maxLength={60}
                 value={f.estimatedDays}
                 onChange={(e) => set({ estimatedDays: e.target.value })}
                 placeholder="e.g. 7-10 days"
@@ -492,7 +371,7 @@ function QuoteCard({ token, quote, notify, onSaved }) {
                 value={f.validDays}
                 inputMode="numeric"
                 onChange={(e) => set({ validDays: e.target.value })}
-                placeholder="default"
+                type="number" min="1" max="90" step="1" required
               />
             </label>
           </div>
@@ -500,30 +379,18 @@ function QuoteCard({ token, quote, notify, onSaved }) {
             Note to customer (optional)
             <textarea
               rows={2}
+              maxLength={500}
               value={f.adminNote}
               onChange={(e) => set({ adminNote: e.target.value })}
             />
           </label>
-          <button
-            type="button"
-            className="ci-btn ci-btn--primary"
-            disabled={busy || (intl && !reviewed) || (currency !== "INR" && !Number(f.amountInr))}
-            onClick={send}
-          >
-            {busy
-              ? "Working…"
-              : quote.status === "quoted"
-                ? "Update quote"
-                : "Send quote"}
+          <button type="submit" className="ci-btn ci-btn--primary"
+            disabled={busy || !f.actualKg || !f.perKgCharge || !f.validDays}>
+            {busy ? "Sending…" : quote.status === "quoted" ? "Update quote" : "Send Quote"}
           </button>
-        </div>
+        </form>
       ) : (
-        <p className="ci-note">
-          {quote.amountInr
-            ? `Quoted ₹${quote.amountInr} (${quote.amount} ${quote.currency}).`
-            : ""}{" "}
-          This quote can no longer be edited.
-        </p>
+        <p className="ci-note">This quote can no longer be edited.</p>
       )}
     </article>
   );

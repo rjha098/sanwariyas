@@ -246,16 +246,17 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
       currency: "EUR", incrementKg: 0.5, perKgCharge: 12, active: true, isDemo: false });
     const q = await Quote.create({ userId: buyer._id, checkoutId: randomUUID(), shippingAddressId: id(),
       signature: "fixture", destination: { country: "Germany" } });
-    const data = { actualKg: 1.001, revision: 0, amountInr: 1700 };
+    const data = { actualKg: 1.001, revision: 0, perKgCharge: 12, validDays: 3 };
     const send = payload => respondToQuote(q.id, { ...data, ...payload }, "admin");
-    const { preview } = await send({ preview: true });
-    expect(preview).toMatchObject({ chargeableKg: 1.5, amount: 18 });
+    await expect(send({ preview: true })).rejects.toMatchObject({ statusCode: 400 });
     const save = Notice.create;
     try {
       Notice.create = async () => { throw Error("Unavailable"); };
-      const result = await Promise.allSettled([send({ reviewed: preview }), send({ reviewed: preview })]);
+      const result = await Promise.allSettled([send(), send()]);
       expect(result.filter(r => r.status === "fulfilled")).toHaveLength(1);
-      expect((await Quote.collection.findOne({ _id: q._id })).noticePending).toBe(true);
+      expect(await Quote.collection.findOne({ _id: q._id })).toMatchObject({
+        noticePending: true, calculation: { chargeableKg: 1.001, amount: 12.01 },
+      });
       Notice.create = async function (doc) { await save.call(this, doc); throw Error("Lost reply"); };
       expect((await call("/notification/unread-count", vendor)).status).toBe(200);
       expect((await Quote.collection.findOne({ _id: q._id })).noticePending).toBe(true);
@@ -266,7 +267,7 @@ for (const replica of [false, true]) describe(replica ? "replica set" : "standal
     const rows = await Notice.find({ link: "/checkout?shippingQuote=" + q.id }).lean();
     expect(rows).toHaveLength(1);
     expect(String(rows[0].recipientId)).toBe(String(buyer._id));
-    expect(rows[0].message).toMatch(/EUR 18.00.*INR 1700.00.*Expires/);
+    expect(rows[0].message).toMatch(/INR 12\.01.*Expires/);
     expect((await Quote.collection.findOne({ _id: q._id })).noticePending).toBeUndefined();
   });
 });

@@ -23,7 +23,8 @@ export default function ShippingQuoteBox({ token, shipping, addressId, orderItem
     setError("");
     try {
       const result = await fn();
-      await onChanged(result?.quote?.checkoutId);
+      const next = result?.quote;
+      await onChanged(next?.checkoutId, next?.status === "approved" ? next._id : null);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -35,7 +36,7 @@ export default function ShippingQuoteBox({ token, shipping, addressId, orderItem
     <div className="cx-quote" role="group" aria-label="Shipping quote">
       <p className="cx-quote__title">Contact for Shipping Quote</p>
       <p className="cx-quote__text">
-        Shipping is quoted for this checkout. Review and approve the charge to continue to payment.
+        Approve the shipping charge, then submit your order. You can pay after we confirm the final total.
       </p>
 
       {(!quote || ["rejected", "expired"].includes(status)) && (

@@ -82,7 +82,7 @@ export const putRate = wrap(async (req, res) => {
       baseCharge: after.baseCharge,
       baseWeightKg: after.baseWeightKg,
       perKgCharge: after.perKgCharge,
-      currency: after.currency, incrementKg: after.incrementKg, volumetricDivisor: after.volumetricDivisor,
+      currency: after.currency, incrementKg: after.incrementKg,
       estimatedDays: after.estimatedDays,
     },
   });
@@ -98,12 +98,11 @@ export const respondQuote = wrap(async (req, res) => {
     return res
       .status(400)
       .json({ success: false, message: "Invalid quote id." });
-  const { before, after, preview } = await shipping.respondToQuote(
+  const { before, after } = await shipping.respondToQuote(
     req.params.id,
     req.body || {},
     actorOf(req),
   );
-  if (preview) return res.json({ success: true, preview });
   await logAudit({
     req,
     action: "shipping.quote_priced",

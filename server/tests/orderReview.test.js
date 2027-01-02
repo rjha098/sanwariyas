@@ -208,7 +208,7 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
       items[0].unitWeightGrams=251;
       expect((await resolveShipping({items,address})).charge).toBe(400);
       items[0].unitWeightGrams=0;
-      expect(await resolveShipping({items,address})).toMatchObject({estimateUnavailable:true,requiresQuote:false});
+      expect(await resolveShipping({items,address})).toMatchObject({estimateUnavailable:true,requiresQuote:true,method:"none"});
     } finally {await Rate.deleteOne({_id:rate._id});await Settings.deleteOne({_id:"default"});}
   });
   it("rejects unauthenticated, wrong-owner, empty, oversized and forged requests",async()=>{
@@ -522,6 +522,88 @@ for (const replica of [false,true]) describe(replica ? "replica set" : "standalo
     expect((await call(url,admin,body)).code).toBe(200);
     expect((await call(url,admin,body)).code).toBe(409);
     expect((await f.read()).refundHistory).toHaveLength(1);
+  });
+
+  it("locks actual quote, GST and payment to the approved parcel and admin revision", async () => {
+    const settings=mongoose.model("ShippingSettings"), Rate=mongoose.model("ShippingRate");
+    const id=oid(), sku="Q-"+(++serial);
+    await User.collection.updateOne({_id:owner._id},{$set:{phone:"919876543210",addresses:[{...address,_id:id}]}});
+    const p=await Product.create({sku,name:"Fabric",slug:sku.toLowerCase(),price:500,stock:30,
+      gstRate:5,hsnCode:"6211",image:"/x.jpg",description:"Fabric"});
+    const body={buyerName:"QA",shippingAddressId:String(id),checkoutId:randomUUID(),items:[{productId:p.id,pieces:10}]};
+    const put=patch=>call("/shipping/admin/settings",admin,patch,"PUT");
+    cf.create.mockReset().mockImplementation(async data=>({data:{...data,order_status:"ACTIVE",payment_session_id:"mock-session"}}));
+    try {
+      await settings.collection.insertOne({_id:"default",enabled:false,defaultPieceWeightGrams:999,slabKg:2,quoteValidityDays:7});
+      expect((await put({internationalEnabled:true})).data.settings).toEqual({enabled:false,internationalEnabled:true});
+      expect((await put({enabled:true})).data.settings).toEqual({enabled:true,internationalEnabled:true});
+      expect((await put({internationalEnabled:false})).data.settings).toEqual({enabled:true,internationalEnabled:false});
+      expect((await settings.collection.findOne({_id:"default"})).defaultPieceWeightGrams).toBe(999);
+      const rate=await Rate.create({scope:"india",key:"rajasthan",name:"Rajasthan",active:true,
+        mode:"rate",perPieceCharge:0,currency:"INR",incrementKg:1,perKgCharge:120});
+      const initial=await call("/orders/quote",owner,body);
+      expect(initial.data.quote).toMatchObject({totalAmount:null,shipping:{requiresQuote:true,totalWeightKg:0}});
+      expect((await call("/orders",owner,body)).code).toBe(409);
+      const req=await call("/shipping/quotes",owner,body);
+      const q=req.data.quote;
+      expect(q,JSON.stringify(req.data)).toMatchObject({status:"requested",totalWeightKg:0});
+      const send=await call("/shipping/admin/quotes/"+q._id+"/respond",admin,{
+        revision:q.revision,actualKg:5,perKgCharge:60,validDays:2,estimatedDays:"3 days",adminNote:"Tracked delivery"});
+      const offer=send.data.quote;
+      expect(offer,JSON.stringify(send.data)).toMatchObject({amountInr:300,adminNote:"Tracked delivery"});
+      const approved={...body,shippingQuoteId:q._id};
+      expect((await call("/orders",owner,approved)).code).toBe(409);
+      expect((await call("/shipping/quotes/"+q._id+"/approve",owner,{revision:offer.revision})).code).toBe(200);
+      await Rate.updateOne({_id:rate._id},{$set:{perPieceCharge:10}});
+      const quote=await call("/orders/quote",owner,approved);
+      expect(quote.data.quote).toMatchObject({totalAmount:5565,gstAmount:265,
+        shipping:{method:"quote",charge:300,calculation:{actualKg:5,perKgCharge:60}}});
+      const reply=await call("/orders",owner,approved);
+      expect(reply.code,JSON.stringify(reply.data)).toBe(201);
+      const row=reply.data.order;
+      expect(row).toMatchObject({totalAmount:5565,review:{revision:0,canPay:false},tax:{shippingAmount:300}});
+      expect((await call("/orders",owner,{...body,checkoutId:randomUUID()})).code).toBe(409);
+      const pay=(revision,amount)=>call("/payments/session/"+row._id,owner,{revision,amount});
+      const confirm=patch=>call("/orders/"+row._id+"/amount",admin,{action:"confirm",actualKg:5,
+        charge:300,revision:0,totalAmount:5565,note:"Weighed and checked",...patch});
+      expect((await pay(0,5565)).code).toBe(409);
+      expect((await confirm({actualKg:4})).code).toBe(409);
+      expect((await confirm({charge:200})).code).toBe(409);
+      const confirmed=await confirm({});
+      expect(confirmed.code,JSON.stringify(confirmed.data)).toBe(200);
+      expect((await pay(0,5565)).code).toBe(409);
+      expect((await pay(1,5250)).code).toBe(409);
+      expect(cf.create).not.toHaveBeenCalled();
+      const session=await pay(1,5565);
+      expect(session.code,JSON.stringify(session.data)).toBe(200);
+      expect(cf.create).toHaveBeenCalledTimes(1);
+      expect(cf.create.mock.calls[0][0].order_amount).toBe(5565);
+      expect((await Product.findById(p._id)).stock).toBe(30);
+    } finally {
+      await Rate.deleteOne({scope:"india",key:"rajasthan"});
+      await settings.deleteOne({_id:"default"});
+    }
+  });
+
+  it("a live automatic rate still needs manual confirmation before a payment session",async()=>{
+    const Settings=mongoose.model("ShippingSettings"), Rate=mongoose.model("ShippingRate");
+    await Settings.create({_id:"default",enabled:true});
+    const rate=await Rate.create({scope:"india",name:"Rajasthan",key:"rajasthan",mode:"rate",perPieceCharge:20,active:true});
+    cf.create.mockReset();
+    try {
+      const {pay,row,payload,amount,accept}=await submit();
+      expect(row).toMatchObject({totalAmount:5460,tax:{shippingAmount:200},review:{canPay:false,revision:0}});
+      expect((await pay({revision:0,amount:5460})).code).toBe(409);
+      expect((await amount(admin,{...accept,charge:200,totalAmount:5460})).code).toBe(200);
+      expect((await pay({revision:1,amount:5250})).code).toBe(409);
+      expect(cf.create).not.toHaveBeenCalled();
+      const addressId=oid();
+      await User.collection.updateOne({_id:owner._id},{$set:{addresses:[{_id:addressId,...address}]}});
+      expect((await call("/shipping/quotes",owner,{...payload,shippingAddressId:String(addressId)})).code).toBe(409);
+    } finally {
+      await Rate.deleteOne({_id:rate._id});
+      await Settings.deleteOne({_id:"default"});
+    }
   });
 
 });

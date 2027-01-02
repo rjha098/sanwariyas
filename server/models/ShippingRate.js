@@ -15,12 +15,8 @@ const shippingRateSchema = new mongoose.Schema(
 
     currency: { type: String, match: /^[A-Z]{3}$/ },
     incrementKg: { type: Number, min: 0.001 },
-    volumetricDivisor: { type: Number, min: 1 },
     perPieceCharge: { type: Number, min: 0 },
-    baseCharge: { type: Number, default: 0, min: 0 },
-
-    baseWeightKg: { type: Number, default: 1, min: 0.1 },
-    perKgCharge: { type: Number, default: 0, min: 0 },
+    perKgCharge: { type: Number, min: 0 },
     estimatedDays: { type: String, default: "", trim: true, maxlength: 60 },
     updatedBy: { type: String, default: "" },
   },

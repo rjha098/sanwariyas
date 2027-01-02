@@ -203,7 +203,7 @@ describe("admin shipping management", () => {
     ).toBe(400);
     const ok = await call("PUT", `/admin/rates/${de._id}`, admin(), {
       mode: "quote", active: true, currency: "EUR", incrementKg: 0.5,
-      perKgCharge: 245.75, volumetricDivisor: 5000,
+      perKgCharge: 245.75,
     });
     expect(ok.status).toBe(200);
     expect((await ok.json()).rate).toMatchObject({
@@ -228,7 +228,7 @@ describe("admin shipping management", () => {
 
 describe("manual quote through the HTTP API", () => {
   it("request -> admin notified -> admin prices -> customer notified -> approve -> payable order with the approved amount", async () => {
-    await call("PUT", "/admin/settings", admin(), { enabled: true });
+    await call("PUT", "/admin/settings", admin(), { enabled: true, internationalEnabled: true });
     const c = await mkCustomer("Germany");
     const other = await mkCustomer("Germany");
     const p = await mkProduct();
@@ -237,7 +237,7 @@ describe("manual quote through the HTTP API", () => {
     const checkoutId = crypto.randomUUID();
     const binding = { checkoutId, shippingAddressId: c.addrId };
     await ShippingRate.create({ scope: "international", name: "Germany", key: "germany",
-      mode: "quote", active: true, currency: "EUR", perKgCharge: 10, incrementKg: 0.5, volumetricDivisor: 5000 });
+      mode: "quote", active: true, currency: "EUR", perKgCharge: 10, incrementKg: 0.5 });
     const r1 = await call("POST", "/quotes", c.headers, {
       ...binding,
       items,
@@ -277,32 +277,28 @@ describe("manual quote through the HTTP API", () => {
       ).status,
     ).toBe(400);
 
-    const parcel = { revision: q.revision, actualKg: 4, lengthCm: 35, widthCm: 50, heightCm: 20 };
-    const { preview: reviewed } = await (await call("POST", "/admin/quotes/" + q._id + "/respond",
-      admin(), { ...parcel, preview: true })).json();
-    expect(reviewed).toMatchObject({ volumetricKg: 7, chargeableKg: 7, amount: 70 });
-    expect(
-      (
-        await call("POST", `/admin/quotes/${q._id}/respond`, admin(), {
-          ...parcel, reviewed, amount: 70,
-          currency: "EUR",
-        })
-      ).status,
-    ).toBe(400);
+    const parcel = { revision: q.revision, actualKg: "5", perKgCharge: "60", validDays: 5 };
+    for (const bad of [
+      { preview: true }, { lengthCm: 12 }, { amount: 1 }, { amountInr: 1 }, { currency: "EUR" },
+      { validDays: undefined }, { validDays: 0 }, { validDays: 91 }, { validDays: 1.5 },
+      { actualKg: "0.0001" }, { actualKg: -5 }, { actualKg: 100001 }, { perKgCharge: 0 },
+      { perKgCharge: "1.111" }, { perKgCharge: "6e1" }, { actualKg: "0.001", perKgCharge: "0.01" },
+    ]) {
+      expect((await call("POST", "/admin/quotes/" + q._id + "/respond", admin(),
+        { ...parcel, ...bad })).status).toBe(400);
+    }
     const priced = await call(
       "POST",
       `/admin/quotes/${q._id}/respond`,
       admin(),
       {
-        ...parcel, reviewed, amount: 70,
-        currency: "EUR",
-        amountInr: 6500,
+        ...parcel,
         estimatedDays: "8-10 days",
       },
     );
     expect(priced.status).toBe(200);
     expect((await call("POST", "/admin/quotes/" + q._id + "/respond", admin(),
-      { ...parcel, reviewed, amountInr: 6500 })).status).toBe(409);
+      { ...parcel })).status).toBe(409);
     expect(
       await Notification.countDocuments({
         recipientId: new mongoose.Types.ObjectId(c.id),
@@ -313,6 +309,7 @@ describe("manual quote through the HTTP API", () => {
       (await call("POST", `/quotes/${q._id}/approve`, c.headers)).status,
     ).toBe(409);
     const { quote: offer } = await priced.json();
+    expect(offer).toMatchObject({ amountInr: 300, currency: "INR", estimatedDays: "8-10 days" });
     expect(
       (await call("POST", `/quotes/${q._id}/approve`, c.headers, { revision: offer.revision })).status,
     ).toBe(200);
@@ -331,7 +328,7 @@ describe("manual quote through the HTTP API", () => {
     });
     expect(preview.shipping).toMatchObject({
       method: "quote",
-      charge: 6500,
+      charge: 300,
       requiresQuote: false,
     });
     const order = await createOrder(
@@ -344,12 +341,12 @@ describe("manual quote through the HTTP API", () => {
     expect(order.totalAmount).toBe(preview.totalAmount);
     expect(order.shipping).toMatchObject({
       method: "quote",
-      charge: 6500,
-      quoteCurrency: "EUR",
-      quoteAmount: 70,
+      charge: 300,
+      quoteCurrency: "INR",
+      quoteAmount: 300,
     });
     // The amount sent to Cashfree is order.totalAmount (see paymentService): goods + shipping, zero-rated export.
-    expect(order.totalAmount).toBe(10000 + 6500);
+    expect(order.totalAmount).toBe(10000 + 300);
   });
 });
 

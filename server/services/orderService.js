@@ -780,8 +780,8 @@ const shippingForOrder = (s) => ({
   baseCharge: s.baseCharge || 0,
   perKgCharge: s.perKgCharge || 0,
   quoteId: s.quoteId || undefined,
-  ...(s.checkoutId ? { checkoutId: s.checkoutId, calculation: s.calculation,
-    shippingAddressId: s.shippingAddressId, quoteRevision: s.quoteRevision } : {}),
+  ...(s.checkoutId ? { checkoutId: s.checkoutId, shippingAddressId: s.shippingAddressId } : {}),
+  ...(s.calculation ? { calculation: s.calculation, quoteRevision: s.quoteRevision } : {}),
   quoteCurrency: s.quoteCurrency || "",
   quoteAmount: s.quoteAmount || 0,
 });
@@ -918,6 +918,8 @@ async function newReview(userId,cart,shipping,gst,options) {
   if (prior?.stockRecoveryId) throw stale();
   const existing = prior || await Order.findOne({userId,activeIntent,status:"pending",paidAt:null})
     .select("+review +cancellation +stockRecoveryId").lean();
+  if (existing && String(existing.shipping?.quoteId || "") !== String(options.shippingQuoteId || ""))
+    throw stale();
   if (existing && (existing.stockRecoveryId || existing.status!=="pending" ||
       existing.paymentStatus==="paid" || !existing.review || +existing.review.dueAt<=Date.now()))
     throw stale();
@@ -1276,7 +1278,8 @@ export const createOrder = async (
       if (ship.quoteId) await releaseUnusedQuote(ship.quoteId,userId,orderId);
       const winner=await Order.findOne({userId,activeIntent:submission.activeIntent,status:"pending",paidAt:null,
         "review.dueAt":{$gt:new Date()},stockRecoveryId:{$exists:false}}).select("+review +cancellation +stockRecoveryId").lean();
-      if(winner && (winner.review.checkoutId!==submission.initial.checkoutId ||
+      if(winner && String(winner.shipping?.quoteId || "") === String(ship.quoteId || "") &&
+          (winner.review.checkoutId!==submission.initial.checkoutId ||
           winner.review.signature===submission.initial.signature)) return {...winner,reused:true};
       throw stale();
     }

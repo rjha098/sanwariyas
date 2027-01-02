@@ -59,6 +59,7 @@ function Checkout({ mode, resumeId, replaces }) {
   const cart = useCart();
 
   const [binding, setBinding] = useState(null);
+  const [approval, setApproval] = useState(null);
   const [resumeItems, setResumeItems] = useState([]);
   const [resumeLoaded, setResumeLoaded] = useState(false);
   const [resumeError, setResumeError] = useState("");
@@ -125,11 +126,10 @@ function Checkout({ mode, resumeId, replaces }) {
         if (q?._id !== resumeId || !q.checkoutItems?.length || !q.shippingAddressId ||
             (q.international && !q.checkoutId) || !["requested", "quoted", "approved"].includes(q.status))
           throw new Error(invalid);
-        setBinding({
-          key: keyFor(String(q.shippingAddressId), q.checkoutItems),
-          id: q.checkoutId || crypto.randomUUID(),
-          resume: q._id,
-        });
+        const key = keyFor(String(q.shippingAddressId), q.checkoutItems);
+        const id = q.checkoutId || crypto.randomUUID();
+        setBinding({ key, id, resume: q._id });
+        if (q.status === "approved") setApproval({ key: JSON.stringify([key, id]), id: q._id });
         setResumeItems(q.checkoutItems);
         setSelectedAddressId(String(q.shippingAddressId));
       } catch (error) {
@@ -179,7 +179,6 @@ function Checkout({ mode, resumeId, replaces }) {
     setBinding({ key: cartKey, id: crypto.randomUUID() });
     setApproval(null);
   };
-  const [approval, setApproval] = useState(null);
   const shippingQuoteId = approval?.key === quoteKey ? approval.id : "";
   const [gst, setGst] = useState({
     enabled: false,
@@ -459,7 +458,7 @@ function Checkout({ mode, resumeId, replaces }) {
             {quote?.shipping?.enabled && !quote.shipping.requiresQuote && (
               <div className="co-summary__row">
                 <span>
-                  Estimated Shipping
+                  {quote.shipping.method === "quote" ? "Approved shipping" : "Estimated Shipping"}
                   {quote.shipping.estimatedDays
                     ? ` (${quote.shipping.estimatedDays})`
                     : ""}
@@ -484,7 +483,8 @@ function Checkout({ mode, resumeId, replaces }) {
                   orderItems={toOrderItems(items)}
                   key={quoteKey}
                   checkoutId={checkoutId}
-                  onChanged={(nextId) => {
+                  onChanged={(nextId, approvedId) => {
+                    if (approvedId) setApproval({ key: quoteKey, id: approvedId });
                     if (nextId && nextId !== checkoutId) setBinding({ key: cartKey, id: nextId });
                     refreshQuote();
                   }}

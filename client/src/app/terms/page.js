@@ -144,7 +144,7 @@ const SECTIONS = [
       },
       {
         num: "2.6",
-        text: "Each international checkout needs a fresh shipping quote for the exact cart and delivery address. Approve it before it expires. The charge uses the higher of actual and volumetric weight, rounded up to the applicable weight increment, and the per-kilogram rate. The quote shows the INR amount used for payment. Check the shipping agreement for customs, duties and local taxes. Ask us before placing your order if anything is unclear.",
+        text: "Each international checkout needs a fresh shipping quote for the exact cart and delivery address. Approve it before it expires. We multiply the actual parcel weight in kilograms by the quoted rate per kilogram. The quote shows the INR amount used for payment. Check the shipping agreement for customs, duties and local taxes. Ask us before placing your order if anything is unclear.",
       },
     ],
   },

@@ -83,7 +83,7 @@ const uid = () => new mongoose.Types.ObjectId();
 const cart = (p, pieces = 10) => [{ productId: String(p._id), pieces }];
 
 const enableShipping = (patch = {}) =>
-  updateSettings({ enabled: true, ...patch }, "t");
+  updateSettings({ enabled: true, internationalEnabled: true, ...patch }, "t");
 const liveRate = async (scope, key, name, values = {}) =>
   ShippingRate.create({
     scope,
@@ -196,7 +196,7 @@ describe("shipping rates, chargeable weight and GST", () => {
     expect(intl).toBeGreaterThan(50);
     expect(
       india.every(
-        (r) => r.active === false && r.mode === "quote" && r.isDemo === true,
+        (r) => r.active === false && r.mode === "quote" && r.isDemo === true && r.perKgCharge == null && r.perPieceCharge == null,
       ),
     ).toBe(true);
     expect(india.map((r) => r.name)).toEqual(
@@ -330,9 +330,7 @@ describe("shipping rates, chargeable weight and GST", () => {
 describe("manual shipping quote flow", () => {
   const binding = { checkoutId: randomUUID(), shippingAddressId: uid() };
   const price = async (id, actualKg, revision = 0, extra = {}) => {
-    const parcel = { actualKg, revision };
-    const { preview } = await respondToQuote(id, { ...parcel, preview: true }, "admin");
-    return respondToQuote(id, { ...parcel, reviewed: preview, amountInr: 500, ...extra }, "admin");
+    return respondToQuote(id, { actualKg, revision, validDays: 5, perKgCharge: 20, ...extra }, "admin");
   };
   const setup = async () => {
     const p = await makeProduct();
@@ -368,14 +366,11 @@ describe("manual shipping quote flow", () => {
     ).rejects.toThrow(/priced/);
 
     await expect(
-      price(requested._id, 4.1, 0, { amountInr: undefined }),
-    ).rejects.toThrow(/equivalent amount in INR/);
+      price(requested._id, 4.1, 0, { amountInr: 8100 }),
+    ).rejects.toThrow(/server calculates/);
     await price(
       requested._id, 4.1, 0,
       {
-        amount: 90,
-        currency: "EUR",
-        amountInr: 8100,
         estimatedDays: "8-10 days",
         validDays: 5,
       },
@@ -383,9 +378,9 @@ describe("manual shipping quote flow", () => {
     const priced = await getMyQuote({ userId, quoteId: requested._id });
     expect(priced).toMatchObject({
       status: "quoted",
-      amountInr: 8100,
-      currency: "EUR",
-      amount: 90,
+      amountInr: 82,
+      currency: "INR",
+      amount: 82,
     });
 
     await expect(
@@ -410,13 +405,13 @@ describe("manual shipping quote flow", () => {
     });
     expect(order.shipping).toMatchObject({
       method: "quote",
-      charge: 8100,
-      quoteCurrency: "EUR",
-      quoteAmount: 90,
+      charge: 82,
+      quoteCurrency: "INR",
+      quoteAmount: 82,
       estimatedDays: "8-10 days",
     });
-    expect(order.shipping.calculation).toMatchObject({ actualKg: 4.1, chargeableKg: 4.5, perKgCharge: 20 });
-    expect(order.totalAmount).toBe(10000 + 8100);
+    expect(order.shipping.calculation).toMatchObject({ actualKg: 4.1, chargeableKg: 4.1, perKgCharge: 20 });
+    expect(order.totalAmount).toBe(10000 + 82);
     expect((await ShippingQuote.findById(requested._id)).status).toBe("used");
 
     const retry = await createOrder(userId, buyer, cart(p), address, {
@@ -465,7 +460,7 @@ describe("manual shipping quote flow", () => {
     const raw = products.map((p) => cart(p, 5)[0]);
     const items = await buildOrderItemsForShipping(raw);
     const { _id: quoteId } = await requestQuote({ userId, items, address });
-    const { after } = await respondToQuote(quoteId, { amount: 0.02 }, "admin");
+    const { after } = await respondToQuote(quoteId, { revision: 0, actualKg: 1, perKgCharge: 0.02, validDays: 3 }, "admin");
     await decideQuote({ userId, quoteId, approve: true, revision: after.revision });
     const original = Order.create;
     let order, inserted = false;
@@ -493,7 +488,7 @@ describe("manual shipping quote flow", () => {
     const raw = [{ productId: String(p._id), setId: "A", colour: "Red", sets: 2 }];
     const items = await buildOrderItemsForShipping(raw);
     const { _id: quoteId } = await requestQuote({ userId, items, address });
-    const { after } = await respondToQuote(quoteId, { amount: 25 }, "admin");
+    const { after } = await respondToQuote(quoteId, { revision: 0, actualKg: 1, perKgCharge: 25, validDays: 3 }, "admin");
     await decideQuote({ userId, quoteId, approve: true, revision: after.revision });
     const args = [userId, buyer, raw, address, { shippingQuoteId: quoteId }];
     const order = await createOrder(...args);
@@ -509,7 +504,7 @@ describe("manual shipping quote flow", () => {
     const { p, userId, items, address } = await setup();
     const { _id: quoteId } = await requestQuote({ ...binding, userId, items, address });
     const first = await price(quoteId, 5);
-    const next = await price(quoteId, 6.2, first.after.revision, { amountInr: 625 });
+    const next = await price(quoteId, 6.2, first.after.revision, { perKgCharge: 25 });
     const decide = (revision) => decideQuote({ userId, quoteId, approve: true, revision });
     await expect(decide(first.after.revision)).rejects.toMatchObject({ statusCode: 409 });
     await decide(next.after.revision);
@@ -532,6 +527,19 @@ describe("manual shipping quote flow", () => {
     await ShippingQuote.updateOne({ _id: quoteId }, { $set: { validUntil: new Date(0) } });
     await expect(submit()).rejects.toThrow(/expired/);
     expect(await Order.countDocuments({ userId })).toBe(1);
+  });
+
+  it("keeps the stored conversion of a previously approved legacy quote", async () => {
+    const { p, userId, items, address } = await setup();
+    const q = await requestQuote({ userId, items, address, ...binding });
+    const calculation = { actualKg: 4.1, chargeableKg: 4.5, perKgCharge: 20, currency: "EUR", amount: 90 };
+    await ShippingQuote.updateOne({ _id: q._id }, { $set: {
+      status: "approved", calculation, currency: "EUR", amount: 90, amountInr: 8100,
+      approvedAt: new Date(), validUntil: new Date(Date.now() + 86400000),
+    } });
+    const order = await createOrder(userId, buyer, cart(p), address, { ...binding, shippingQuoteId: q._id });
+    expect(order.shipping).toMatchObject({ charge: 8100, quoteAmount: 90, quoteCurrency: "EUR", calculation });
+    expect(order.totalAmount).toBe(18100);
   });
 
   it("a declined quote can never be used", async () => {
